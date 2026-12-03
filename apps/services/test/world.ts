@@ -102,8 +102,8 @@ export async function startWorld(opts: { clock?: ReturnType<typeof manualClock>;
   const vault = await listen(vaultApp({ db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release }));
 
   const bankPolicy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 });
-  const newOrder = () =>
-    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(fixture.invoice));
+  const newOrder = (invoice: unknown = fixture.invoice) =>
+    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(invoice));
 
   async function call(url: string, method: 'GET' | 'POST', body?: unknown) {
     const init: RequestInit = { method };

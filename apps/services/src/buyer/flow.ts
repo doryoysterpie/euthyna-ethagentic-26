@@ -19,10 +19,10 @@ import { chooseQuote } from './rule.ts';
 // the rule, sign the acceptance and the release request, release, verify with the winner, forward
 // the result to the bank, and assemble the audit bundle from the eight signed records and the
 // metadata openings. The buyer never receives a field value or a field value salt, so the bundle
-// cannot hold one. Before its first POST /release the buyer stores the exact body and the context it
-// needs to finish (both quote openings and the rationale); a run for an order with a stored body
-// sends those bytes again and asks for no new quote, so a restart is a retry, not a competing
-// acceptance.
+// cannot hold one. Before its first POST /release of the compliant request the buyer stores the exact
+// body and the context it needs to finish (both quote openings and the rationale); a run for an order
+// with a stored body sends those bytes again and asks for no new quote, so a restart is a retry, not a
+// competing acceptance.
 
 export type ProviderName = 'alpha' | 'beta';
 export const PROVIDERS: readonly ProviderName[] = ['alpha', 'beta'];
@@ -70,27 +70,52 @@ export interface WireAuditBundle {
   decisionRationale: string;
 }
 
-export type BuyerOutcome =
-  | { outcome: 'SETTLEABLE'; winner: ProviderName; bankStatus: string; bundle: WireAuditBundle }
-  | { outcome: 'NO_ELIGIBLE_PROVIDER'; decisionRationale: string };
+export interface RunOptions {
+  /** Sends a first release request for these fields, expected to be refused, before the compliant one. */
+  readonly firstRequestFields?: readonly FieldName[];
+  /** Keeps every response body the buyer received, for the isolation checks. */
+  readonly keepResponses?: boolean;
+}
+
+export interface Refusal {
+  readonly fields: readonly FieldName[];
+  readonly status: number;
+  readonly code: string;
+  readonly outboundBefore: number;
+  readonly outboundAfter: number;
+}
+
+export type BuyerOutcome = (
+  | { outcome: 'SETTLEABLE'; winner: ProviderName; bankStatus: string; bundle: WireAuditBundle; refusal?: Refusal }
+  | { outcome: 'NO_ELIGIBLE_PROVIDER'; decisionRationale: string; outboundBefore: number; outboundAfter: number }
+) & { responses?: string[] };
 
 export class BuyerError extends Error {}
 
-async function call(url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
-  return send(url, body === undefined ? undefined : JSON.stringify(body));
+type Sender = (url: string, text?: string) => Promise<{ status: number; json: unknown }>;
+type Caller = (url: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
+
+/** Sends a body as given, byte for byte, and keeps the answer when asked to. */
+function sender(responses: string[] | undefined): Sender {
+  return async (url, text) => {
+    const init: RequestInit = text === undefined ? {} : { method: 'POST', body: text, headers: { 'content-type': 'application/json' } };
+    const res = await fetch(url, init);
+    const answer = await res.text();
+    responses?.push(answer);
+    return { status: res.status, json: answer === '' ? null : JSON.parse(answer) };
+  };
 }
 
-async function send(url: string, text?: string): Promise<{ status: number; json: unknown }> {
-  const init: RequestInit = text === undefined ? {} : { method: 'POST', body: text, headers: { 'content-type': 'application/json' } };
-  const res = await fetch(url, init);
-  const answer = await res.text();
-  return { status: res.status, json: answer === '' ? null : JSON.parse(answer) };
+function caller(send: Sender): Caller {
+  return (url, body) => send(url, body === undefined ? undefined : JSON.stringify(body));
 }
 
-async function expectOk(step: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
-  const res = await call(url, body);
-  if (res.status !== 200) throw new BuyerError(`${step}: HTTP ${res.status} ${JSON.stringify(res.json)}`);
-  return res.json as Record<string, unknown>;
+function expecter(call: Caller) {
+  return async (step: string, url: string, body?: unknown): Promise<Record<string, unknown>> => {
+    const res = await call(url, body);
+    if (res.status !== 200) throw new BuyerError(`${step}: HTTP ${res.status} ${JSON.stringify(res.json)}`);
+    return res.json as Record<string, unknown>;
+  };
 }
 
 function checked<N extends RecordName>(domain: RecordDomain, name: N, raw: unknown, signer: string, what: string): Signed<N> {
@@ -99,8 +124,14 @@ function checked<N extends RecordName>(domain: RecordDomain, name: N, raw: unkno
   return signed;
 }
 
-export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutcome> {
+export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOptions = {}): Promise<BuyerOutcome> {
   const { domain, pinned } = deps;
+  const responses = options.keepResponses === true ? [] as string[] : undefined;
+  const send = sender(responses);
+  const call = caller(send);
+  const expectOk = expecter(call);
+  const outboundCount = async () => Number(((await expectOk('outbound count', `${deps.vaultUrl}/ops/outbound-count`)) as { count: number }).count);
+  const kept = responses === undefined ? {} : { responses };
 
   // Step 2: the signed mandate and its policy opening.
   const view = (await expectOk('mandate', `${deps.vaultUrl}/orders/${orderId}/mandate`)) as {
@@ -114,6 +145,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   const mandateHash = digestOf(domain, 'Mandate', mandate.message);
 
   // Steps 3 to 5 run only when no release body is stored for this order.
+  let refusal: Refusal | undefined;
   if (readStoredRelease(deps.store, orderId) === undefined) {
     // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
     const fresh = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'> } & Opening>;
@@ -137,11 +169,15 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       { maxFee: mandate.message.maxFee, allowedFields: view.allowedFields },
       PROVIDERS.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
     );
-    if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: decision.rationale };
+    if (decision.winner === undefined) {
+      // Nothing is accepted or released; the outbound counter is read on either side to show it.
+      const before = await outboundCount();
+      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: decision.rationale, outboundBefore: before, outboundAfter: await outboundCount(), ...kept };
+    }
     const chosen = decision.winner.provider;
     const won = fresh[chosen];
 
-    // Step 5: sign the acceptance and the release request, and store the body before it is sent.
+    // Step 5: sign the acceptance and the release request.
     const acceptance: OrderAcceptance = {
       orderId: mandate.message.orderId,
       mandateHash,
@@ -151,26 +187,40 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       payoutRecipient: won.quote.message.payoutRecipient,
       acceptedAt: deps.clock.nowSeconds(),
     };
-    const request: ReleaseRequest = {
-      orderId: mandate.message.orderId,
-      acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
-      requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
-      requestedAt: deps.clock.nowSeconds(),
+    const signedAcceptance = signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey);
+    const releaseBody = (fields: readonly FieldName[]) => {
+      const request: ReleaseRequest = {
+        orderId: mandate.message.orderId,
+        acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
+        requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, fields),
+        requestedAt: deps.clock.nowSeconds(),
+      };
+      return {
+        mandate: view.mandate,
+        quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
+        acceptance: signedToWire('OrderAcceptance', signedAcceptance),
+        releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, deps.buyerKey)),
+        requestedFields: fields,
+        quoteFieldsSalt: won.quoteFieldsSalt,
+      };
     };
-    const body = JSON.stringify({
-      mandate: view.mandate,
-      quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
-      acceptance: signedToWire('OrderAcceptance', signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
-      releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, deps.buyerKey)),
-      requestedFields: won.requiredFields,
-      quoteFieldsSalt: won.quoteFieldsSalt,
-    });
+
+    // A first request for fields the mandate does not allow, when asked for: it must be refused.
+    if (options.firstRequestFields !== undefined) {
+      const outboundBefore = await outboundCount();
+      const res = await call(`${deps.vaultUrl}/release`, releaseBody(options.firstRequestFields));
+      const code = String((res.json as { code?: unknown } | null)?.code);
+      refusal = { fields: options.firstRequestFields, status: res.status, code, outboundBefore, outboundAfter: await outboundCount() };
+      if (res.status === 200) throw new BuyerError('the request for a field outside the mandate was not refused');
+    }
+
+    // The compliant body is stored, with its context, before it is sent.
     const context: ReleaseContext = {
       winner: chosen,
       openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
       decisionRationale: decision.rationale,
     };
-    storeRelease(deps.store, orderId, { provider: chosen, body, context: JSON.stringify(context) });
+    storeRelease(deps.store, orderId, { provider: chosen, body: JSON.stringify(releaseBody(won.requiredFields)), context: JSON.stringify(context) });
   }
 
   // From here the run works from the stored body, on a first run and after a restart alike.
@@ -232,5 +282,5 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
     decisionRationale: context.decisionRationale,
   };
-  return { outcome: 'SETTLEABLE', winner, bankStatus: status.status, bundle };
+  return { outcome: 'SETTLEABLE', winner, bankStatus: status.status, bundle, ...(refusal === undefined ? {} : { refusal }), ...kept };
 }

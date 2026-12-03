@@ -4,7 +4,8 @@
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
 #   4. each container carries only its own key variable names (names are printed, never values).
-#   5. no container sets the test clock offset.
+#   5. no container sets the test clock offset;
+#   6. no container has a mounted secret file or a deployer or relayer key variable.
 # Run after: docker compose up -d --wait
 set -u
 
@@ -44,6 +45,13 @@ expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
 for svc in vault-release buyer-agent provider-alpha provider-beta; do
   clock=$(docker compose exec -T "$svc" sh -c 'env | grep -c "^TEST_CLOCK_OFFSET_SECONDS=" || true' | tr -d '\r')
   [ "$clock" = "0" ] && pass "$svc has no test clock offset" || flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS"
+done
+
+for svc in vault-release buyer-agent provider-alpha provider-beta; do
+  files=$(docker compose exec -T "$svc" sh -c 'ls -A /run/secrets 2>/dev/null | tr "\n" " "' | tr -d '\r' | sed 's/ $//')
+  [ -z "$files" ] && pass "$svc has no mounted secret file" || flunk "$svc has mounted secret files: $files"
+  other=$(docker compose exec -T "$svc" sh -c 'env | cut -d= -f1 | grep -E "^(DEPLOYER|RELAYER)" | tr "\n" " "' | tr -d '\r' | sed 's/ $//')
+  [ -z "$other" ] && pass "$svc holds no deployer or relayer key" || flunk "$svc holds: $other"
 done
 
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
