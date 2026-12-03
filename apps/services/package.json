@@ -15,5 +15,8 @@
     "@noble/curves": "1.9.1",
     "hono": "4.13.23",
     "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "fast-check": "4.10.2"
   }
 }
