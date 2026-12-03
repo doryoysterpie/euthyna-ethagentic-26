@@ -320,7 +320,7 @@ async function containersStage() {
     if (o1.txHash && o1.saved) t7(deployment, anvil.rpc, o1, env);
     else for (const c of ['T7a-i', 'T7a-ii', 'T7a-iii', 'T7b'] as const) record(c, 'Order #1 bundle', false, 'no settlement');
 
-    if (stages.has('outage')) await outage(anvil.rpc, env);
+    if (stages.has('outage')) await outage(anvil.rpc, env, [o1, o4]);
 
     // Last: the rogue world's clock moves the chain's time forward.
     const rogueDir = join(outDir, 'rogue-authority');
@@ -402,7 +402,8 @@ function runAsync(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.
   });
 }
 
-async function outage(rpc: string, env: NodeJS.ProcessEnv) {
+/** `primary` are the containers stage's Orders #1 and #4: the outage modes verify those bundles. */
+async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) {
   const dir = join(outDir, 'outage');
   mkdirSync(dir, { recursive: true });
   const sw = await startRpcSwitch(rpc);
@@ -412,20 +413,20 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv) {
     sw.set(3, 'up');
     const before = sw.view();
     const via = sw.urls.flatMap((u) => ['--rpc', u]);
-    const settled: Scenario[] = [];
+    const runnerDir = join(dir, 'runner');
     for (const name of ['order1', 'order4']) {
-      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', dir], { cwd: servicesDir, env });
+      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', runnerDir], { cwd: servicesDir, env });
       const line = r.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
       const s = line ? (JSON.parse(line) as Scenario) : ({ scenario: name, ok: false } as Scenario);
       record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, every runner check`, s.ok && !!s.txHash, s.ok ? undefined : r.stderr.trim().split('\n').pop());
-      if (s.ok && s.txHash && s.saved) settled.push(s);
     }
     const after = sw.view();
     const d = after.map((e, i) => ({ tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded }));
     record('E12-runner', 'endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls',
       d[0]!.tried > 0 && d[0]!.carried === 0 && d[1]!.tried > 0 && d[1]!.carried === 0 && d[2]!.carried > 0, JSON.stringify(d));
 
-    if (settled.length === 0) for (const c of ['E12-failover', 'E12-unconfirmed', 'E12-cached'] as const) record(c, 'a settled order to verify', false, 'no order settled through the switch');
+    const settled = primary.filter((s) => s.ok && s.txHash && s.saved);
+    if (settled.length !== primary.length) for (const c of ['E12-failover', 'E12-unconfirmed', 'E12-cached'] as const) record(c, 'Orders #1 and #4 settled', false, 'a settled order is missing');
     const want: Record<OutageResult['mode'], string[]> = {
       failover: ['PASS', 'PASS', 'PASS'],
       unconfirmed: ['PASS', 'PASS', 'UNCONFIRMED'],
