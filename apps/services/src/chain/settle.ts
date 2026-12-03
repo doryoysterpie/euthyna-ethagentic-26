@@ -5,6 +5,7 @@ import {
   decodeEventLog,
   decodeFunctionData,
   erc20Abi,
+  fallback,
   getAddress,
   http,
   isAddressEqual,
@@ -65,8 +66,20 @@ export function evidenceOf(bundle: WireAuditBundle): Hex {
   );
 }
 
-function chainFor(chainId: number, rpcUrl: string) {
-  return { id: chainId, name: `chain-${chainId}`, nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } } as const;
+/** One RPC URL, or up to three tried in order: a URL that fails or times out passes the call to the next. */
+export type RpcUrls = string | readonly string[];
+
+const urlList = (rpc: RpcUrls): string[] => (typeof rpc === 'string' ? [rpc] : [...rpc]);
+
+function transportFor(rpc: RpcUrls) {
+  const urls = urlList(rpc);
+  if (urls.length < 1 || urls.length > 3) throw new Error('supply one to three RPC URLs');
+  if (urls.length === 1) return http(urls[0]);
+  return fallback(urls.map((u) => http(u, { retryCount: 0, timeout: 4500 })), { retryCount: 0 });
+}
+
+function chainFor(chainId: number, rpc: RpcUrls) {
+  return { id: chainId, name: `chain-${chainId}`, nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: urlList(rpc) } } } as const;
 }
 
 export interface Settlement {
@@ -102,7 +115,7 @@ export async function waitForChainTime(
 }
 
 export async function settle(args: {
-  rpcUrl: string;
+  rpcUrl: RpcUrls;
   manifest: Manifest;
   vaultAbi: Abi;
   account: Account;
@@ -115,10 +128,10 @@ export async function settle(args: {
   if (domain.chainId !== expected.chainId || !isAddressEqual(domain.verifyingContract, expected.verifyingContract)) {
     throw new Error('the bundle was signed for another chain or vault than the manifest names');
   }
-  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const pub = createPublicClient({ transport: transportFor(rpcUrl) });
   const chainId = await pub.getChainId();
   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
-  const wallet = createWalletClient({ account, chain: chainFor(chainId, rpcUrl), transport: http(rpcUrl) });
+  const wallet = createWalletClient({ account, chain: chainFor(chainId, rpcUrl), transport: transportFor(rpcUrl) });
   const env = envelopeOf(bundle);
   await waitForChainTime(pub, env.result.message.completedAt, args.chainTime);
   const txHash = await wallet.writeContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] });
@@ -137,9 +150,9 @@ export interface ReadBack {
 }
 
 /** Reads the settlement back from the chain: the stored evidence, the event and the token transfer. */
-export async function readBack(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
+export async function readBack(args: { rpcUrl: RpcUrls; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
   const { rpcUrl, manifest, vaultAbi, bundle, txHash } = args;
-  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const pub = createPublicClient({ transport: transportFor(rpcUrl) });
   const orderId = envelopeOf(bundle).mandate.message.orderId;
   const vault = { address: manifest.settlementVault, abi: vaultAbi } as const;
   const settled = (await pub.readContract({ ...vault, functionName: 'settledOrders', args: [orderId] })) as boolean;
