@@ -20,6 +20,9 @@ docker/secrets/*
 *.sqlite-wal
 *.sqlite-shm
 
+# Local tool state
+.claude/
+
 # Editors and systems
 .DS_Store
 .idea/
