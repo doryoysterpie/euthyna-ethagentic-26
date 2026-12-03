@@ -10,7 +10,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "keys:generate": "pnpm --filter @euthyna/services keys:generate",
-    "check:isolation": "sh docker/check-isolation.sh"
+    "check:isolation": "sh docker/check-isolation.sh",
+    "test:acceptance": "node apps/services/scripts/acceptance.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

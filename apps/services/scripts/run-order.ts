@@ -199,9 +199,16 @@ const names = requested === 'all' ? ORDER : [requested];
 const before = startedAt();
 let ok = true;
 for (const name of names) {
-  const r = await runScenario(name);
-  ok &&= r.ok;
-  console.log(JSON.stringify({ scenario: r.name, orderId: r.orderId, ok: r.ok, ...r.summary }));
+  try {
+    const r = await runScenario(name);
+    ok &&= r.ok;
+    console.log(JSON.stringify({ scenario: r.name, orderId: r.orderId, ok: r.ok, ...r.summary }));
+  } catch (err) {
+    // A scenario that throws is reported as failed; the next scenario still runs.
+    ok = false;
+    const e = err as { message?: string; stderr?: string | Buffer };
+    console.log(JSON.stringify({ scenario: name, ok: false, error: String(e.stderr ?? e.message ?? err).trim().split('\n').slice(-3).join(' ') }));
+  }
 }
 if (requested === 'all') {
   const noRestart = startedAt() === before;
