@@ -1,11 +1,13 @@
 # Four services from one image. Each runs as its own non-root UID with every capability dropped,
 # and owns one 0700 directory on the shared named volume at /data.
 # Generate keys first: pnpm keys:generate
+# EUTHYNA_IMAGE overrides the image tag (default euthyna-services:local), for a second stack beside the first:
+#   COMPOSE_PROJECT_NAME=euthyna-lane-a EUTHYNA_IMAGE=euthyna-services:lane-a docker compose up -d --build --wait
 
 name: euthyna
 
 x-service: &service
-  image: euthyna-services:local
+  image: ${EUTHYNA_IMAGE:-euthyna-services:local}
   pull_policy: never
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -26,7 +28,7 @@ x-service: &service
 services:
   # One-shot: creates the per-service directories, then exits.
   data-init:
-    image: euthyna-services:local
+    image: ${EUTHYNA_IMAGE:-euthyna-services:local}
     build:
       context: .
       dockerfile: docker/Dockerfile

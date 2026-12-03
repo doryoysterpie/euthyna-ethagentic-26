@@ -188,7 +188,12 @@ async function runScenario(name: string): Promise<{ name: string; orderId: Hex; 
   };
 }
 
-const startedAt = () => run('docker', ['inspect', '-f', '{{.Name}} {{.State.StartedAt}}', ...['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta'].map((s) => `euthyna-${s}-1`)]);
+// Container start times for this compose project (COMPOSE_PROJECT_NAME is honoured), to show no restart.
+const startedAt = () => {
+  const ids = run('docker', ['compose', 'ps', '-q', 'vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']).split('\n').filter(Boolean);
+  if (ids.length !== 4) throw new Error(`expected four running services, found ${ids.length}`);
+  return run('docker', ['inspect', '-f', '{{.Name}} {{.State.StartedAt}}', ...ids]);
+};
 
 const names = requested === 'all' ? ORDER : [requested];
 const before = startedAt();
