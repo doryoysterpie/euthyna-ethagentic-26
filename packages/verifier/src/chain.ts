@@ -1,0 +1,128 @@
+import {
+  createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
+  type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
+} from 'viem'
+import { vaultAbi, transferAbi } from './abi.js'
+import type { Order } from './local.js'
+import { checked, type Failure, type Stage } from './report.js'
+
+const getters = ['bankAuthority','releaseAuthority','paymentToken','decimals','anchoredEvidence','settledOrders'] as const
+type Getter = typeof getters[number]
+export interface ReceiptCache {
+  chainId: number
+  settlementVault: Hex
+  mockUSDC: Hex
+  orderId: Hex
+  receipt: RpcTransactionReceipt
+  block: RpcBlock
+  getters: Record<Getter, Hex | null>
+}
+type ChainResult = { stage: Stage, cache?: ReceiptCache }
+const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+
+export function rpcClient(url: string): PublicClient {
+  if (!['http:', 'https:'].includes(new URL(url).protocol)) throw Error('Expected an HTTP RPC URL')
+  return createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500 }) })
+}
+
+function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean): ChainResult {
+  const { m, r, id, winner, evidence } = order
+  const { receipt, block } = cache
+  const failures: Failure[] = []
+  const fee = r.acceptance.message.agreedFee, payout = winner && m.providers[winner].payoutRecipient
+  if (cache.chainId !== m.chainId) failures.push({ code: 'WRONG_CHAIN', subject: 'chainId' })
+  if (!same(receipt.to, m.settlementVault) || !same(cache.settlementVault, m.settlementVault))
+    failures.push({ code: 'WRONG_VAULT', subject: 'receipt.to' })
+  if (receipt.status !== '0x1' || !same(receipt.transactionHash, tx))
+    failures.push({ code: 'TX_FAILED', subject: 'receipt' })
+  if (!same(block.hash, receipt.blockHash) || BigInt(block.number!) !== BigInt(receipt.blockNumber) ||
+      !block.transactions.some(h => same(h, tx))) failures.push({ code: 'TX_FAILED', subject: 'receipt.blockHash' })
+  const logs = receipt.logs.filter(log => !log.removed && same(log.transactionHash, tx) && same(log.blockHash, receipt.blockHash))
+  const hasAnchor = logs.some(log => {
+    if (!same(log.address, m.settlementVault)) return false
+    try {
+      const { args } = decodeEventLog({ abi: vaultAbi, eventName: 'OrderSettled', data: log.data, topics: [...log.topics] })
+      return same(args.orderId, id) && same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
+    } catch { return false }
+  })
+  if (!hasAnchor) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: 'OrderSettled' })
+  const hasTransfer = logs.some(log => {
+    if (!same(log.address, m.mockUSDC)) return false
+    try {
+      const { args } = decodeEventLog({ abi: transferAbi, eventName: 'Transfer', data: log.data, topics: [...log.topics] })
+      return same(args.from, m.settlementVault) && same(args.to, payout) && args.value === fee
+    } catch { return false }
+  })
+  if (!hasTransfer) failures.push({ code: 'TRANSFER_MISMATCH', subject: 'mockUSDC.Transfer' })
+  const timestamp = BigInt(block.timestamp)
+  if (timestamp < r.result.message.completedAt || timestamp > r.mandate.message.expiry)
+    failures.push({ code: 'BLOCK_TIME_OUT_OF_BOUNDS', subject: 'block.timestamp' })
+  for (const key of getters) {
+    let value: unknown
+    try {
+      const data = cache.getters[key]
+      if (data && /^0x[\da-f]{64}$/i.test(data)) value = decodeFunctionResult({ abi: vaultAbi, functionName: key, data })
+    } catch { /* Report the getter that returned invalid data. */ }
+    if (key === 'anchoredEvidence') {
+      if (!same(cache.orderId, id) || !same(value, evidence)) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: key })
+    } else if (key === 'settledOrders') {
+      if (!same(cache.orderId, id) || value !== true) failures.push({ code: 'NOT_SETTLED', subject: key })
+    } else {
+      const valid = key === 'decimals' ? same(cache.mockUSDC, m.mockUSDC) && value === m.paymentTokenDecimals :
+        same(value, key === 'paymentToken' ? m.mockUSDC : m[key])
+      if (!valid) failures.push({ code: 'GETTER_MISMATCH', subject: key })
+    }
+  }
+  const stage = checked(failures)
+  stage.blockNumber = BigInt(receipt.blockNumber).toString()
+  if (playback && stage.status === 'PASS') stage.status = 'CACHED'
+  return { stage, cache }
+}
+
+async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult> {
+  const client = rpcClient(url), { m, id } = order
+  const chainId = await client.getChainId()
+  if (chainId !== m.chainId) return { stage: checked([{ code: 'WRONG_CHAIN', subject: 'chainId' }]) }
+  const receipt = await client.request({ method: 'eth_getTransactionReceipt', params: [tx] })
+  if (!receipt) throw Error('Receipt unavailable')
+  const block = await client.request({ method: 'eth_getBlockByNumber', params: [receipt.blockNumber, false] })
+  if (!block || !same(block.hash, receipt.blockHash)) throw Error('Settlement block unavailable')
+  const reads = await Promise.all(getters.map(async key => {
+    const args = key === 'settledOrders' || key === 'anchoredEvidence' ? [id] as const : undefined
+    const data = encodeFunctionData({ abi: vaultAbi, functionName: key, args })
+    const to = key === 'decimals' ? m.mockUSDC : m.settlementVault
+    try {
+      return [key, await client.request({ method: 'eth_call', params: [{ to, data }, receipt.blockNumber] })] as const
+    } catch (error) {
+      if (error instanceof Error && /execution reverted/i.test(error.message)) return [key, null] as const
+      throw error
+    }
+  }))
+  const canonical = await client.request({ method: 'eth_getBlockByNumber', params: [receipt.blockNumber, false] })
+  if (!canonical || !same(canonical.hash, block.hash)) throw Error('Settlement block changed')
+  return inspect({ chainId, settlementVault: m.settlementVault, mockUSDC: m.mockUSDC, orderId: id,
+    receipt, block, getters: Object.fromEntries(reads) as ReceiptCache['getters'] }, order, tx, false)
+}
+
+export type ChainInput =
+  | { mode: 'offline' }
+  | { mode: 'cache', tx: Hex, cache: ReceiptCache }
+  | { mode: 'rpc', tx: Hex, urls: string[] }
+
+export async function chainStage(order: Order, input: ChainInput): Promise<ChainResult> {
+  if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
+  if (input.mode === 'cache') {
+    try { return inspect(input.cache, order, input.tx, true) }
+    catch { return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' } } }
+  }
+  if (input.urls.length < 1 || input.urls.length > 3) throw Error('Supply one to three RPC URLs')
+  let wrongChain: ChainResult | undefined
+  for (const url of input.urls) {
+    try {
+      const result = await fromRpc(url, order, input.tx)
+      if (!result.stage.failures.some(f => f.code === 'WRONG_CHAIN')) return result
+      wrongChain = result
+    } catch { /* Try the next RPC for the complete settlement block. */ }
+  }
+  return wrongChain ?? { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Settlement receipt or block reads unavailable' } }
+}
