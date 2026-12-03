@@ -1,6 +1,7 @@
 // CLI order runner, run on the host beside the compose stack:
-//   node scripts/run-order.ts <order1|order2|order3|order4|order5|all> [--rpc URL] [--manifest PATH]
+//   node scripts/run-order.ts <order1|order2|order3|order4|order5|all> [--rpc URL]... [--manifest PATH]
 //                             [--contracts-out DIR] [--out DIR]
+// --rpc may be given up to three times; the relayer tries the URLs in order.
 // For each scenario it sets the provider quote policies and the bank policy at runtime, creates the
 // order inside vault-release, runs the buyer inside buyer-agent, settles the five records on chain as
 // the relayer, reads the settlement back, checks what each party holds, and saves AuditBundle.json,
@@ -61,7 +62,7 @@ const root = resolve(import.meta.dirname, '../../..');
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
+    rpc: { type: 'string', multiple: true, default: ['http://127.0.0.1:8545'] },
     manifest: { type: 'string', default: resolve(root, 'deployment-manifest.anvil.json') },
     'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
     out: { type: 'string', default: resolve(import.meta.dirname, '../out') },
@@ -69,7 +70,7 @@ const { values, positionals } = parseArgs({
 });
 const requested = positionals[0];
 if (requested === undefined || (requested !== 'all' && !(requested in SCENARIOS))) {
-  console.error(`usage: run-order.ts <${[...ORDER, 'all'].join('|')}> [--rpc URL] [--manifest PATH] [--contracts-out DIR] [--out DIR]`);
+  console.error(`usage: run-order.ts <${[...ORDER, 'all'].join('|')}> [--rpc URL]... [--manifest PATH] [--contracts-out DIR] [--out DIR]`);
   process.exit(2);
 }
 
