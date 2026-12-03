@@ -4,7 +4,8 @@
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
 #   4. each container carries only its own key variable names (names are printed, never values);
-#   5. every key in every container belongs to the key set in docker/secrets: each key is compared
+#   5. no container sets the test clock offset;
+#   6. every key in every container belongs to the key set in docker/secrets: each key is compared
 #      by its address with docker/secrets/addresses.json, and no key value leaves its container.
 # A check passes only when every command it runs succeeds and prints a non-empty result.
 # Run after: pnpm stack:up
@@ -66,6 +67,14 @@ expect_keys vault-release "BANK_AUTHORITY_PRIVATE_KEY RELEASE_AUTHORITY_PRIVATE_
 expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
+
+for svc in vault-release buyer-agent provider-alpha provider-beta; do
+  if capture docker compose exec -T "$svc" sh -c 'env | grep -c "^TEST_CLOCK_OFFSET_SECONDS=" || true' && [ "$OUT" = "0" ]; then
+    pass "$svc has no test clock offset"
+  else
+    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [$OUT]"
+  fi
+done
 
 EXPECTED='const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
   const want = { "vault-release": [["BANK_AUTHORITY_PRIVATE_KEY", a.bankAuthority], ["RELEASE_AUTHORITY_PRIVATE_KEY", a.releaseAuthority]],

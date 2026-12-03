@@ -21,6 +21,7 @@ RUN pnpm install --frozen-lockfile --prod --filter "@euthyna/services..."
 
 COPY apps/services apps/services
 COPY docker/init-data.sh docker/init-data.sh
+COPY docker/addresses.json docker/addresses.json
 
 ENV NODE_ENV=production \
     DATA_DIR=/data \
