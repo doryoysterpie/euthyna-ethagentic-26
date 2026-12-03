@@ -89,9 +89,14 @@ export interface QuoteResponse {
 
 /**
  * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
- * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
+ * `verifyingContract` replaces the signing domain's contract for local settlement tests.
+ * `outboundFetch` supplies the transport used by the recording client.
  */
-export async function startWorld(options: { clock?: ReturnType<typeof manualClock>; verifyingContract?: Hex } = {}) {
+export async function startWorld(options: {
+  clock?: ReturnType<typeof manualClock>;
+  verifyingContract?: Hex;
+  outboundFetch?: typeof fetch;
+} = {}) {
   const keys = {
     bank: generatePrivateKey(),
     release: generatePrivateKey(),
@@ -138,7 +143,7 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
     const url = new URL(input instanceof Request ? input.url : String(input));
     const body = init?.body;
     transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
-    return fetch(input, init);
+    return (options.outboundFetch ?? fetch)(input, init);
   };
   const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
   const vault = await listen(vaultApp({ db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release }));
