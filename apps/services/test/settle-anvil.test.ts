@@ -3,15 +3,12 @@
 // replay, and scan the calldata. Needs `anvil` on PATH and the contracts built under contracts/out.
 
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
-import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, http, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
+import { localDevAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import type { Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, decodeSettleCalldata, evidenceOf, readBack, settle } from '../src/chain/settle.ts';
@@ -19,50 +16,24 @@ import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
+import { startAnvil, vaultAbi, type Chain } from './anvil.ts';
 import { ALLOWED, fixture, startWorld } from './world.ts';
-
-const OUT = resolve(import.meta.dirname, '../../../contracts/out');
-const vaultAbi = loadArtifact(OUT, 'SettlementVault').abi;
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
-let anvil: ChildProcess;
+let chain: Chain;
 let rpcUrl: string;
 let manifest: Manifest;
 
-async function freePort(): Promise<number> {
-  return new Promise((res) => {
-    const s = createServer().listen(0, '127.0.0.1', () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => res(port));
-    });
-  });
-}
-
 before(async () => {
-  const port = await freePort();
-  rpcUrl = `http://127.0.0.1:${port}`;
-  anvil = spawn('anvil', ['--port', String(port), '--silent'], { stdio: 'ignore' });
-  const pub = createPublicClient({ transport: http(rpcUrl) });
-  for (let i = 0; ; i++) {
-    try {
-      await pub.getChainId();
-      break;
-    } catch (err) {
-      if (i > 50) throw err;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-  }
-  w = await startWorld({
-    deployVault: async (pinned) => {
-      manifest = await deployLocal(rpcUrl, OUT, pinned);
-      return manifest.settlementVault;
-    },
-  });
+  chain = await startAnvil();
+  rpcUrl = chain.rpcUrl;
+  w = await startWorld({ deployVault: chain.deployVault });
+  manifest = chain.manifest!;
 });
 after(() => {
   w?.close();
-  anvil?.kill();
+  chain?.stop();
 });
 
 const policy = (fee: string, requiredFields: readonly string[]) => ({ fee, requiredFields, quoteTtlSeconds: 600 });
@@ -80,20 +51,8 @@ async function buy(): Promise<{ orderId: Hex; bundle: WireAuditBundle }> {
   return { orderId: orderId as Hex, bundle: out.bundle };
 }
 
-/** The services run on a manual clock; a block is mined just after it, so the chain's latest block has caught up with it. */
-async function alignBlockTime(): Promise<void> {
-  const testClient = createTestClient({ mode: 'anvil', transport: http(rpcUrl) });
-  const pub = createPublicClient({ transport: http(rpcUrl) });
-  const latest = (await pub.getBlock()).timestamp;
-  const next = w.clock.nowSeconds() + 1n > latest ? w.clock.nowSeconds() + 1n : latest + 1n;
-  await testClient.setNextBlockTimestamp({ timestamp: next });
-  await testClient.mine({ blocks: 1 });
-}
-
-async function balanceOf(address: Hex): Promise<bigint> {
-  const pub = createPublicClient({ transport: http(rpcUrl) });
-  return pub.readContract({ address: manifest.mockUSDC, abi: erc20Abi, functionName: 'balanceOf', args: [address] });
-}
+const alignBlockTime = () => chain.alignBlockTime(w.clock);
+const balanceOf = (address: Hex) => chain.balanceOf(address);
 
 async function settleAndCheck(bundle: WireAuditBundle, payout: Hex, fee: bigint) {
   const before = await balanceOf(payout);
