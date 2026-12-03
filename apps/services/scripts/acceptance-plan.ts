@@ -4,7 +4,7 @@ export const CASES = [
   'T1', 'T2', 'T3', 'T4', 'T5a', 'T5b', 'T5c', 'T5d-i', 'T5d-ii', 'T5e', 'T6',
   'T7a-i', 'T7a-ii', 'T7a-iii', 'T7b', 'T7c', 'T8a', 'T8b', 'T8c', 'T8d', 'T9a',
   'T10a', 'T10b', 'T10c', 'T10d', 'T10e',
-  'E12-runner', 'E12-failover', 'E12-unconfirmed', 'E12-cached',
+  'E12-runner', 'E12-failover', 'E12-unconfirmed', 'E12-cached', 'T9a-overlap',
 ] as const;
 export type Case = (typeof CASES)[number];
 
@@ -36,6 +36,13 @@ export const SERVICE_TESTS: Partial<Record<Case, string[]>> = {
     'T9a case 1: after quote expiry, overlapping retries fetch the stored ack, one check, settled once',
     'T9a case 2: after mandate expiry the identical retry still returns the evidence and sends no value',
     'T9a case 3: two overlapping first requests make one reservation and one stored delivery, same bytes',
+  ],
+  'T9a-overlap': [
+    'retry RESERVED, beta holds no record, mandate live: 20 overlapping retries resend once and return identical bytes',
+    'retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping retries are refused MANDATE_EXPIRED and no value is sent',
+    'retry RESERVED, acknowledgement lost, after quote expiry: 20 overlapping retries issue one receipt from the stored ack and resend nothing',
+    'retry DELIVERED: 20 overlapping retries return the stored bytes and contact no provider',
+    '/verify repeated 20 times at once for one deliveryId: identical stored result, the check runs once',
   ],
   T10a: ['T10a: two competing acceptances on an order both quotes comply with: one reservation, one 409, one provider holds fields, one payment settles'],
   T10b: [
