@@ -1,0 +1,142 @@
+{
+  "records": {
+    "mandate": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "buyerAgent": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "maxFee": 5000000,
+        "allowedFieldsCommit": "0xc40dfaf5087aad1a0abaf8578441d87c79fefe368848dcd7acc30a401bfdac67",
+        "recordCommitment": "0x435d1a37f23fadf8e29f477ddb30a35b29ff9d4050c2d2c4cdaae0325857a2c1",
+        "issuedAt": 1800000000,
+        "expiry": 1800003600
+      },
+      "signature": "0x7b06bfdb30d6a4ba396d1e4ecab50e0195c6cbcc5a588fafc34e0a38b6ab094001c470ad8619f58147a3048ba4147e6bddf63bc0177634c9adbb83351c7c3be81c"
+    },
+    "alpha": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "mandateHash": "0x7b88aaa08439a6d42bdbc5b0ab48ecd45b517ffed17d555f1b1aa2dfabbcfd05",
+        "providerSigner": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "payoutRecipient": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+        "fee": 2000000,
+        "requiredFieldsCommit": "0x452499ed5b1a6885de8d37c06fa585d011f3d364127bdca50a3d805839fe8858",
+        "requiredFieldCount": 9,
+        "quotedAt": 1800000010,
+        "quoteExpiry": 1800000610
+      },
+      "signature": "0xe84837f41683264a278d84abad7b3e06d334906788264221389a4126939dfd353011ea2a1702c110b54d1661231f0777d7151c5438dd1a9f1dbd18f7239bf4121c"
+    },
+    "beta": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "mandateHash": "0x7b88aaa08439a6d42bdbc5b0ab48ecd45b517ffed17d555f1b1aa2dfabbcfd05",
+        "providerSigner": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+        "payoutRecipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+        "fee": 4000000,
+        "requiredFieldsCommit": "0x944db40f0cbdfc6d2d86c90edf750a237c685b69d6373cf4785b50ca523b0ef4",
+        "requiredFieldCount": 2,
+        "quotedAt": 1800000020,
+        "quoteExpiry": 1800000620
+      },
+      "signature": "0xc4444fccaed6a72530f45a26fdd7c4c743406a7f1ebe00d88d9886d531daa52445cc07efa5bc78d3589722a893a8f3f4eda9df24250656a612c8489cff2580cd1b"
+    },
+    "acceptance": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "mandateHash": "0x7b88aaa08439a6d42bdbc5b0ab48ecd45b517ffed17d555f1b1aa2dfabbcfd05",
+        "selectedQuoteHash": "0x840004155164cce1c7808667d2f5bcc0cdd4ede0a61057a6d67c4a6729915a91",
+        "consideredQuotesRoot": "0x822ba5d6a66fdf3bd88c1fbf5bbef6ae243cdd04645225e1533c143d959efcb0",
+        "agreedFee": 4000000,
+        "payoutRecipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+        "acceptedAt": 1800000030
+      },
+      "signature": "0xeffa3d8eb78169849682ed1a5edecbf286606435be66825bca5941d25f676b2f0889ea6da0714984f4e37e43e937c304537cebd9f84d397544ff805efc539efa1b"
+    },
+    "releaseRequest": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "acceptanceHash": "0x749a3c36f2734b8589d6598810e9260a48cfa0b916f562926d55bc514e13dff7",
+        "requestedFieldsCommit": "0x944db40f0cbdfc6d2d86c90edf750a237c685b69d6373cf4785b50ca523b0ef4",
+        "requestedAt": 1800000040
+      },
+      "signature": "0x38e4d5f7f2f31e21c2c3330d2decd88114cb428bccc10d596ecd4cd461de581d091f113f34a56dc60a13a5378d7c9692a62f34d8e862be47cb13feedd402c58b1c"
+    },
+    "deliveryAck": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "deliveryId": "0xfc956fa5aef2176d62a76435dde5d0728cdda067292f54d8e470589c1b896ff3",
+        "releaseRequestHash": "0xfa7caaa08815c2e21b736a02e56d09e8e23fe0fd39e32d918d62c12fb58fc9a0",
+        "releasedFieldsCommit": "0x944db40f0cbdfc6d2d86c90edf750a237c685b69d6373cf4785b50ca523b0ef4",
+        "recordCommitment": "0x435d1a37f23fadf8e29f477ddb30a35b29ff9d4050c2d2c4cdaae0325857a2c1",
+        "ackedAt": 1800000060
+      },
+      "signature": "0x3abc7311adfb5541718b104225638676bbe09b366b4b4b381b8b631439eb8edc3d0bb1bbafa7649be22ee76709389141549a696e8698f71b4991c720027903371c"
+    },
+    "releaseReceipt": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "acceptanceHash": "0x749a3c36f2734b8589d6598810e9260a48cfa0b916f562926d55bc514e13dff7",
+        "releaseRequestHash": "0xfa7caaa08815c2e21b736a02e56d09e8e23fe0fd39e32d918d62c12fb58fc9a0",
+        "deliveryId": "0xfc956fa5aef2176d62a76435dde5d0728cdda067292f54d8e470589c1b896ff3",
+        "deliveryAckHash": "0x3c72edb3639e4719c0c03083564148e6d89ae8a4ec22790036f0345596b2bce0",
+        "releasedFieldsCommit": "0x944db40f0cbdfc6d2d86c90edf750a237c685b69d6373cf4785b50ca523b0ef4",
+        "authorizedAt": 1800000050,
+        "releasedAt": 1800000070
+      },
+      "signature": "0x835b8f9963140108664027c588207149f07bb42e2888a70c31d54e7069aa776c53596535d90e537a8ebac2c618edbb0a356f66be76a436b327bff6fb1faf482c1c"
+    },
+    "result": {
+      "message": {
+        "orderId": "0xd5eb67e16015c9d2b3c34a8fc99d27f8ec8ca59b7be37c1086120b7bc5f4802d",
+        "releaseReceiptHash": "0x25dccdafb919374953bbcb5398325749a6a12889121bf471efec0de794a1543b",
+        "outcomeCommit": "0x0a219ea89fe58c6a04a5a69ecfa1ea3f09188564b53d709a027d1429852b9886",
+        "checkCompleted": true,
+        "invoicedFee": 4000000,
+        "payoutRecipient": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+        "completedAt": 1800000080
+      },
+      "signature": "0xcea1d0f7c5708839c21c1c455a81fb4f911827092c6ddf907ed034089e7d831115235bd364cc7739c0fda8254c652cb2fa41c63e7aef6b2da4daa9eb537e644e1b"
+    }
+  },
+  "domain": {
+    "name": "SettlementVault",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+  },
+  "openings": {
+    "mandate": {
+      "allowedNames": [
+        "vendor_id",
+        "payee_account_ref"
+      ],
+      "mandatePolicySalt": "0x3aa955edb626d89e8e8a8c07d00b0f0fc0ed9d7db64fb1c1c44f457f5b1f0339"
+    },
+    "alpha": {
+      "requiredNames": [
+        "customer_name",
+        "customer_account_no",
+        "po_number",
+        "invoice_amount",
+        "line_items",
+        "internal_risk_note",
+        "vendor_name",
+        "vendor_id",
+        "payee_account_ref"
+      ],
+      "quoteFieldsSalt": "0x4f6080146842755391a6ea05d5515af757bcca1edfb596e662bace0bc642a254"
+    },
+    "beta": {
+      "requiredNames": [
+        "vendor_id",
+        "payee_account_ref"
+      ],
+      "quoteFieldsSalt": "0x158cdf1fc5e0a695fcd2d4a5f7ca416df8cdab75e6e502913e3b1a402c41447b"
+    },
+    "result": {
+      "verdictCode": 2,
+      "resultOutcomeSalt": "0x32b110a1c72f4cadfa55b5d7b18a83b03dc0b5f8fdba98904333179e911b1fc6"
+    }
+  },
+  "decisionRationale": "Beta requests the two allowed fields."
+}

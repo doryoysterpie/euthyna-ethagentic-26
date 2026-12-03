@@ -1,0 +1,32 @@
+{
+  "name": "@euthyna/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "build": "node scripts/prepare.mjs && next build --webpack",
+    "test": "pnpm run build && node --test test/auditor.test.mjs",
+    "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs"
+  },
+  "dependencies": {
+    "@euthyna/shared": "link:../../packages/shared",
+    "@euthyna/verifier": "link:../../packages/verifier",
+    "buffer": "6.0.3",
+    "lossless-json": "4.3.4",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}
