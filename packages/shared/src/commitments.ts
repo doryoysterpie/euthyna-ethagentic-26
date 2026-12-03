@@ -19,6 +19,11 @@ export function fieldLeaf(orderId: Hex, index: number, fieldValueSalt: Hex, invo
 
 export function recordCommitment(orderId: Hex, invoice: Invoice, salts: Record<FieldName, Hex>): Hex {
   const leaves = invoiceFields.map((field, i) => fieldLeaf(orderId, i, salts[field], invoice))
+  return recordCommitmentFromLeaves(orderId, leaves)
+}
+
+export function recordCommitmentFromLeaves(orderId: Hex, leaves: readonly Hex[]): Hex {
+  if (leaves.length !== invoiceFields.length) throw new RangeError('Expected nine record leaves')
   return hashWords(TAG_RECORD, orderId, ...leaves)
 }
 

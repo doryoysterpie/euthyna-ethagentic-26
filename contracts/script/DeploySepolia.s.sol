@@ -12,6 +12,13 @@ contract DeploySepolia is Script {
         address release = vm.envAddress("RELEASE_AUTHORITY");
         address buyer = vm.envAddress("BUYER_AGENT");
 
+        string memory alpha =
+            _provider("alpha", vm.envAddress("PROVIDER_ALPHA_SIGNER"), vm.envAddress("PROVIDER_ALPHA_PAYOUT"));
+        string memory beta =
+            _provider("beta", vm.envAddress("PROVIDER_BETA_SIGNER"), vm.envAddress("PROVIDER_BETA_PAYOUT"));
+        vm.serializeString("providers", "alpha", alpha);
+        string memory providers = vm.serializeString("providers", "beta", beta);
+
         vm.startBroadcast(key);
         MockUSDC usdc = new MockUSDC();
         SettlementVault vault = new SettlementVault(bank, release, usdc);
@@ -26,7 +33,17 @@ contract DeploySepolia is Script {
         vm.serializeUint(object, "chainId", block.chainid);
         vm.serializeAddress(object, "bankAuthority", bank);
         vm.serializeAddress(object, "releaseAuthority", release);
-        string memory manifest = vm.serializeAddress(object, "buyerAgent", buyer);
-        vm.writeJson(manifest, "./deployment-manifest.sepolia.json");
+        vm.serializeAddress(object, "buyerAgent", buyer);
+        string memory manifest = vm.serializeString(object, "providers", providers);
+        vm.writeJson(manifest, _manifestPath());
+    }
+
+    function _provider(string memory name, address signer, address payoutRecipient) internal returns (string memory) {
+        vm.serializeAddress(name, "signer", signer);
+        return vm.serializeAddress(name, "payoutRecipient", payoutRecipient);
+    }
+
+    function _manifestPath() internal pure virtual returns (string memory) {
+        return "./deployment-manifest.sepolia.json";
     }
 }
