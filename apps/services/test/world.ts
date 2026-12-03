@@ -17,7 +17,7 @@ import {
   type ReleaseRequest,
 } from '@euthyna/shared';
 import type { Hono } from 'hono';
-import type { Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { manualClock } from '../src/clock.ts';
 import type { Pinned } from '../src/config.ts';
@@ -52,8 +52,11 @@ export interface QuoteResponse {
   opening: { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
 }
 
-/** `clock` replaces the manual clock at T0, for tests whose services share time with a child process. */
-export async function startWorld(options: { clock?: ReturnType<typeof manualClock> } = {}) {
+/**
+ * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
+ * `deployVault`, when given, deploys a vault for the world's pinned roles and returns its address for the signing domain.
+ */
+export async function startWorld(opts: { clock?: ReturnType<typeof manualClock>; deployVault?: (pinned: Pinned) => Promise<Address> } = {}) {
   const keys = {
     bank: generatePrivateKey(),
     release: generatePrivateKey(),
@@ -74,9 +77,9 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
     name: 'SettlementVault',
     version: '1',
     chainId: 31337,
-    verifyingContract: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    verifyingContract: opts.deployVault === undefined ? '0x5FbDB2315678afecb367f032d93F642f64180aa3' : await opts.deployVault(pinned),
   };
-  const clock = options.clock ?? manualClock(T0);
+  const clock = opts.clock ?? manualClock(T0);
   const dir = mkdtempSync(join(tmpdir(), 'world-'));
 
   const providerDb = { alpha: openStore(join(dir, 'alpha.sqlite')), beta: openStore(join(dir, 'beta.sqlite')) };

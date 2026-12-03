@@ -48,6 +48,8 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
+      - path: docker/chain.env
+        required: false
       - path: docker/secrets/vault-release.env
         required: true
 
@@ -59,6 +61,8 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
+      - path: docker/chain.env
+        required: false
       - path: docker/secrets/buyer-agent.env
         required: true
 
@@ -70,6 +74,8 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
+      - path: docker/chain.env
+        required: false
       - path: docker/secrets/provider-alpha.env
         required: true
 
@@ -81,6 +87,8 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
+      - path: docker/chain.env
+        required: false
       - path: docker/secrets/provider-beta.env
         required: true
 
