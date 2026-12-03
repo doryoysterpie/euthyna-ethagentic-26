@@ -1,0 +1,61 @@
+{
+  "scenario": "order5",
+  "chainId": 31337,
+  "txHash": "0x0f9a90bd0ecf4fcfb8f96cbf6fe34847840d072d9c24eb020b2a4fcf30c82eb4",
+  "blockNumber": "7",
+  "winner": "beta",
+  "bankStatus": "HOLD_FOR_MANUAL_CALLBACK",
+  "settled": true,
+  "anchoredEvidence": "0xa97a71d73d93616a9af70e017f5b7590401ee90afc710f299bfd86084dd5f982",
+  "recomputedEvidence": "0xa97a71d73d93616a9af70e017f5b7590401ee90afc710f299bfd86084dd5f982",
+  "event": {
+    "orderId": "0xe56e7a677db5b2f15f371ad3d23e53829cb19997f1c06893342f17a91c0e57a9",
+    "evidenceBundleHash": "0xa97a71d73d93616a9af70e017f5b7590401ee90afc710f299bfd86084dd5f982",
+    "payoutRecipient": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A",
+    "agreedFee": "4000000"
+  },
+  "transfer": {
+    "token": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "from": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "to": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A",
+    "value": "4000000"
+  },
+  "calldataHits": [],
+  "bundleHits": [],
+  "buyerHits": [],
+  "providers": {
+    "alpha": {
+      "rows": 0,
+      "results": 0,
+      "hits": []
+    },
+    "beta": {
+      "rows": 1,
+      "results": 1,
+      "hits": [
+        "value of payee_account_ref",
+        "value of vendor_id",
+        "value salt of payee_account_ref",
+        "value salt of vendor_id"
+      ]
+    }
+  },
+  "checks": {
+    "winner": true,
+    "verdict": true,
+    "bankStatus": true,
+    "refusal": true,
+    "reservedForAllowedFields": true,
+    "paidExactFee": true,
+    "paidWinner": true,
+    "settled": true,
+    "anchoredEqualsRecomputed": true,
+    "eventEqualsRecomputed": true,
+    "calldataClean": true,
+    "bundleHoldsNoValueOrValueSalt": true,
+    "bundleHoldsMetadataSalts": true,
+    "buyerHoldsNoValue": true,
+    "winnerHoldsOneDeliveryOfTwoFields": true,
+    "loserHoldsNothing": true
+  }
+}

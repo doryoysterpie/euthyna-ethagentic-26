@@ -1,0 +1,19 @@
+No files changed, compilation skipped
+
+Ran 13 tests for test/SettlementVault.t.sol:SettlementVaultTest
+[PASS] testBadSignature() (gas: 1307154)
+[PASS] testCheckIncomplete() (gas: 221813)
+[PASS] testFeeAboveCap() (gas: 220383)
+[PASS] testFeeMismatch() (gas: 291148)
+[PASS] testFieldSetMismatch() (gas: 221490)
+[PASS] testFixtureDigestParity() (gas: 1450674)
+[PASS] testMandateExpired() (gas: 208831)
+[PASS] testOrderAlreadySettled() (gas: 290284)
+[PASS] testOrderBindingMismatch() (gas: 792953)
+[PASS] testQuoteExpired() (gas: 296781)
+[PASS] testRecipientMismatch() (gas: 293053)
+[PASS] testResultFromFuture() (gas: 208498)
+[PASS] testSettlement() (gas: 1073327)
+Suite result: ok. 13 passed; 0 failed; 0 skipped; finished in 1.85s (2.55s CPU time)
+
+Ran 1 test suite in 1.86s (1.85s CPU time): 13 tests passed, 0 failed, 0 skipped (13 total tests)
