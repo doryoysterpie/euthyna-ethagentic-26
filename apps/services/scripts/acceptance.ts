@@ -6,7 +6,8 @@
 // Stages:
 //   foundry     `forge test` in the contracts directory; the vault reverts of T5 and T6.
 //   services    `node --test` over apps/services/test; the service cases and the Anvil cases of
-//               T5, T6, T9a and T10, each found by its test name.
+//               T5, T6, T9a and T10, each found by its test name; T9a-overlap is the overlapping
+//               retries in each reservation state and the repeated /verify.
 //   containers  a fresh Anvil chain, a fresh deployment and the compose stack, then Orders #1 to #5
 //               (T1 to T4, T8b, T8c), docker/check-isolation.sh (T8a, T8d), verifyctl on the
 //               settled bundles (T1, T2, T3) and on the T7 bundles. T7b is re-signed inside the
