@@ -3,7 +3,7 @@
 // Each service gets one secrets file under docker/secrets/ holding only its own keys.
 // The payout keys go to a host-only file that no container mounts.
 // Public addresses are written to docker/addresses.json, which is committed.
-// Private keys are never printed. Existing files are kept unless --force is given.
+// Private keys are never printed. Existing secrets files are kept unless --force is given.
 
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -42,7 +42,7 @@ const files: ReadonlyArray<{ name: string; keys: readonly Key[] }> = [
   { name: 'payout-keys.host.env', keys: [alphaPayout, betaPayout] },
 ];
 
-const existing = [...files.map((f) => join(secretsDir, f.name)), addressesFile].filter((p) => existsSync(p));
+const existing = files.map((f) => join(secretsDir, f.name)).filter((p) => existsSync(p));
 if (existing.length > 0 && !force) {
   console.error('Refusing to overwrite existing key material; pass --force to replace it:');
   for (const p of existing) console.error(`  ${p}`);
