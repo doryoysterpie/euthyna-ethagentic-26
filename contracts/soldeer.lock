@@ -1,0 +1,13 @@
+[[dependencies]]
+name = "forge-std"
+version = "1.17.0"
+url = "https://codeload.github.com/foundry-rs/forge-std/zip/f3dae6e6ee381f25eb6a246f7da9b85c91a68219"
+checksum = "636e4a46de26c55e054d53277550e638699a6cf44594255fe5ac85ab7350e39d"
+integrity = "13969fd4de918713d8fea11afbc26a10e209595d232c32545309c92c7afa8cf3"
+
+[[dependencies]]
+name = "openzeppelin-contracts"
+version = "5.7.0"
+url = "https://codeload.github.com/OpenZeppelin/openzeppelin-contracts/zip/cab19933c33c2ad1d4c7a84864a3601dddfd16f3"
+checksum = "43deaa3268a2a7aadcaeec1b23840fac70eda5fd4990554d6671c06b335aafd8"
+integrity = "92d908e0262e71716d30c3226d3baa4b1d9c6f01293b95d997c14ce3d44b6fe2"
