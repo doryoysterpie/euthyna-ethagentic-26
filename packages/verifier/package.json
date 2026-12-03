@@ -17,8 +17,9 @@
   },
   "packageManager": "pnpm@11.10.0",
   "dependencies": {
-    "viem": "2.58.8",
-    "@euthyna/shared": "link:../shared"
+    "@euthyna/shared": "link:../shared",
+    "lossless-json": "4.3.4",
+    "viem": "2.58.8"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

@@ -59,11 +59,11 @@ test.each([
   ['substituted acknowledgement', b => { b.records.deliveryAck.message.ackedAt++ }, 'LINK_MISMATCH receipt.deliveryAckHash'],
   ['substituted losing quote', b => { b.records.alpha.message.fee++ }, 'LINK_MISMATCH acceptance.consideredQuotesRoot'],
   ['disallowed winner fields', b => { b.openings.mandate.allowedNames.pop() }, 'FIELD_NOT_ALLOWED beta.requiredNames'],
-  ['fee above cap', b => { b.records.mandate.message.maxFee = 1 }, 'FEE_ABOVE_CAP acceptance.agreedFee'],
+  ['fee above cap', b => { b.records.mandate.message.maxFee = 1n }, 'FEE_ABOVE_CAP acceptance.agreedFee'],
   ['unpinned payout', b => { b.records.result.message.payoutRecipient = manifest.buyerAgent }, 'RECIPIENT_MISMATCH result.payoutRecipient'],
   ['invalid verdict', b => { b.openings.result.verdictCode = 3 }, 'BAD_VERDICT openings.result.verdictCode'],
   ['incomplete check', b => { b.records.result.message.checkCompleted = false }, 'CHECK_INCOMPLETE result.checkCompleted'],
-  ['late authorization', b => { b.records.mandate.message.expiry = 1 }, 'TIME_ORDER authorizedAt <= expiry'],
+  ['late authorization', b => { b.records.mandate.message.expiry = 1n }, 'TIME_ORDER authorizedAt <= expiry'],
 ])('names the %s failure', async (_,edit,failure) => {
   const b = bundle()
   edit(b)

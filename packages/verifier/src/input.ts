@@ -1,5 +1,6 @@
 import { bytesToHex, getAddress, type Address, type Hex } from 'viem'
 import { invoiceFields, recordTypes, type AuditBundle, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
+import { parseIntegerJson } from './json.js'
 
 export const types = {
   mandate: 'Mandate', alpha: 'QuoteEnvelope', beta: 'QuoteEnvelope', acceptance: 'OrderAcceptance',
@@ -47,11 +48,15 @@ function address(value: unknown, path: string): Address {
   return getAddress(value)
 }
 function uint(value: unknown, bits: number, path: string): bigint {
-  if (!(typeof value === 'bigint' || (typeof value === 'number' && Number.isSafeInteger(value)) ||
-    (typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))) throw Error(path + ': expected unsigned integer')
+  if (typeof value !== 'bigint' && !(typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))
+    throw Error(path + ': expected bigint or decimal string, or pass the original JSON text')
   const n = BigInt(value)
   if (n < 0n || n >= 1n << BigInt(bits)) throw Error(path + ': integer out of range')
   return n
+}
+function smallUint(value: unknown, bits: 8 | 53, path: string): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value)) value = BigInt(value)
+  return Number(uint(value, bits, path))
 }
 function names(value: unknown, path: string): FieldName[] {
   if (!Array.isArray(value) || !value.every(name => invoiceFields.includes(name))) throw Error(path + ': invalid field names')
@@ -62,11 +67,12 @@ function provider(value: unknown, path: string) {
   return { signer: address(p.signer, path + '.signer'), payoutRecipient: address(p.payoutRecipient, path + '.payoutRecipient') }
 }
 export function parseManifest(value: unknown): Manifest {
+  if (typeof value === 'string') value = parseIntegerJson(value)
   const m = object(value, ['chainId','settlementVault','mockUSDC','paymentTokenDecimals','bankAuthority','releaseAuthority','buyerAgent','providers'], 'manifest')
   const p = object(m.providers, providers, 'manifest.providers')
   return {
-    chainId: Number(uint(m.chainId, 53, 'chainId')), settlementVault: address(m.settlementVault, 'settlementVault'),
-    mockUSDC: address(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: Number(uint(m.paymentTokenDecimals, 8, 'paymentTokenDecimals')),
+    chainId: smallUint(m.chainId, 53, 'chainId'), settlementVault: address(m.settlementVault, 'settlementVault'),
+    mockUSDC: address(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: smallUint(m.paymentTokenDecimals, 8, 'paymentTokenDecimals'),
     bankAuthority: address(m.bankAuthority, 'bankAuthority'), releaseAuthority: address(m.releaseAuthority, 'releaseAuthority'),
     buyerAgent: address(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
   }
@@ -83,8 +89,8 @@ function parseRecord<K extends RecordKey>(key: K, value: unknown) {
       if (typeof v !== 'boolean') throw Error(path + ': expected boolean')
       return [name, v]
     }
-    const n = uint(v, Number(type.slice(4)), path)
-    return [name, type === 'uint8' ? Number(n) : n]
+    if (type === 'uint8') return [name, smallUint(v, 8, path)]
+    return [name, uint(v, type === 'uint64' ? 64 : 256, path)]
   })
   return { message: Object.fromEntries(entries) as Message<K>, signature: signed.signature instanceof Uint8Array ? bytesToHex(signed.signature) : text(signed.signature, key + '.signature') }
 }
@@ -93,6 +99,7 @@ function quoteOpening(value: unknown, path: string) {
   return { requiredNames: names(o.requiredNames, path), quoteFieldsSalt: hash(o.quoteFieldsSalt, path) }
 }
 export function parseBundle(value: unknown): Bundle {
+  if (typeof value === 'string') value = parseIntegerJson(value)
   const b = object(value, ['domain','records','openings','decisionRationale'], 'bundle')
   const d = object(b.domain, ['name','version','chainId','verifyingContract'], 'domain')
   if (d.name !== 'SettlementVault' || d.version !== '1') throw Error('domain: invalid name or version')
@@ -102,11 +109,11 @@ export function parseBundle(value: unknown): Bundle {
   const res = object(o.result, ['verdictCode','resultOutcomeSalt'], 'openings.result')
   return {
     records: Object.fromEntries(recordKeys.map(k => [k, parseRecord(k, r[k])])) as Records,
-    domain: { name: d.name, version: d.version, chainId: Number(uint(d.chainId, 53, 'domain.chainId')), verifyingContract: address(d.verifyingContract, 'domain.verifyingContract') },
+    domain: { name: d.name, version: d.version, chainId: smallUint(d.chainId, 53, 'domain.chainId'), verifyingContract: address(d.verifyingContract, 'domain.verifyingContract') },
     openings: {
       mandate: { allowedNames: names(m.allowedNames, 'allowedNames'), mandatePolicySalt: hash(m.mandatePolicySalt, 'mandatePolicySalt') },
       alpha: quoteOpening(o.alpha,'openings.alpha'), beta: quoteOpening(o.beta,'openings.beta'),
-      result: { verdictCode: Number(uint(res.verdictCode, 8, 'verdictCode')), resultOutcomeSalt: hash(res.resultOutcomeSalt, 'resultOutcomeSalt') },
+      result: { verdictCode: smallUint(res.verdictCode, 8, 'verdictCode'), resultOutcomeSalt: hash(res.resultOutcomeSalt, 'resultOutcomeSalt') },
     },
     decisionRationale: text(b.decisionRationale, 'decisionRationale'),
   }

@@ -2,6 +2,7 @@ import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
   type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
 } from 'viem'
+import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
 import type { Order } from './local.js'
 import { checked, type Failure, type Stage } from './report.js'
@@ -9,7 +10,7 @@ import { checked, type Failure, type Stage } from './report.js'
 const getters = ['bankAuthority','releaseAuthority','paymentToken','decimals','anchoredEvidence','settledOrders'] as const
 type Getter = typeof getters[number]
 export interface ReceiptCache {
-  chainId: number
+  chainId: number | bigint
   settlementVault: Hex
   mockUSDC: Hex
   orderId: Hex
@@ -30,7 +31,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const { receipt, block } = cache
   const failures: Failure[] = []
   const fee = r.acceptance.message.agreedFee, payout = winner && m.providers[winner].payoutRecipient
-  if (cache.chainId !== m.chainId) failures.push({ code: 'WRONG_CHAIN', subject: 'chainId' })
+  if (cache.chainId !== m.chainId && BigInt(m.chainId) !== cache.chainId) failures.push({ code: 'WRONG_CHAIN', subject: 'chainId' })
   if (!same(receipt.to, m.settlementVault) || !same(cache.settlementVault, m.settlementVault))
     failures.push({ code: 'WRONG_VAULT', subject: 'receipt.to' })
   if (receipt.status !== '0x1' || !same(receipt.transactionHash, tx))
@@ -54,6 +55,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
     } catch { return false }
   })
   if (!hasTransfer) failures.push({ code: 'TRANSFER_MISMATCH', subject: 'mockUSDC.Transfer' })
+  if (typeof block.timestamp !== 'string' && typeof block.timestamp !== 'bigint') throw Error('Invalid block timestamp')
   const timestamp = BigInt(block.timestamp)
   if (timestamp < r.result.message.completedAt || timestamp > r.mandate.message.expiry)
     failures.push({ code: 'BLOCK_TIME_OUT_OF_BOUNDS', subject: 'block.timestamp' })
@@ -106,13 +108,16 @@ async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult>
 
 export type ChainInput =
   | { mode: 'offline' }
-  | { mode: 'cache', tx: Hex, cache: ReceiptCache }
+  | { mode: 'cache', tx: Hex, cache: ReceiptCache | string }
   | { mode: 'rpc', tx: Hex, urls: string[] }
 
 export async function chainStage(order: Order, input: ChainInput): Promise<ChainResult> {
   if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
   if (input.mode === 'cache') {
-    try { return inspect(input.cache, order, input.tx, true) }
+    try {
+      const cache = typeof input.cache === 'string' ? parseIntegerJson(input.cache) as ReceiptCache : input.cache
+      return inspect(cache, order, input.tx, true)
+    }
     catch { return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' } } }
   }
   if (input.urls.length < 1 || input.urls.length > 3) throw Error('Supply one to three RPC URLs')

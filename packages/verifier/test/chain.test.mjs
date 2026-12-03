@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { verify } from '../dist/src/index.js'
+import { stringify } from 'lossless-json'
+import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
 import { settleFixture } from './anvil.mjs'
 import { manifest, bundle, fixture, account, codes, zero } from './fixture.mjs'
@@ -20,7 +21,7 @@ beforeAll(async () => {
   mkdirSync('.build', { recursive: true })
   dir = mkdtempSync(resolve('.build/chain-'))
   writeFileSync(dir+'/manifest.json', JSON.stringify(manifest))
-  writeFileSync(dir+'/bundle.json', JSON.stringify(bundle()))
+  writeFileSync(dir+'/bundle.json', stringify(bundle()))
   cli(...args(),'--rpc',node.url,'--save-cache',dir+'/cache.json')
   cached = JSON.parse(readFileSync(dir+'/cache.json'))
 }, 120000)
@@ -105,4 +106,25 @@ test('checks the live anchor even when a signature fails', async () => {
   b.records.mandate.signature = '0x'
   const r = await verify(manifest, b, { mode: 'rpc', tx: node.tx, urls: [node.url] })
   expect([r.stage1.status, r.stage2.status, r.stage3.status]).toEqual(['FAIL', 'PASS', 'PASS'])
+})
+
+test('preserves a fee above 2^53 through parsing, digest and report', async () => {
+  const b = bundle()
+  const acceptance = b.records.acceptance
+  acceptance.message.agreedFee = 9007199254740993n
+  acceptance.message.acceptedAt = 9007199254740995n
+  const expectedDigest = '0x17f76f35ca4b0ef60879b56ad7ee6ce82fff7f9f192b470c978bc3cb771c5c87'
+  acceptance.signature = await account(2).sign({ hash: expectedDigest })
+  const source = stringify(b)
+  expect(source).toContain('"agreedFee":9007199254740993')
+  expect(source).toContain('"acceptedAt":9007199254740995')
+  const path = dir + '/large-fee.json'
+  writeFileSync(path, source)
+  const { output } = cli('verify', '--manifest', dir + '/manifest.json', '--bundle', path, '--offline')
+  const parsed = parseBundle(source)
+  expect(parsed.records.acceptance.message.agreedFee).toBe(9007199254740993n)
+  expect(parsed.records.acceptance.message.acceptedAt).toBe(9007199254740995n)
+  expect(hashRecord(parsed.domain, 'OrderAcceptance', parsed.records.acceptance.message)).toBe(expectedDigest)
+  expect(output.stage1.status).toBe('PASS')
+  expect(output.fees.agreedFee).toEqual({ baseUnits: '9007199254740993', formatted: '9007199254.740993' })
 })
