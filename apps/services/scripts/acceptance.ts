@@ -1,7 +1,7 @@
 // Acceptance suite: T1 to T8, T9a and T10 across Foundry, a local Anvil chain and the containers.
 //
 //   pnpm test:acceptance                      (from the repository root)
-//   node apps/services/scripts/acceptance.ts [--stages foundry,services,containers] [--out DIR]
+//   node apps/services/scripts/acceptance.ts [--stages foundry,services,containers,outage] [--out DIR]
 //
 // Stages:
 //   foundry     `forge test` in the contracts directory; the vault reverts of T5 and T6.
@@ -12,7 +12,12 @@
 //               settled bundles (T1, T2, T3) and on the T7 bundles. T7b is re-signed inside the
 //               provider-beta container and saved as order1-beta-resigned-tamper.json beside Order #1's
 //               bundle; T7c is saved as rogue-authority/rogue-authority-bundle.json under the same
-//               output directory.
+//               output directory. The deployment manifest and the isolation check output are
+//               saved there too.
+//   outage      runs with containers, on the same chain, before T7c: Orders #1 and #4 again through
+//               three switchable RPC endpoints with endpoints 1 and 2 down (E12-runner), then
+//               verifyctl on each in the three modes of scripts/outage.ts (E12-failover,
+//               E12-unconfirmed, E12-cached). Results are saved under <out>/outage/.
 //
 // Environment: COMPOSE_PROJECT_NAME (default euthyna-lane-a; the project `euthyna` is refused),
 // EUTHYNA_IMAGE (default euthyna-services:lane-a), CONTRACTS_DIR (default contracts),
@@ -21,17 +26,19 @@
 // case fails.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { runMode, type OutageInput, type OutageResult } from './outage.ts';
+import { startRpcSwitch } from './rpc-switch.ts';
 
 const servicesDir = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(servicesDir, '..', '..');
 
 const { values } = parseArgs({
   options: {
-    stages: { type: 'string', default: 'foundry,services,containers' },
+    stages: { type: 'string', default: 'foundry,services,containers,outage' },
     out: { type: 'string', default: join(servicesDir, 'out', 'acceptance') },
   },
 });
@@ -47,6 +54,7 @@ const CASES = [
   'T1', 'T2', 'T3', 'T4', 'T5a', 'T5b', 'T5c', 'T5d-i', 'T5d-ii', 'T5e', 'T6',
   'T7a-i', 'T7a-ii', 'T7a-iii', 'T7b', 'T7c', 'T8a', 'T8b', 'T8c', 'T8d', 'T9a',
   'T10a', 'T10b', 'T10c', 'T10d', 'T10e',
+  'E12-runner', 'E12-failover', 'E12-unconfirmed', 'E12-cached',
 ] as const;
 type Case = (typeof CASES)[number];
 
@@ -234,6 +242,7 @@ async function containersStage() {
   try {
     const deploy = run(process.execPath, ['scripts/deploy-local.ts', '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out')], { cwd: servicesDir });
     if (deploy.status !== 0) throw new Error(`deploy-local failed: ${deploy.stderr}`);
+    copyFileSync(join(repoRoot, 'deployment-manifest.anvil.json'), join(outDir, 'deployment-manifest.anvil.json'));
     for (const args of [['down', '-v'], ['build', '-q'], ['up', '-d', '--wait']]) {
       const r = run('docker', ['compose', ...args], { env });
       if (r.status !== 0) throw new Error(`docker compose ${args.join(' ')} failed: ${r.stderr}`);
@@ -266,6 +275,7 @@ async function containersStage() {
     }
 
     const iso = run('sh', ['docker/check-isolation.sh'], { env });
+    writeFileSync(join(outDir, 'check-isolation.txt'), iso.stdout);
     const lines = iso.stdout.split('\n');
     // Each case reads only its own lines, so a failure on one line does not fail the other case.
     const expectLines = (c: Case, part: string, patterns: RegExp[], count: number) => {
@@ -296,6 +306,8 @@ async function containersStage() {
 
     if (o1.txHash && o1.saved) t7(anvil.rpc, o1, env);
     else for (const c of ['T7a-i', 'T7a-ii', 'T7a-iii', 'T7b'] as const) record(c, 'Order #1 bundle', false, 'no settlement');
+
+    if (stages.has('outage')) await outage(anvil.rpc, env);
 
     // Last: the rogue world's clock moves the chain's time forward.
     const rogueDir = join(outDir, 'rogue-authority');
@@ -358,6 +370,85 @@ function t7(rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
       after.openings.result.resultOutcomeSalt !== before.openings.result.resultOutcomeSalt &&
       after.records.result!.signature !== before.records.result!.signature);
   expectStages('T7b', 'verifyctl order1-beta-resigned-tamper.json', verify(rpc, path, o1.txHash!), ['PASS', 'PASS', { fail: ['ANCHOR_HASH_MISMATCH'] }]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Outage modes
+
+function runAsync(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<{ status: number; stdout: string; stderr: string }> {
+  // Asynchronous, so the RPC switch in this process keeps answering while the child runs.
+  return new Promise((ok, fail) => {
+    const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (d) => (stdout += d));
+    p.stderr.on('data', (d) => (stderr += d));
+    p.on('error', fail);
+    p.on('close', (code) => ok({ status: code ?? 1, stdout, stderr }));
+  });
+}
+
+async function outage(rpc: string, env: NodeJS.ProcessEnv) {
+  const dir = join(outDir, 'outage');
+  mkdirSync(dir, { recursive: true });
+  const sw = await startRpcSwitch(rpc);
+  try {
+    sw.set(1, 'down');
+    sw.set(2, 'down');
+    sw.set(3, 'up');
+    const before = sw.view();
+    const via = sw.urls.flatMap((u) => ['--rpc', u]);
+    const settled: Scenario[] = [];
+    for (const name of ['order1', 'order4']) {
+      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', dir], { cwd: servicesDir, env });
+      const line = r.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
+      const s = line ? (JSON.parse(line) as Scenario) : ({ scenario: name, ok: false } as Scenario);
+      record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, every runner check`, s.ok && !!s.txHash, s.ok ? undefined : r.stderr.trim().split('\n').pop());
+      if (s.ok && s.txHash && s.saved) settled.push(s);
+    }
+    const after = sw.view();
+    const d = after.map((e, i) => ({ tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded }));
+    record('E12-runner', 'endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls',
+      d[0]!.tried > 0 && d[0]!.carried === 0 && d[1]!.tried > 0 && d[1]!.carried === 0 && d[2]!.carried > 0, JSON.stringify(d));
+
+    if (settled.length === 0) for (const c of ['E12-failover', 'E12-unconfirmed', 'E12-cached'] as const) record(c, 'a settled order to verify', false, 'no order settled through the switch');
+    const want: Record<OutageResult['mode'], string[]> = {
+      failover: ['PASS', 'PASS', 'PASS'],
+      unconfirmed: ['PASS', 'PASS', 'UNCONFIRMED'],
+      cached: ['PASS', 'PASS', 'CACHED'],
+    };
+    for (const s of settled) {
+      const input: OutageInput = {
+        verifyctl,
+        manifest: join(repoRoot, 'deployment-manifest.anvil.json'),
+        bundle: join(s.saved!, 'AuditBundle.json'),
+        tx: s.txHash!,
+        out: join(dir, s.scenario),
+      };
+      const results: OutageResult[] = [];
+      for (const mode of ['failover', 'unconfirmed', 'cached'] as const) {
+        const c = `E12-${mode}` as Case;
+        let r: OutageResult;
+        try {
+          r = await runMode(sw, mode, input);
+        } catch (err) {
+          record(c, `${s.scenario}: verifyctl ran in mode ${mode}`, false, (err as Error).message);
+          continue;
+        }
+        results.push(r);
+        const got = r.stages.map((x) => x.status);
+        const endpointsOk = mode === 'failover' ? r.endpoints[2]!.carried > 0 && r.endpoints[0]!.carried === 0 && r.endpoints[1]!.carried === 0
+          : mode === 'unconfirmed' ? r.endpoints.every((e) => e.tried > 0 && e.carried === 0)
+          : r.endpoints.every((e) => e.tried === 0);
+        record(c, `${s.scenario}: verifyctl stages ${want[mode].join(', ')}`, got.join() === want[mode].join(), got.join(', '));
+        record(c, `${s.scenario}: endpoint use matches the mode`, endpointsOk, JSON.stringify(r.endpoints.map(({ tried, carried }) => ({ tried, carried }))));
+        if (mode !== 'failover') record(c, `${s.scenario}: verifyctl printed the split status line`, r.statusLines.length === 4, r.statusLines.join(' | '));
+      }
+      writeFileSync(join(dir, `${s.scenario}-outage.json`), `${JSON.stringify(results, null, 2)}\n`);
+    }
+  } finally {
+    await sw.close();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
