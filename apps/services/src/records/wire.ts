@@ -5,7 +5,6 @@ import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address,
 // JSON wire form of the shared record types, and synchronous signing and recovery over their
 // EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
 // travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture.
-// Signing and recovery are synchronous so they can run inside a write transaction.
 
 export interface Signed<N extends RecordName> {
   readonly message: RecordMessage<N>;

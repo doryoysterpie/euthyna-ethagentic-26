@@ -60,7 +60,7 @@ switch (role) {
     break;
   }
   case 'buyer-agent': {
-    // The buyer's flow arrives with the order runner (E-05); for now it serves its health check.
+    // Serves the health check.
     const { Hono } = await import('hono');
     app = new Hono();
     app.get('/health', (c) => c.json({ service: role, ok: true }));
