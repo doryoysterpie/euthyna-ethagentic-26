@@ -1,0 +1,54 @@
+Scope: all 4 workspace projects
+✓ Lockfile passes supply-chain policies (verified 2h ago)
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Progress: resolved 6, reused 1, downloaded 0, added 0
+Progress: resolved 7, reused 6, downloaded 0, added 0
+Progress: resolved 8, reused 7, downloaded 0, added 0
+Progress: resolved 8, reused 8, downloaded 0, added 0
+Progress: resolved 9, reused 8, downloaded 0, added 0
+Progress: resolved 45, reused 15, downloaded 0, added 0
+Progress: resolved 49, reused 29, downloaded 0, added 0
+Progress: resolved 62, reused 43, downloaded 0, added 0
+Progress: resolved 63, reused 44, downloaded 0, added 0
+Progress: resolved 85, reused 49, downloaded 0, added 0
+Progress: resolved 99, reused 55, downloaded 0, added 0
+Progress: resolved 101, reused 56, downloaded 0, added 0
+Already up to date
+Progress: resolved 101, reused 56, downloaded 0, added 0, done
+
+Done in 56.7s using pnpm v11.10.0
+$ node apps/services/scripts/acceptance.ts
+PASS    T1
+PASS    T2
+PASS    T3
+          not covered: no signed ReleaseRefusal record: the refusal is a 403 response
+PASS    T4
+          not covered: no buyer-signed NO_ELIGIBLE_PROVIDER record: the decision is the runner outcome and its rationale
+PASS    T5a
+PASS    T5b
+PASS    T5c
+PASS    T5d-i
+PASS    T5d-ii
+PASS    T5e
+PASS    T6
+PASS    T7a-i
+PASS    T7a-ii
+PASS    T7a-iii
+PASS    T7b
+PASS    T7c
+PASS    T8a
+PASS    T8b
+PASS    T8c
+PASS    T8d
+PASS    T9a
+PASS    T10a
+PASS    T10b
+PASS    T10c
+PASS    T10d
+PASS    T10e
+PASS    E12-runner
+PASS    E12-failover
+PASS    E12-unconfirmed
+PASS    E12-cached
+service tests: tests 118, pass 118, fail 0
+acceptance: 30 cases run, 30 pass, 0 fail, 0 not run

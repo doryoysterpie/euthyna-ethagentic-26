@@ -1,0 +1,71 @@
+{
+  "scenario": "order2",
+  "chainId": 31337,
+  "txHash": "0x0d3eaabbda7c16a375ab03f4306ca3700cf2ea7286a755b9f98cdd7a26c71e3f",
+  "blockNumber": "5",
+  "winner": "beta",
+  "bankStatus": "CHECK_MATCHED",
+  "refusal": {
+    "fields": [
+      "vendor_id",
+      "customer_name"
+    ],
+    "status": 403,
+    "code": "FIELD_NOT_PERMITTED",
+    "outboundBefore": 1,
+    "outboundAfter": 1
+  },
+  "settled": true,
+  "anchoredEvidence": "0xc547759f58a3c4e8369fca41185ff4eb4c9b5f66d72c34f0703a8f9b7e3f2088",
+  "recomputedEvidence": "0xc547759f58a3c4e8369fca41185ff4eb4c9b5f66d72c34f0703a8f9b7e3f2088",
+  "event": {
+    "orderId": "0xb2e54a7cdeb9184ba965f6566c3f26be4b0ac69bc74416fb561089727eed517b",
+    "evidenceBundleHash": "0xc547759f58a3c4e8369fca41185ff4eb4c9b5f66d72c34f0703a8f9b7e3f2088",
+    "payoutRecipient": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A",
+    "agreedFee": "4000000"
+  },
+  "transfer": {
+    "token": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "from": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "to": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A",
+    "value": "4000000"
+  },
+  "calldataHits": [],
+  "bundleHits": [],
+  "buyerHits": [],
+  "providers": {
+    "alpha": {
+      "rows": 0,
+      "results": 0,
+      "hits": []
+    },
+    "beta": {
+      "rows": 1,
+      "results": 1,
+      "hits": [
+        "value of payee_account_ref",
+        "value of vendor_id",
+        "value salt of payee_account_ref",
+        "value salt of vendor_id"
+      ]
+    }
+  },
+  "checks": {
+    "winner": true,
+    "verdict": true,
+    "bankStatus": true,
+    "refusal": true,
+    "reservedForAllowedFields": true,
+    "paidExactFee": true,
+    "paidWinner": true,
+    "settled": true,
+    "anchoredEqualsRecomputed": true,
+    "eventEqualsRecomputed": true,
+    "calldataClean": true,
+    "bundleHoldsNoValueOrValueSalt": true,
+    "bundleHoldsMetadataSalts": true,
+    "buyerHoldsNoValue": true,
+    "winnerHoldsOneDeliveryOfTwoFields": true,
+    "loserHoldsNothing": true
+  }
+}
