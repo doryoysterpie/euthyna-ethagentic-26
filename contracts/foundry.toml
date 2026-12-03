@@ -1,0 +1,24 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+libs = ["dependencies"]
+solc = "0.8.33"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+remappings = [
+  "@openzeppelin/contracts/=dependencies/openzeppelin-contracts-5.7.0/contracts/",
+  "forge-std/=dependencies/forge-std-1.17.0/src/"
+]
+fs_permissions = [
+  { access = "read", path = "../packages/shared/fixtures/order-fixture.json" },
+  { access = "write", path = "./deployment-manifest.sepolia.json" }
+]
+
+[soldeer]
+remappings_generate = false
+
+[dependencies]
+openzeppelin-contracts = { version = "5.7.0", url = "https://codeload.github.com/OpenZeppelin/openzeppelin-contracts/zip/cab19933c33c2ad1d4c7a84864a3601dddfd16f3" }
+forge-std = { version = "1.17.0", url = "https://codeload.github.com/foundry-rs/forge-std/zip/f3dae6e6ee381f25eb6a246f7da9b85c91a68219" }
