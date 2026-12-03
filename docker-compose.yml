@@ -1,0 +1,80 @@
+# Four services from one image. Each runs as its own non-root UID with every capability dropped,
+# and owns one 0700 directory on the shared named volume at /data.
+# Generate keys first: pnpm keys:generate
+
+name: euthyna
+
+x-service: &service
+  image: euthyna-services:local
+  pull_policy: never
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: [/tmp]
+  volumes:
+    - data:/data
+  depends_on:
+    data-init:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 2s
+
+services:
+  # One-shot: creates the per-service directories, then exits.
+  data-init:
+    image: euthyna-services:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    volumes:
+      - data:/data
+    command: ["sh", "/app/docker/init-data.sh"]
+    restart: "no"
+
+  vault-release:
+    <<: *service
+    user: "1001:1001"
+    environment:
+      SERVICE_ROLE: vault-release
+    env_file:
+      - path: docker/secrets/vault-release.env
+        required: true
+
+  buyer-agent:
+    <<: *service
+    user: "1002:1002"
+    environment:
+      SERVICE_ROLE: buyer-agent
+    env_file:
+      - path: docker/secrets/buyer-agent.env
+        required: true
+
+  provider-alpha:
+    <<: *service
+    user: "1003:1003"
+    environment:
+      SERVICE_ROLE: provider-alpha
+    env_file:
+      - path: docker/secrets/provider-alpha.env
+        required: true
+
+  provider-beta:
+    <<: *service
+    user: "1004:1004"
+    environment:
+      SERVICE_ROLE: provider-beta
+    env_file:
+      - path: docker/secrets/provider-beta.env
+        required: true
+
+volumes:
+  data: {}

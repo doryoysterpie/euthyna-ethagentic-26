@@ -1,0 +1,15 @@
+{
+  "bankAuthority": "0x62b4A8f7fd7A6B74C95EC3398bDA182cd5DdB584",
+  "releaseAuthority": "0x7f302fE6dA3d2715727E0b0B1c1B0E4a1c3ab1C5",
+  "buyerAgent": "0x4173C866150F7ec5b5B6aC24C53Dc87E3DD54c2a",
+  "providers": {
+    "alpha": {
+      "signer": "0x336ffec404925B92735921b163dcf83e1e954FDb",
+      "payout": "0x202C0730E0069E0be7905EEcbe53b4BEd1d15793"
+    },
+    "beta": {
+      "signer": "0x0b1f6Fcf76e7061A55547A6602Cc05Ec158350cB",
+      "payout": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A"
+    }
+  }
+}

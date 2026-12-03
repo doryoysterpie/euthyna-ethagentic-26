@@ -1,0 +1,26 @@
+# Dependencies and build output
+node_modules/
+dist/
+out/
+.next/
+*.tsbuildinfo
+coverage/
+
+# Secrets: one file per service, generated locally, never committed
+docker/secrets/*
+!docker/secrets/README.md
+.env
+.env.*
+*.key
+*.pem
+
+# Local stores
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Editors and systems
+.DS_Store
+.idea/
+.vscode/
