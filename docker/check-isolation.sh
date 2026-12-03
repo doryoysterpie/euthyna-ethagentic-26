@@ -4,6 +4,7 @@
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
 #   4. each container carries only its own key variable names (names are printed, never values).
+#   5. no container sets the test clock offset.
 # Run after: docker compose up -d --wait
 set -u
 
@@ -39,6 +40,11 @@ expect_keys vault-release "BANK_AUTHORITY_PRIVATE_KEY RELEASE_AUTHORITY_PRIVATE_
 expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
+
+for svc in vault-release buyer-agent provider-alpha provider-beta; do
+  clock=$(docker compose exec -T "$svc" sh -c 'env | grep -c "^TEST_CLOCK_OFFSET_SECONDS=" || true' | tr -d '\r')
+  [ "$clock" = "0" ] && pass "$svc has no test clock offset" || flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS"
+done
 
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
 exit "$fail"
