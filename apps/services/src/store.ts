@@ -1,7 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-// Each service holds exactly one connection to its own store. node:sqlite is synchronous,
-// so a transaction opened here runs to completion before the event loop serves the next call.
+// Opens a service's own store with WAL journalling, foreign keys on and a 5-second busy timeout.
 export function openStore(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL');

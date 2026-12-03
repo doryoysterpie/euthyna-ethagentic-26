@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the running compose stack:
-#   1. the vault store exists and its owner can open it (so the denial below is not vacuous);
+#   1. the vault store exists and its owner can open it;
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
 #   4. each container carries only its own key variable names (names are printed, never values).

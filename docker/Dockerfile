@@ -14,7 +14,7 @@ RUN set -eux; \
 
 WORKDIR /app
 
-# Dependencies first, so source edits do not reinstall them.
+# Install dependencies, then copy the source.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/services/package.json apps/services/package.json
 RUN pnpm install --frozen-lockfile --prod --filter "@euthyna/services..."

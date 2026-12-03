@@ -12,4 +12,4 @@ Recorded on 3 December 2026 from each tool's own version command.
 | Docker Engine | `docker version --format '{{.Server.Version}}'` | `29.9.3` |
 | Docker Compose | `docker compose version` | `Docker Compose version v5.7.1` |
 
-Node 26 is the current LTS line. The host's default Node is 24.21.0, so the services run in the Node 26 containers; on the host, run `nvm use` (reads `.nvmrc`) before any `pnpm` command. The services run TypeScript directly through Node's type stripping, so there is no build step.
+The services run in the Node 26 containers. On the host, run `nvm use` (reads `.nvmrc`) before any `pnpm` command. Node runs the TypeScript directly through type stripping; there is no build step.
