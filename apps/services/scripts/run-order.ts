@@ -1,5 +1,5 @@
 // CLI order runner, run on the host beside the compose stack:
-//   node scripts/run-order.ts <order1|order2|order3|order4|order5|all> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR]
+//   node scripts/run-order.ts <order1|order2|order3|order4|order5|all> [--rpc http(s)://...]... [--manifest PATH] [--contracts-out DIR]
 //                             [--invoice PATH] [--out DIR]
 // Sets the provider quote policies and the bank policy for the scenario, creates the order inside
 // vault-release, runs the buyer inside buyer-agent, checks the outcome, settles the five records on
@@ -80,7 +80,7 @@ const SCENARIOS: Record<string, Scenario> = {
 const ORDER = ['order1', 'order2', 'order3', 'order4', 'order5'];
 
 const root = resolve(import.meta.dirname, '../../..');
-const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> [--rpc http(s)://...]... [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 /** Exits 2 with the usage line; the arguments given are never printed. */
 function usage(): never {
   console.error(USAGE);
@@ -91,7 +91,7 @@ try {
   parsed = parseArgs({
     allowPositionals: true,
     options: {
-      rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
+      rpc: { type: 'string', multiple: true, default: ['http://127.0.0.1:8545'] },
       manifest: { type: 'string', default: resolve(root, 'deployment-manifest.anvil.json') },
       'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
       invoice: { type: 'string' },
@@ -104,7 +104,7 @@ try {
 const { values, positionals } = parsed;
 const requested = positionals[0];
 if (!requested || (requested !== 'all' && !ORDER.includes(requested)) || positionals.length !== 1 ||
-    !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
+    values.rpc.length > 3 || !values.rpc.every(url => URL.canParse(url) && ['http:', 'https:'].includes(new URL(url).protocol))) usage();
 
 /** A stop whose reason is safe to print: it names a step and a cause, never a value. */
 class Stop extends Error {}
