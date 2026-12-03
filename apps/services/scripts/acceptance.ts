@@ -14,10 +14,11 @@
 //               bundle; T7c is saved as rogue-authority/rogue-authority-bundle.json under the same
 //               output directory. The deployment manifest and the isolation check output are
 //               saved there too.
-//   outage      runs with containers, on the same chain, before T7c: Orders #1 and #4 again through
-//               three switchable RPC endpoints with endpoints 1 and 2 down (E12-runner), then
-//               verifyctl on each in the three modes of scripts/outage.ts (E12-failover,
-//               E12-unconfirmed, E12-cached). Results are saved under <out>/outage/.
+//   outage      runs with containers, on the same chain, before T7c: Orders #1 and #4 run again
+//               through three switchable RPC endpoints with endpoints 1 and 2 down (E12-runner,
+//               saved under <out>/outage/runner/), then verifyctl on the containers stage's Orders
+//               #1 and #4 in the three modes of scripts/outage.ts (E12-failover, E12-unconfirmed,
+//               E12-cached). Receipt caches and mode results are saved under <out>/outage/.
 //
 // Environment: COMPOSE_PROJECT_NAME (default a unique name; the project `euthyna` is refused),
 // EUTHYNA_IMAGE (default local-services:<project>), CONTRACTS_DIR (default contracts),
