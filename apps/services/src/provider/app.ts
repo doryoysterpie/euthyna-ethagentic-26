@@ -1,21 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { Hono } from 'hono';
-import type { Clock } from '../clock.ts';
+import { Hono, type Context } from 'hono';
+import { handleDeliver, handleQuote, handleVerify, type HttpResult, type ProviderServiceDeps } from './service.ts';
 import { readDelivery } from './store.ts';
 
 // HTTP surface of ProviderService, run as alpha and as beta with the same code.
-// /quote, /deliver and /verify are added once the shared record types land (E-02).
 
-export interface ProviderDeps {
+export interface ProviderDeps extends ProviderServiceDeps {
   readonly name: 'alpha' | 'beta';
-  readonly db: DatabaseSync;
-  readonly clock: Clock;
 }
 
-export function providerApp({ name, db }: ProviderDeps): Hono {
+export function providerApp(deps: ProviderDeps): Hono {
+  const { name, db } = deps;
   const app = new Hono();
 
+  const send = (c: Context, r: HttpResult) => c.body(r.body, r.status as 200, { 'content-type': 'application/json' });
+  const readJson = async (c: Context): Promise<unknown> => {
+    try {
+      return await c.req.json();
+    } catch {
+      return undefined;
+    }
+  };
+
   app.get('/health', (c) => c.json({ service: `provider-${name}`, ok: true }));
+
+  app.post('/quote', async (c) => send(c, handleQuote(deps, await readJson(c))));
+  app.post('/deliver', async (c) => send(c, handleDeliver(deps, await readJson(c))));
+  app.post('/verify', async (c) => send(c, handleVerify(deps, await readJson(c))));
 
   // The stored acknowledgement for a delivery, byte for byte. It carries no field value or salt.
   app.get('/deliveries/:deliveryId/ack', (c) => {

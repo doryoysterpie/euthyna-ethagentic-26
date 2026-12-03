@@ -10,7 +10,9 @@
     "keys:generate": "node scripts/generate-keys.ts"
   },
   "dependencies": {
+    "@euthyna/shared": "workspace:*",
     "@hono/node-server": "2.1.11",
+    "@noble/curves": "1.9.1",
     "hono": "4.13.23",
     "viem": "2.58.8"
   }

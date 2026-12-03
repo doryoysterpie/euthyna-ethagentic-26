@@ -9,3 +9,4 @@ docker/secrets
 **/.env.*
 **/*.key
 **/*.pem
+.claude

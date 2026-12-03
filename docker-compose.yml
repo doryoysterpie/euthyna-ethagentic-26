@@ -46,6 +46,8 @@ services:
     environment:
       SERVICE_ROLE: vault-release
     env_file:
+      - path: docker/domain.env
+        required: true
       - path: docker/secrets/vault-release.env
         required: true
 
@@ -55,6 +57,8 @@ services:
     environment:
       SERVICE_ROLE: buyer-agent
     env_file:
+      - path: docker/domain.env
+        required: true
       - path: docker/secrets/buyer-agent.env
         required: true
 
@@ -64,6 +68,8 @@ services:
     environment:
       SERVICE_ROLE: provider-alpha
     env_file:
+      - path: docker/domain.env
+        required: true
       - path: docker/secrets/provider-alpha.env
         required: true
 
@@ -73,6 +79,8 @@ services:
     environment:
       SERVICE_ROLE: provider-beta
     env_file:
+      - path: docker/domain.env
+        required: true
       - path: docker/secrets/provider-beta.env
         required: true
 
