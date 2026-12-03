@@ -1,0 +1,142 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { Clock } from '../clock.ts';
+import { writeTransaction } from '../store.ts';
+
+// One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
+// transaction on a table whose primary key is order_id; no network call happens inside it.
+
+export type Hex = `0x${string}`;
+
+export interface ReservationRequest {
+  readonly orderId: Hex;
+  readonly acceptanceHash: Hex;
+  readonly releaseRequestHash: Hex;
+  readonly providerSigner: Hex;
+  readonly deliveryId: Hex;
+  readonly names: readonly string[];
+  /** Signed times from the authenticated request, in Unix seconds. */
+  readonly requestedAt: bigint;
+  readonly quoteExpiry: bigint;
+  readonly mandateExpiry: bigint;
+}
+
+export interface ReservationRow {
+  readonly orderId: Hex;
+  readonly acceptanceHash: Hex;
+  readonly releaseRequestHash: Hex;
+  readonly providerSigner: Hex;
+  readonly deliveryId: Hex;
+  readonly names: readonly string[];
+  readonly authorizedAt: bigint;
+  readonly state: 'RESERVED' | 'DELIVERED';
+  readonly ackJson: string | null;
+  readonly receiptJson: string | null;
+}
+
+export type ReservationOutcome =
+  | { readonly kind: 'reserved'; readonly row: ReservationRow }
+  | { readonly kind: 'retry'; readonly row: ReservationRow }
+  | { readonly kind: 'delivered'; readonly row: ReservationRow }
+  | { readonly kind: 'refused'; readonly status: 403 | 409; readonly code: RefusalCode };
+
+export type RefusalCode = 'QUOTE_EXPIRED' | 'MANDATE_EXPIRED' | 'TIMESTAMP_ORDER' | 'ORDER_RESERVED';
+
+interface RawRow {
+  order_id: string;
+  acceptance_hash: string;
+  release_request_hash: string;
+  provider_signer: string;
+  delivery_id: string;
+  names_json: string;
+  authorized_at: number | bigint;
+  state: string;
+  ack_json: string | null;
+  receipt_json: string | null;
+}
+
+function toRow(raw: RawRow): ReservationRow {
+  return {
+    orderId: raw.order_id as Hex,
+    acceptanceHash: raw.acceptance_hash as Hex,
+    releaseRequestHash: raw.release_request_hash as Hex,
+    providerSigner: raw.provider_signer as Hex,
+    deliveryId: raw.delivery_id as Hex,
+    names: JSON.parse(raw.names_json) as string[],
+    authorizedAt: BigInt(raw.authorized_at),
+    state: raw.state === 'DELIVERED' ? 'DELIVERED' : 'RESERVED',
+    ackJson: raw.ack_json,
+    receiptJson: raw.receipt_json,
+  };
+}
+
+export function readReservation(db: DatabaseSync, orderId: Hex): ReservationRow | undefined {
+  const raw = db.prepare('SELECT * FROM reservations WHERE order_id = ?').get(orderId) as RawRow | undefined;
+  return raw === undefined ? undefined : toRow(raw);
+}
+
+export function countReservations(db: DatabaseSync): number {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM reservations').get() as { n: number };
+  return Number(row.n);
+}
+
+/**
+ * Applies the reservation state rules for an authenticated release request.
+ * No row: a first authorization, checked against the clock, then inserted as RESERVED.
+ * Same release request: DELIVERED returns the stored row; RESERVED is an identical retry.
+ * A different release request for a reserved order: 409 ORDER_RESERVED.
+ */
+export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest): ReservationOutcome {
+  return writeTransaction(db, (): ReservationOutcome => {
+    const existing = readReservation(db, req.orderId);
+    if (existing !== undefined) {
+      if (existing.releaseRequestHash !== req.releaseRequestHash) {
+        return { kind: 'refused', status: 409, code: 'ORDER_RESERVED' };
+      }
+      return existing.state === 'DELIVERED' ? { kind: 'delivered', row: existing } : { kind: 'retry', row: existing };
+    }
+
+    const now = clock.nowSeconds();
+    if (now > req.quoteExpiry) return { kind: 'refused', status: 403, code: 'QUOTE_EXPIRED' };
+    if (now > req.mandateExpiry) return { kind: 'refused', status: 403, code: 'MANDATE_EXPIRED' };
+    if (req.requestedAt > now) return { kind: 'refused', status: 403, code: 'TIMESTAMP_ORDER' };
+
+    db.prepare(
+      `INSERT INTO reservations
+         (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id,
+          names_json, authorized_at, state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'RESERVED')`,
+    ).run(
+      req.orderId,
+      req.acceptanceHash,
+      req.releaseRequestHash,
+      req.providerSigner,
+      req.deliveryId,
+      JSON.stringify(req.names),
+      now,
+    );
+    const row = readReservation(db, req.orderId);
+    if (row === undefined) throw new Error('reservation row missing after insert');
+    return { kind: 'reserved', row };
+  });
+}
+
+/**
+ * Stores a signed receipt and its acknowledgement only if the row has none, marks the row
+ * DELIVERED, and returns the row as stored. A second caller gets the first caller's receipt.
+ */
+export function recordDelivery(db: DatabaseSync, orderId: Hex, ackJson: string, receiptJson: string): ReservationRow {
+  return writeTransaction(db, () => {
+    db.prepare(
+      `UPDATE reservations SET state = 'DELIVERED', ack_json = ?, receipt_json = ?
+        WHERE order_id = ? AND receipt_json IS NULL`,
+    ).run(ackJson, receiptJson, orderId);
+    const row = readReservation(db, orderId);
+    if (row === undefined) throw new Error(`no reservation for ${orderId}`);
+    return row;
+  });
+}
+
+/** The mandate deadline applied immediately before any value is sent, first attempt or resend. */
+export function mandateStillLive(clock: Clock, mandateExpiry: bigint): boolean {
+  return clock.nowSeconds() <= mandateExpiry;
+}
