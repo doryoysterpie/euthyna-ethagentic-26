@@ -18,7 +18,7 @@ import {
   type ReleaseRequest,
 } from '@euthyna/shared';
 import type { Hono } from 'hono';
-import type { Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { fixture } from './order-fixture.ts';
 import { manualClock } from '../src/clock.ts';
@@ -88,14 +88,16 @@ export interface QuoteResponse {
 
 /**
  * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
- * `verifyingContract` replaces the signing domain's contract for local settlement tests.
+ * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
  * `outboundFetch` supplies the transport used by the recording client.
+ * `deployVault`, when given, deploys a vault for the world's pinned roles and returns its address for the signing domain.
  */
 export async function startWorld(options: {
   clock?: ReturnType<typeof manualClock>;
   verifyingContract?: Hex;
   outboundFetch?: typeof fetch;
   onReservationDecision?: Parameters<typeof vaultApp>[0]['onReservationDecision'];
+  deployVault?: (pinned: Pinned) => Promise<Address>;
 } = {}) {
   const keys = {
     bank: generatePrivateKey(),
@@ -117,7 +119,8 @@ export async function startWorld(options: {
     name: 'SettlementVault',
     version: '1',
     chainId: 31337,
-    verifyingContract: options.verifyingContract ?? '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    verifyingContract:
+      options.verifyingContract ?? (options.deployVault === undefined ? '0x5FbDB2315678afecb367f032d93F642f64180aa3' : await options.deployVault(pinned)),
   };
   const clock = options.clock ?? manualClock(T0);
   const dir = mkdtempSync(join(tmpdir(), 'world-'));

@@ -11,3 +11,6 @@ docker/.secrets-*.tmp
 **/*.key
 **/*.pem
 .claude
+contracts
+**/out
+deployment-manifest*.json
