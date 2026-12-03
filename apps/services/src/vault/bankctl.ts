@@ -3,7 +3,6 @@
 //   bankctl set-policy   < policy.json    writes the bank policy file (mode 0600)
 //   bankctl create-order < invoice.json   signs a Mandate for the invoice and stores the order
 //
-// It is a command, not an HTTP route, so no caller over the network can cause a Mandate to be signed.
 // Output carries the order id and the Mandate digest only.
 
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -22,8 +22,9 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
   try {
     const b = raw as { result?: unknown; opening?: { verdictCode?: unknown; resultOutcomeSalt?: unknown } };
     result = parseSigned('VerificationResult', b.result);
-    verdictCode = Number(b.opening?.verdictCode);
-    if (verdictCode !== MATCH && verdictCode !== MISMATCH) throw new Error('verdict');
+    const code = b.opening?.verdictCode;
+    if (typeof code !== 'number' || (code !== MATCH && code !== MISMATCH)) throw new Error('verdict');
+    verdictCode = code;
     if (typeof b.opening?.resultOutcomeSalt !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(b.opening.resultOutcomeSalt)) {
       throw new Error('salt');
     }
