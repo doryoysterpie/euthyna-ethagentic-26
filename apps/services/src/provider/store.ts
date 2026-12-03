@@ -25,6 +25,13 @@ export function migrateProviderStore(db: DatabaseSync): void {
       value  INTEGER NOT NULL
     ) STRICT;
 
+    CREATE TABLE IF NOT EXISTS quotes (
+      quote_hash    TEXT PRIMARY KEY,
+      order_id      TEXT NOT NULL,
+      quote_json    TEXT NOT NULL,
+      opening_json  TEXT NOT NULL
+    ) STRICT;
+
     CREATE TABLE IF NOT EXISTS quote_policy (
       id           INTEGER PRIMARY KEY CHECK (id = 1),
       policy_json  TEXT NOT NULL
@@ -130,4 +137,32 @@ export function writeQuotePolicy(db: DatabaseSync, policy: unknown): void {
       'INSERT INTO quote_policy (id, policy_json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET policy_json = excluded.policy_json',
     ).run(JSON.stringify(policy));
   });
+}
+
+export interface StoredQuote {
+  readonly quoteHash: string;
+  readonly orderId: string;
+  readonly quoteJson: string;
+  readonly openingJson: string;
+}
+
+/** Keeps each quote this provider signed, with its field-set opening, by quote digest. */
+export function saveQuote(db: DatabaseSync, q: StoredQuote): void {
+  writeTransaction(db, () => {
+    db.prepare('INSERT OR IGNORE INTO quotes (quote_hash, order_id, quote_json, opening_json) VALUES (?, ?, ?, ?)').run(
+      q.quoteHash,
+      q.orderId,
+      q.quoteJson,
+      q.openingJson,
+    );
+  });
+}
+
+export function readQuote(db: DatabaseSync, quoteHash: string): StoredQuote | undefined {
+  const row = db.prepare('SELECT quote_hash, order_id, quote_json, opening_json FROM quotes WHERE quote_hash = ?').get(quoteHash) as
+    | { quote_hash: string; order_id: string; quote_json: string; opening_json: string }
+    | undefined;
+  return row === undefined
+    ? undefined
+    : { quoteHash: row.quote_hash, orderId: row.order_id, quoteJson: row.quote_json, openingJson: row.opening_json };
 }
