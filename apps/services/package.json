@@ -7,7 +7,9 @@
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
-    "keys:generate": "node scripts/generate-keys.ts"
+    "keys:generate": "node scripts/generate-keys.ts",
+    "deploy:local": "node scripts/deploy-local.ts",
+    "order": "node scripts/run-order.ts"
   },
   "dependencies": {
     "@euthyna/shared": "workspace:*",
