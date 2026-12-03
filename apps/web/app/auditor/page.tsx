@@ -199,7 +199,7 @@ export default function Auditor() {
           <nav aria-label="Sections">
             <a href="#orders">Orders</a>
             <a href="#manifest">Manifest</a>
-            <a href="#disclosure">Disclosure</a>
+            <a href="#surfaces">Surfaces</a>
           </nav>
         </div>
       </header>
@@ -242,9 +242,9 @@ export default function Auditor() {
             ))}
           </dl>
         </section>
-        <section className="card" id="disclosure">
+        <section className="card" id="surfaces">
           <div className="cardHead">
-            <h2>Disclosure by surface</h2>
+            <h2>What each surface reveals</h2>
             <Local evidence={evidence} />
           </div>
           <ul className="surfaces">
