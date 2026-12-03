@@ -10,3 +10,4 @@ docker/.secrets-*.tmp
 **/.env.*
 **/*.key
 **/*.pem
+.claude

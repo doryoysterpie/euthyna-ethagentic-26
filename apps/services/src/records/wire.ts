@@ -1,0 +1,131 @@
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { hashRecord, recordTypes, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
+import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address, type Hex } from 'viem';
+
+// JSON wire form of the shared record types, and synchronous signing and recovery over their
+// EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
+// travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture.
+// Signing and recovery are synchronous so they can run inside a write transaction.
+
+export interface Signed<N extends RecordName> {
+  readonly message: RecordMessage<N>;
+  readonly signature: Hex;
+}
+
+export class WireError extends Error {}
+
+type Field = { readonly name: string; readonly type: string };
+const fieldsOf = (name: RecordName): readonly Field[] => recordTypes[name] as unknown as readonly Field[];
+
+const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+const DECIMAL = /^(0|[1-9][0-9]*)$/;
+const MAX: Record<string, bigint> = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n };
+
+function parseField(record: string, field: Field, value: unknown): unknown {
+  const where = `${record}.${field.name}`;
+  switch (field.type) {
+    case 'address':
+      if (typeof value !== 'string' || !isAddress(value, { strict: false })) throw new WireError(`${where}: not an address`);
+      return getAddress(value);
+    case 'bytes32':
+      if (typeof value !== 'string' || !BYTES32.test(value)) throw new WireError(`${where}: not bytes32`);
+      return value.toLowerCase();
+    case 'uint64':
+    case 'uint256': {
+      if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
+      const n = BigInt(value);
+      if (n > (MAX[field.type] ?? 0n)) throw new WireError(`${where}: out of range`);
+      return n;
+    }
+    case 'uint8':
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+        throw new WireError(`${where}: not a uint8`);
+      }
+      return value;
+    case 'bool':
+      if (typeof value !== 'boolean') throw new WireError(`${where}: not a boolean`);
+      return value;
+    default:
+      throw new WireError(`${where}: unsupported type ${field.type}`);
+  }
+}
+
+/** Parses one record message from its wire form; every field must be present and no other. */
+export function parseMessage<N extends RecordName>(name: N, raw: unknown): RecordMessage<N> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new WireError(`${name}: not an object`);
+  const obj = raw as Record<string, unknown>;
+  const fields = fieldsOf(name);
+  const extra = Object.keys(obj).filter((k) => !fields.some((f) => f.name === k));
+  if (extra.length > 0) throw new WireError(`${name}: unknown fields ${extra.join(', ')}`);
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    if (!(field.name in obj)) throw new WireError(`${name}.${field.name}: missing`);
+    out[field.name] = parseField(name, field, obj[field.name]);
+  }
+  return out as RecordMessage<N>;
+}
+
+export function messageToWire<N extends RecordName>(name: N, message: RecordMessage<N>): Record<string, unknown> {
+  const msg = message as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const field of fieldsOf(name)) {
+    const v = msg[field.name];
+    out[field.name] = typeof v === 'bigint' ? v.toString() : v;
+  }
+  return out;
+}
+
+export function parseSigned<N extends RecordName>(name: N, raw: unknown): Signed<N> {
+  if (typeof raw !== 'object' || raw === null) throw new WireError(`${name}: not a signed record`);
+  const { message, signature } = raw as { message?: unknown; signature?: unknown };
+  if (typeof signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
+    throw new WireError(`${name}: signature must be 65 bytes of hex`);
+  }
+  return { message: parseMessage(name, message), signature: signature.toLowerCase() as Hex };
+}
+
+export function signedToWire<N extends RecordName>(name: N, signed: Signed<N>): { message: Record<string, unknown>; signature: Hex } {
+  return { message: messageToWire(name, signed.message), signature: signed.signature };
+}
+
+export function digestOf<N extends RecordName>(domain: RecordDomain, name: N, message: RecordMessage<N>): Hex {
+  return hashRecord(domain, name, message as RecordMessage<NoInfer<N>>);
+}
+
+/** Signs a 32-byte digest; returns r || s || v with v = 27 + recovery bit. */
+export function signDigest(privateKey: Hex, digest: Hex): Hex {
+  const sig = secp256k1.sign(hexToBytes(digest), hexToBytes(privateKey), { lowS: true });
+  return `0x${sig.toCompactHex()}${(27 + sig.recovery).toString(16)}` as Hex;
+}
+
+/** Recovers the signing address of a digest; throws on a malformed signature. */
+export function recoverSigner(digest: Hex, signature: Hex): Address {
+  const bytes = hexToBytes(signature);
+  if (bytes.length !== 65) throw new WireError('signature must be 65 bytes');
+  const v = bytes[64] ?? 0;
+  const recovery = v >= 27 ? v - 27 : v;
+  if (recovery !== 0 && recovery !== 1) throw new WireError('bad recovery byte');
+  const point = secp256k1.Signature.fromCompact(bytes.subarray(0, 64))
+    .addRecoveryBit(recovery)
+    .recoverPublicKey(hexToBytes(digest));
+  const uncompressed = point.toRawBytes(false).subarray(1);
+  return getAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`);
+}
+
+export function signRecord<N extends RecordName>(
+  domain: RecordDomain,
+  name: N,
+  message: RecordMessage<N>,
+  privateKey: Hex,
+): Signed<N> {
+  return { message, signature: signDigest(privateKey, digestOf(domain, name, message)) };
+}
+
+/** True when `signed` was signed by `expected` (case-insensitive), false on any failure. */
+export function signedBy<N extends RecordName>(domain: RecordDomain, name: N, signed: Signed<N>, expected: string): boolean {
+  try {
+    return recoverSigner(digestOf(domain, name, signed.message), signed.signature).toLowerCase() === expected.toLowerCase();
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,141 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { invoiceFields, type DeliveryAck, type RecordDomain, type ReleaseReceipt } from '@euthyna/shared';
+import type { Hex } from 'viem';
+import type { Clock } from '../clock.ts';
+import type { Pinned } from '../config.ts';
+import { allLeaves } from '../records/leaves.ts';
+import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
+import type { OutboundClient } from './outbound.ts';
+import { checkRelease, type CheckedRelease } from './release-checks.ts';
+import { mandateStillLive, recordDelivery, reserve, type ReservationRow } from './reservations.ts';
+
+// POST /release: request checks, then the reservation state, then (only after the reservation
+// commits) the stored-acknowledgement lookup or the delivery, then the receipt, written once.
+
+export interface ReleaseDeps {
+  readonly db: DatabaseSync;
+  readonly clock: Clock;
+  readonly domain: RecordDomain;
+  readonly pinned: Pinned;
+  readonly outbound: OutboundClient;
+  readonly releaseKey: Hex;
+}
+
+export interface HttpResult {
+  readonly status: number;
+  /** JSON text, sent as is so stored records go out byte for byte. */
+  readonly body: string;
+}
+
+const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
+const stored = (row: ReservationRow): HttpResult => ({
+  status: 200,
+  body: `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`,
+});
+
+export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<HttpResult> {
+  const checked = checkRelease(deps, raw);
+  if (!checked.ok) return json(checked.status, { code: checked.code });
+
+  const mandate = checked.body.mandate.message;
+  const outcome = reserve(deps.db, deps.clock, {
+    orderId: mandate.orderId,
+    acceptanceHash: checked.acceptanceHash,
+    releaseRequestHash: checked.releaseRequestHash,
+    providerSigner: checked.winning.message.providerSigner,
+    deliveryId: checked.deliveryId,
+    names: checked.names,
+    requestedAt: checked.body.releaseRequest.message.requestedAt,
+    quoteExpiry: checked.winning.message.quoteExpiry,
+    mandateExpiry: mandate.expiry,
+  });
+
+  switch (outcome.kind) {
+    case 'refused':
+      return json(outcome.status, { code: outcome.code });
+    case 'delivered':
+      return stored(outcome.row);
+    case 'retry': {
+      // An identical retry: ask for a stored acknowledgement first. That lookup carries no value.
+      const lookup = await deps.outbound
+        .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
+        .catch(() => undefined);
+      if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
+      return deliver(deps, checked, outcome.row);
+    }
+    case 'reserved':
+      return deliver(deps, checked, outcome.row);
+  }
+}
+
+async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow): Promise<HttpResult> {
+  const mandate = checked.body.mandate.message;
+  // Immediately before any value is sent, first attempt or resend.
+  if (!mandateStillLive(deps.clock, mandate.expiry)) return json(403, { code: 'MANDATE_EXPIRED' });
+
+  const { order } = checked;
+  // The disclosed tuples come from the row's stored names and from nothing else.
+  const fields = row.names.map((name) => {
+    const index = (invoiceFields as readonly string[]).indexOf(name);
+    const field = invoiceFields[index]!;
+    return { index, name, value: order.invoice[field], fieldValueSalt: order.salts[field] };
+  });
+  const payload = {
+    mandate: signedToWire('Mandate', checked.body.mandate),
+    acceptance: signedToWire('OrderAcceptance', checked.body.acceptance),
+    releaseRequest: signedToWire('ReleaseRequest', checked.body.releaseRequest),
+    deliveryId: row.deliveryId,
+    leaves: allLeaves(order.orderId, order.invoice, order.salts),
+    fields,
+  };
+  let res;
+  try {
+    res = await deps.outbound.send(row.providerSigner, 'POST', '/deliver', payload);
+  } catch {
+    return json(502, { code: 'PROVIDER_UNREACHABLE' });
+  }
+  if (res.status !== 200) return json(502, { code: 'PROVIDER_REFUSED', providerStatus: res.status });
+  return finish(deps, checked, row, res.body);
+}
+
+function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow, ackText: string): HttpResult {
+  let ack: Signed<'DeliveryAck'>;
+  try {
+    ack = parseSigned('DeliveryAck', JSON.parse(ackText));
+  } catch {
+    return json(502, { code: 'BAD_ACK' });
+  }
+  const a: DeliveryAck = ack.message;
+  const request = checked.body.releaseRequest.message;
+  if (
+    !signedBy(deps.domain, 'DeliveryAck', ack, row.providerSigner) ||
+    a.orderId !== row.orderId ||
+    a.deliveryId !== row.deliveryId ||
+    a.releaseRequestHash !== row.releaseRequestHash ||
+    a.releasedFieldsCommit !== request.requestedFieldsCommit ||
+    a.recordCommitment !== checked.body.mandate.message.recordCommitment ||
+    a.ackedAt < row.authorizedAt
+  ) {
+    return json(502, { code: 'BAD_ACK' });
+  }
+
+  const now = deps.clock.nowSeconds();
+  const receipt: ReleaseReceipt = {
+    orderId: row.orderId,
+    acceptanceHash: row.acceptanceHash,
+    releaseRequestHash: row.releaseRequestHash,
+    deliveryId: row.deliveryId,
+    deliveryAckHash: digestOf(deps.domain, 'DeliveryAck', a),
+    releasedFieldsCommit: a.releasedFieldsCommit,
+    authorizedAt: row.authorizedAt,
+    releasedAt: now > a.ackedAt ? now : a.ackedAt,
+  };
+  const signed = signRecord(deps.domain, 'ReleaseReceipt', receipt, deps.releaseKey);
+  const final = recordDelivery(
+    deps.db,
+    row.orderId,
+    JSON.stringify(signedToWire('DeliveryAck', ack)),
+    JSON.stringify(signedToWire('ReleaseReceipt', signed)),
+  );
+  return stored(final);
+}

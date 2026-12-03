@@ -1,21 +1,36 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { Hono } from 'hono';
-import type { Clock } from '../clock.ts';
-import type { OutboundClient } from './outbound.ts';
+import { Hono, type Context } from 'hono';
+import { mandateView, readOrder } from './orders.ts';
+import { handleRelease, type HttpResult, type ReleaseDeps } from './release.ts';
+import { handleResult } from './status.ts';
 
-// HTTP surface of vault-release. Orders are never created over HTTP: bankctl runs inside the
-// container. The release and mandate routes are added once the shared record types land (E-02).
+// HTTP surface of vault-release. Orders are never created over HTTP: bankctl runs inside the container.
 
-export interface VaultDeps {
-  readonly db: DatabaseSync;
-  readonly clock: Clock;
-  readonly outbound: OutboundClient;
-}
-
-export function vaultApp({ db, outbound }: VaultDeps): Hono {
+export function vaultApp(deps: ReleaseDeps): Hono {
+  const { db, outbound } = deps;
   const app = new Hono();
 
+  const send = (c: Context, r: HttpResult) => c.body(r.body, r.status as 200, { 'content-type': 'application/json' });
+  const readJson = async (c: Context): Promise<unknown> => {
+    try {
+      return await c.req.json();
+    } catch {
+      return undefined;
+    }
+  };
+
   app.get('/health', (c) => c.json({ service: 'vault-release', ok: true }));
+
+  // The signed Mandate and the allowed-field opening. No field value and no value salt.
+  app.get('/orders/:orderId/mandate', (c) => {
+    const order = readOrder(db, c.req.param('orderId'));
+    if (order === undefined) return c.json({ code: 'UNKNOWN_ORDER' }, 404);
+    return c.json(mandateView(order));
+  });
+
+  app.post('/release', async (c) => send(c, await handleRelease(deps, await readJson(c))));
+
+  // The buyer forwards the provider's result; the bank-side status is recorded once.
+  app.post('/orders/:orderId/result', async (c) => send(c, handleResult(deps, c.req.param('orderId'), await readJson(c))));
 
   // Bank-side payables status for one order.
   app.get('/orders/:orderId/status', (c) => {

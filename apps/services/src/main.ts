@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import type { Hono } from 'hono';
 import { clockFromEnv } from './clock.ts';
+import { domainFromEnv, keyFromEnv, loadPinned } from './config.ts';
 import { providerApp } from './provider/app.ts';
 import { migrateProviderStore } from './provider/store.ts';
 import { LAYOUT, parseRole, storePath } from './roles.ts';
@@ -15,6 +16,10 @@ const dataRoot = process.env.DATA_DIR ?? '/data';
 const port = Number(process.env.PORT ?? '8080');
 const clock = clockFromEnv();
 
+const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json';
+const pinned = loadPinned(addressesFile);
+const domain = domainFromEnv();
+
 const path = storePath(dataRoot, role);
 const db = openStore(path);
 
@@ -22,19 +27,38 @@ let app: Hono;
 switch (role) {
   case 'vault-release': {
     migrateVaultStore(db);
-    const routes = routesFromAddressesFile(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json', {
+    const routes = routesFromAddressesFile(addressesFile, {
       alpha: process.env.PROVIDER_ALPHA_URL ?? 'http://provider-alpha:8080',
       beta: process.env.PROVIDER_BETA_URL ?? 'http://provider-beta:8080',
     });
     seedRoutes(db, routes);
-    app = vaultApp({ db, clock, outbound: createOutboundClient(db, clock) });
+    app = vaultApp({
+      db,
+      clock,
+      domain,
+      pinned,
+      outbound: createOutboundClient(db, clock),
+      releaseKey: keyFromEnv('RELEASE_AUTHORITY_PRIVATE_KEY', pinned.releaseAuthority),
+    });
     break;
   }
   case 'provider-alpha':
   case 'provider-beta':
+  {
     migrateProviderStore(db);
-    app = providerApp({ name: role === 'provider-alpha' ? 'alpha' : 'beta', db, clock });
+    const name = role === 'provider-alpha' ? 'alpha' : 'beta';
+    const identity = pinned.providers[name];
+    app = providerApp({
+      name,
+      db,
+      clock,
+      domain,
+      pinned,
+      identity,
+      signerKey: keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', identity.signer),
+    });
     break;
+  }
   case 'buyer-agent': {
     // The buyer's flow arrives with the order runner (E-05); for now it serves its health check.
     const { Hono } = await import('hono');
