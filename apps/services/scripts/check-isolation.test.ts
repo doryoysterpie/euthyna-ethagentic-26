@@ -27,6 +27,8 @@ const ADDRESSES = {
   buyerAgent: addr(3),
   providers: { alpha: { signer: addr(4), payout: addr(6) }, beta: { signer: addr(5), payout: addr(7) } },
 };
+/** The image scan's answer: header text in the node binary, and package test vectors. */
+const PEM_LINES = ['HEADER /usr/local/bin/node', 'VECTOR /usr/lib/libgnutls.so.30 10 libgnutls30'];
 const HELD: Record<Service, string> = {
   'vault-release': `BANK_AUTHORITY_PRIVATE_KEY=${addr(1)} RELEASE_AUTHORITY_PRIVATE_KEY=${addr(2)}`,
   'buyer-agent': `BUYER_AGENT_PRIVATE_KEY=${addr(3)}`,
@@ -44,10 +46,13 @@ case "$*" in
   "id -u") kind=uid ;;
   *CapBnd*) kind=cap ;;
   *privateKeyToAddress*) kind=held ;;
+  *"PRIVATE KEY-----"*) kind=pem ;;
+  *TEST_CLOCK_OFFSET_SECONDS*) kind=clock ;;
   *_PRIVATE_KEY*sort*) kind=names ;;
   *) exit 2 ;;
 esac
 if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
+  export PATH="$STUB_DIR/container-bin:$PATH"
   if [ "$1" = node ]; then
     export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
   fi
@@ -58,7 +63,7 @@ f="$STUB_DIR/$svc.$kind"
 exit "$(cat "$f.status" 2>/dev/null || echo 0)"
 `;
 
-type Kind = 'open' | 'uid' | 'cap' | 'names' | 'held';
+type Kind = 'open' | 'uid' | 'cap' | 'names' | 'held' | 'clock' | 'pem';
 interface Fault {
   readonly service: Service;
   readonly kind: Kind;
@@ -77,7 +82,9 @@ function fixture(): { root: string; stub: string } {
     writeFileSync(join(stub, `${s}.cap.out`), '0000000000000000');
     writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')}`);
     writeFileSync(join(stub, `${s}.held.out`), HELD[s]);
+    writeFileSync(join(stub, `${s}.clock.out`), '0');
   }
+  writeFileSync(join(stub, 'vault-release.pem.out'), PEM_LINES.join('\n'));
   mkdirSync(join(root, 'docker', 'secrets'), { recursive: true });
   writeFileSync(join(root, 'docker', 'secrets', 'addresses.json'), JSON.stringify(ADDRESSES));
   return { root, stub };
@@ -110,9 +117,9 @@ const withFixture = (body: (root: string, stub: string) => void) => () => {
 };
 
 test(
-  'every command succeeds with the expected answer: exit 0, 18 PASS lines, no FAIL line',
+  'every command succeeds with the expected answer: exit 0, 25 PASS lines, no FAIL line',
   withFixture((root, stub) => {
-    assert.deepEqual(check(root, stub), { status: 0, pass: 18, fail: [], last: 'isolation check: all passed' });
+    assert.deepEqual(check(root, stub), { status: 0, pass: 25, fail: [], last: 'isolation check: all passed' });
   }),
 );
 
@@ -125,17 +132,20 @@ for (const fault of ['fails', 'prints nothing', 'fails after printing its usual 
     [{ service: 'provider-beta', kind: 'cap', fault }, /^FAIL {2}provider-beta capability bounding set/],
     [{ service: 'buyer-agent', kind: 'names', fault }, /^FAIL {2}buyer-agent: listing its key names failed or printed nothing$/],
     [{ service: 'provider-beta', kind: 'held', fault }, /^FAIL {2}provider-beta: reading the addresses of its keys failed or printed nothing$/],
+    [{ service: 'provider-alpha', kind: 'clock', fault }, /^FAIL {2}provider-alpha sets TEST_CLOCK_OFFSET_SECONDS, or the check failed/],
+    [{ service: 'vault-release', kind: 'pem', fault }, /^FAIL {2}image: the PEM scan failed or printed nothing$/],
   );
 }
 for (const [f, line] of FAULTS) {
   test(
-    `${f.service}'s ${f.kind} command ${f.fault}: exit 1 with exactly that check failing`,
+    `${f.service}'s ${f.kind} command ${f.fault}: exit 1 with exactly that check failing and no PASS line for it`,
     withFixture((root, stub) => {
       apply(stub, f);
       const r = check(root, stub);
       assert.equal(r.status, 1);
       assert.equal(r.fail.length, 1, r.fail.join('\n'));
       assert.match(r.fail[0]!, line);
+      assert.equal(r.pass, f.kind === 'pem' ? 22 : 24, 'PASS lines');
       assert.equal(r.last, 'isolation check: FAILED');
     }),
   );
@@ -159,7 +169,7 @@ test(
     const r = check(root, stub);
     assert.equal(r.status, 1);
     assert.equal(r.fail.length, 4, r.fail.join('\n'));
-    assert.equal(r.pass, 14);
+    assert.equal(r.pass, 21);
   }),
 );
 
@@ -187,7 +197,8 @@ for (const [kind, upstream, answer] of [
 ] as const) {
   test(`the real ${kind} command reporting an answer before exit 7 fails isolation`, withFixture((root, stub) => {
     writeFileSync(join(stub, 'provider-beta.' + kind + '.real'), '');
-    writeFileSync(join(stub, upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
+    mkdirSync(join(stub, 'container-bin'));
+    writeFileSync(join(stub, 'container-bin', upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
     const expected = kind === 'cap' ? '0000000000000000' : 'PROVIDER_SIGNER_PRIVATE_KEY';
     writeFileSync(join(stub, 'fault.cjs'), `process.on('exit', () => {process.exitCode = 7}); process.stdout.write(${JSON.stringify(expected)} + '\\n'); process.exit(7);`);
     const result = check(root, stub);
@@ -196,3 +207,24 @@ for (const [kind, upstream, answer] of [
     assert.match(result.fail[0]!, /provider-beta/);
   }));
 }
+
+test(
+  'a container that sets the test clock offset: exit 1 naming that service',
+  withFixture((root, stub) => {
+    writeFileSync(join(stub, 'buyer-agent.clock.out'), '1');
+    const r = check(root, stub);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.fail, ['FAIL  buyer-agent sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [1]']);
+  }),
+);
+
+test(
+  'a PEM key body in a file no package installed: exit 1 naming the file, and no PASS line for the image key check',
+  withFixture((root, stub) => {
+    writeFileSync(join(stub, 'vault-release.pem.out'), [...PEM_LINES, 'KEY /app/planted.pem 1'].join('\n'));
+    const r = check(root, stub);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.fail, ['FAIL  image: /app/planted.pem holds 1 PEM private key blocks outside any package']);
+    assert.equal(r.pass, 24);
+  }),
+);

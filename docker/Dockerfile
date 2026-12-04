@@ -1,7 +1,19 @@
 # One image for all four services. SERVICE_ROLE and the compose `user:` pick the role.
-FROM node:26.14.0-bookworm-slim
-
+FROM node:26.14.0-bookworm-slim AS base
 RUN npm install --global pnpm@11.10.0 && npm cache clean --force
+WORKDIR /app
+
+# Build stage: compile the shared record package to dist/.
+FROM base AS build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/package.json
+COPY apps/services/package.json apps/services/package.json
+RUN pnpm install --frozen-lockfile --filter "@euthyna/services..."
+COPY packages/shared packages/shared
+RUN pnpm --filter @euthyna/shared build
+
+# Runtime stage: production dependencies, the built shared package and the service source.
+FROM base
 
 # One non-root Linux user per service.
 RUN set -eux; \
@@ -12,12 +24,11 @@ RUN set -eux; \
     done; \
     mkdir -p /data && chmod 0755 /data
 
-WORKDIR /app
-
-# Install dependencies, then copy the source.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/package.json
 COPY apps/services/package.json apps/services/package.json
 RUN pnpm install --frozen-lockfile --prod --filter "@euthyna/services..."
+COPY --from=build /app/packages/shared/dist packages/shared/dist
 
 COPY apps/services apps/services
 COPY docker/init-data.sh docker/init-data.sh

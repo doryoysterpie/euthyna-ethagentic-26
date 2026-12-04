@@ -1,5 +1,6 @@
-# The root workspace holds the lane A service package only, which the root pnpm-lock.yaml covers.
-# packages/shared, packages/verifier and apps/web each install with their own lockfile and their
-# own one-package pnpm-workspace.yaml.
+# The root workspace holds the lane A service package and the shared record package it depends on
+# through workspace:*; the root pnpm-lock.yaml covers both. packages/verifier and apps/web each
+# install with their own lockfile and their own one-package pnpm-workspace.yaml.
 packages:
   - "apps/services"
+  - "packages/shared"
