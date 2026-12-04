@@ -102,32 +102,30 @@ function Order({
           {fee && <span className="mono muted">{fee} base units</span>}
         </div>
       )}
-      {!rogue && (
-        <div className="fees">
-          {r && evidence && (
-            <details>
-              <summary tabIndex={0}>Fee breakdown</summary>
-              <dl>
-                {(
-                  [
-                    ['Mandate cap', 'maxFee'],
-                    ['Alpha quote', 'alphaFee'],
-                    ['Beta quote', 'betaFee'],
-                    ['Invoiced fee', 'invoicedFee'],
-                  ] as const
-                ).map(([label, key]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {formatFee(r.fees[key].baseUnits, decimals, evidence.manifest.paymentTokenDecimals)} mUSDC{' '}
-                      {feeSource}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
+      {!rogue && !error && evidence && (
+        <details key={sample} className="fees" data-pending={r ? undefined : true}>
+          <summary tabIndex={0}>Fee breakdown</summary>
+          {r && (
+            <dl>
+              {(
+                [
+                  ['Mandate cap', 'maxFee'],
+                  ['Alpha quote', 'alphaFee'],
+                  ['Beta quote', 'betaFee'],
+                  ['Invoiced fee', 'invoicedFee'],
+                ] as const
+              ).map(([label, key]) => (
+                <div key={key}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {formatFee(r.fees[key].baseUnits, decimals, evidence.manifest.paymentTokenDecimals)} mUSDC{' '}
+                    {feeSource}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           )}
-        </div>
+        </details>
       )}
       {error && <p role="alert">{error}</p>}
       {(!rogue || attempt > 0) && (

@@ -123,10 +123,19 @@ test('the rogue mandate fails the pinned authority check when orders finish duri
     const button = page.getByRole('button', { name: 'Verify rogue bundle' })
     await expect(button).toBeEnabled()
     await button.hover()
+    const feeRow = page.locator('[data-panel="order1"] .fees')
+    const pendingHeight = await feeRow.evaluate(el => el.getBoundingClientRect().height)
+    const before = await button.boundingBox()
+    assert.ok(before)
     await page.mouse.down()
     gate.resolve()
     await ready(page, 'order1', 'order1.json')
     await ready(page, 'order4', 'order4.json')
+    const after = await button.boundingBox()
+    assert.ok(after)
+    expect(Math.abs(after.x - before.x), 'horizontal button movement').toBeLessThanOrEqual(1)
+    expect(Math.abs(after.y - before.y), 'vertical button movement').toBeLessThanOrEqual(1)
+    expect(await feeRow.evaluate(el => el.getBoundingClientRect().height), 'rendered fee summary height').toBe(pendingHeight)
     await page.mouse.up()
     await expect(page.locator('[data-panel="rogue"] .stages')).toBeVisible()
     const panel = await ready(page, 'rogue', 'rogue-authority-bundle.json')
@@ -137,6 +146,19 @@ test('the rogue mandate fails the pinned authority check when orders finish duri
     await page.close()
   }
 })
+test('a verification error releases the space for the fee summary', async () => {
+  const page = await context.newPage()
+  try {
+    await page.route('**/evidence/order1.json', route => route.fulfill({ status: 503, body: '' }))
+    await page.goto(origin + prefix + '/auditor/')
+    const order = page.locator('[data-panel="order1"]')
+    await expect(order.getByRole('alert')).toHaveText('Could not load order1.json')
+    await expect(order.locator('.fees')).toHaveCount(0)
+  } finally {
+    await page.close()
+  }
+})
+
 async function scan(page, scheme) {
   await page.addScriptTag({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) })
   const issues = await page.evaluate(async () =>
