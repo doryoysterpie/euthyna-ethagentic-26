@@ -71,7 +71,7 @@ function buyer(env: NodeJS.ProcessEnv, orderId: string) {
   return { child, done };
 }
 
-test('a buyer killed after its release reserved the order replays the same signed bytes on restart and settles the order', async () => {
+test('a buyer killed after its release reserved the order replays the same signed bytes on restart, and the order reaches CHECK_MATCHED', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'buyer-restart-'));
   mkdirSync(join(dir, 'data', 'buyer'), { recursive: true });
   const addresses = join(dir, 'addresses.json');
