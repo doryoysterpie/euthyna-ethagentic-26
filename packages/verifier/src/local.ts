@@ -29,7 +29,7 @@ export async function signatures({ m, b, r, digests, winner }: Order) {
     try {
       if (!/^0x[\da-f]{128}1[bc]$/i.test(sig) ||
           BigInt('0x' + sig.slice(66,130)) > 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n)
-        throw Error('invalid signature')
+        throw new Error()
       const signer = await recoverAddress({ hash: digests[k], signature: sig as Hex })
       if (!expected[k]) failures.push({ code: 'NO_SELECTED_QUOTE', subject: k })
       else if (signer !== expected[k]) failures.push({ code: 'UNTRUSTED_AUTHORITY', subject: k })

@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stringify } from 'lossless-json'
 import { promisify } from 'node:util'
@@ -197,9 +197,9 @@ function namedValue(field, value) {
 }
 
 test('cast and verifyctl agree on every field of both settlement transactions', async () => {
-  const contracts = new URL('../../../contracts/', import.meta.url)
+  const contracts = resolve(await realpath('node_modules/@euthyna/shared'), '../../contracts')
   await run('forge', ['build', '--offline', 'src/SettlementVault.sol'], { cwd: contracts })
-  const artifact = JSON.parse(await readFile(new URL('out/SettlementVault.sol/SettlementVault.json', contracts)))
+  const artifact = JSON.parse(await readFile(join(contracts, 'out/SettlementVault.sol/SettlementVault.json')))
   const settle = artifact.abi.find(entry => entry.type === 'function' && entry.name === 'settleOrder')
   const signature = settle.name + '(' + settle.inputs.map(tupleType).join(',') + ')'
   const urls = process.env.SEPOLIA_LIVE === '1'
