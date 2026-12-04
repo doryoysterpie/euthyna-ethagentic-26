@@ -1,0 +1,86 @@
+// bankctl as a command: set-policy writes the validated policy file with mode 0600, create-order
+// signs and stores an order in the vault store, and a missing command prints its usage.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
+import { digestOf } from '../src/records/wire.ts';
+import { storePath } from '../src/roles.ts';
+import { openStore } from '../src/store.ts';
+import { readOrder } from '../src/vault/orders.ts';
+import { fixture } from './world.ts';
+
+const BANKCTL = resolve(import.meta.dirname, '../src/vault/bankctl.ts');
+const POLICY = { allowedFields: ['vendor_id', 'payee_account_ref'], maxFee: '5000000', mandateTtlSeconds: 3600 };
+
+function setup() {
+  const dataRoot = mkdtempSync(join(tmpdir(), 'bankctl-'));
+  mkdirSync(join(dataRoot, 'vault'));
+  const bankKey = generatePrivateKey();
+  const addr = () => privateKeyToAddress(generatePrivateKey());
+  const addressesFile = join(dataRoot, 'addresses.json');
+  writeFileSync(addressesFile, JSON.stringify({
+    bankAuthority: privateKeyToAddress(bankKey), releaseAuthority: addr(), buyerAgent: addr(),
+    providers: { alpha: { signer: addr(), payout: addr() }, beta: { signer: addr(), payout: addr() } },
+  }));
+  const env = {
+    ...process.env,
+    DATA_DIR: dataRoot,
+    BANK_POLICY_FILE: join(dataRoot, 'vault', 'bank-policy.json'),
+    ADDRESSES_FILE: addressesFile,
+    BANK_AUTHORITY_PRIVATE_KEY: bankKey,
+    RECORD_CHAIN_ID: '31337',
+    RECORD_VERIFYING_CONTRACT: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+  };
+  const run = (args: string[], input = '') => spawnSync(process.execPath, [BANKCTL, ...args], { env, input, encoding: 'utf8' });
+  return { dataRoot, env, run };
+}
+
+test('set-policy writes the validated policy, pretty-printed, with mode 0600, and prints its path', () => {
+  const { env, run } = setup();
+  const r = run(['set-policy'], JSON.stringify(POLICY));
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { policyFile: env.BANK_POLICY_FILE });
+  assert.equal(readFileSync(env.BANK_POLICY_FILE, 'utf8'), `${JSON.stringify(POLICY, null, 2)}\n`);
+  assert.equal(statSync(env.BANK_POLICY_FILE).mode & 0o777, 0o600);
+});
+
+test('set-policy refuses an invalid policy, exits 1 and writes nothing', () => {
+  const { env, run } = setup();
+  const r = run(['set-policy'], JSON.stringify({ ...POLICY, allowedFields: ['nope'] }));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'bankctl: policy.allowedFields must be a non-empty list of invoice field names');
+  assert.throws(() => statSync(env.BANK_POLICY_FILE));
+});
+
+test('create-order signs a Mandate with the bank key and stores the order in the vault store; it prints the id and digest only', () => {
+  const { dataRoot, run } = setup();
+  assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+  const r = run(['create-order'], JSON.stringify(fixture.invoice));
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout) as { orderId: `0x${string}`; mandateHash: `0x${string}` };
+  assert.deepEqual(Object.keys(out).sort(), ['mandateHash', 'orderId']);
+  const db = openStore(storePath(dataRoot, 'vault-release'));
+  try {
+    const order = readOrder(db, out.orderId);
+    assert.ok(order, 'the order is in the vault store');
+    assert.equal(order.mandateHash, out.mandateHash);
+    assert.equal(digestOf({ name: 'SettlementVault', version: '1', chainId: 31337, verifyingContract: '0x5FbDB2315678afecb367f032d93F642f64180aa3' }, 'Mandate', order.mandate.message), out.mandateHash);
+    assert.deepEqual([...order.allowedFields].sort(), [...POLICY.allowedFields].sort());
+  } finally {
+    db.close();
+  }
+});
+
+test('no command, or an unknown one, prints the usage and exits 2', () => {
+  const { run } = setup();
+  for (const args of [[], ['nope']]) {
+    const r = run(args);
+    assert.equal(r.status, 2);
+    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl create-order < invoice.json');
+  }
+});
