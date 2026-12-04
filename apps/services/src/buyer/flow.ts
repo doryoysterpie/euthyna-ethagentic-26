@@ -4,25 +4,26 @@ import {
   type FieldName,
   type OrderAcceptance,
   type RecordDomain,
-  type RecordName,
   type ReleaseRequest,
 } from '@euthyna/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Hex } from 'viem';
 import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
-import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
+import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
+import { checkMandate, checkQuote, checkRelease, checkResult, eligible, releaseContext, type Quoted } from './checks.ts';
 import { readStoredRelease, storeRelease } from './release-store.ts';
 import { chooseQuote } from './rule.ts';
 
 // The buyer's side of one order: fetch the mandate, collect a quote from each provider, choose by
 // the rule, sign the acceptance and the release request, release, verify with the winner, forward
 // the result to the bank, and assemble the audit bundle from the eight signed records and the
-// metadata openings. The buyer never receives a field value or a field value salt, so the bundle
-// cannot hold one. Before its first POST /release the buyer stores the exact body and the context it
-// needs to finish (both quote openings and the rationale); a run for an order with a stored body
-// sends those bytes again and asks for no new quote, so a restart is a retry, not a competing
-// acceptance.
+// metadata openings. Every answer passes its check in checks.ts before the run relies on it; a
+// failed check throws CheckFailure and the run goes no further. The buyer never receives a field
+// value or a field value salt, so the bundle cannot hold one. Before its first POST /release the
+// buyer stores the exact body and the context it needs to finish (both quote openings and the
+// rationale); a run for an order with a stored body sends those bytes again and asks for no new
+// quote, so a restart is a retry, not a competing acceptance.
 
 export type ProviderName = 'alpha' | 'beta';
 export const PROVIDERS: readonly ProviderName[] = ['alpha', 'beta'];
@@ -41,7 +42,7 @@ export interface BuyerDeps {
 type Opening = { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
 
 /** Stored with the release body: what the run needs after a restart without asking for new quotes. */
-interface ReleaseContext {
+interface StoredContext {
   winner: ProviderName;
   openings: Record<ProviderName, Opening>;
   decisionRationale: string;
@@ -93,58 +94,48 @@ async function expectOk(step: string, url: string, body?: unknown): Promise<Reco
   return res.json as Record<string, unknown>;
 }
 
-function checked<N extends RecordName>(domain: RecordDomain, name: N, raw: unknown, signer: string, what: string): Signed<N> {
-  const signed = parseSigned(name, raw);
-  if (!signedBy(domain, name, signed, signer)) throw new BuyerError(`${what}: not signed by the expected key`);
-  return signed;
-}
-
 export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutcome> {
   const { domain, pinned } = deps;
 
   // Step 2: the signed mandate and its policy opening.
-  const view = (await expectOk('mandate', `${deps.vaultUrl}/orders/${orderId}/mandate`)) as {
-    mandate: unknown;
-    allowedFields: FieldName[];
-    mandatePolicySalt: Hex;
-  };
-  const mandate = checked(domain, 'Mandate', view.mandate, pinned.bankAuthority, 'mandate');
-  if (mandate.message.orderId !== orderId.toLowerCase()) throw new BuyerError('mandate: order id differs');
-  if (mandate.message.buyerAgent !== pinned.buyerAgent) throw new BuyerError('mandate: issued to another buyer');
-  const mandateHash = digestOf(domain, 'Mandate', mandate.message);
+  const view = await expectOk('mandate', `${deps.vaultUrl}/orders/${orderId}/mandate`);
+  const m = checkMandate(domain, pinned, orderId, view);
+  const mandatePolicySalt = view.mandatePolicySalt as Hex;
 
   // Steps 3 to 5 run only when no release body is stored for this order.
   if (readStoredRelease(deps.store, orderId) === undefined) {
     // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
-    const fresh = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'> } & Opening>;
+    const fresh = {} as Record<ProviderName, Quoted>;
     for (const name of PROVIDERS) {
-      const body = (await expectOk(`quote from ${name}`, `${deps.providerUrls[name]}/quote`, { mandate: view.mandate })) as {
-        quote: unknown;
-        opening: Opening;
-      };
-      const quote = checked(domain, 'QuoteEnvelope', body.quote, pinned.providers[name].signer, `quote from ${name}`);
-      if (quote.message.orderId !== mandate.message.orderId || quote.message.mandateHash !== mandateHash) {
-        throw new BuyerError(`quote from ${name}: bound to another order or mandate`);
-      }
-      if (commitFieldSet(body.opening.quoteFieldsSalt, body.opening.requiredFields) !== quote.message.requiredFieldsCommit) {
-        throw new BuyerError(`quote from ${name}: field opening does not match its commitment`);
-      }
-      fresh[name] = { quote, requiredFields: body.opening.requiredFields, quoteFieldsSalt: body.opening.quoteFieldsSalt };
+      fresh[name] = checkQuote(domain, pinned, name, m, await expectOk(`quote from ${name}`, `${deps.providerUrls[name]}/quote`, { mandate: m.wire }));
     }
 
-    // Step 4: the rule picks the lowest-fee compliant quote.
+    // Step 4: a quote that is not eligible because it pays an address other than its pinned payout,
+    // or has expired, is set aside; the rule picks the lowest-fee compliant quote among the rest,
+    // and states why it rejects one over the fee cap or asking a field the mandate does not allow.
+    const now = deps.clock.nowSeconds();
+    const setAside: string[] = [];
+    const open = PROVIDERS.filter((p) => {
+      if (eligible(pinned, m, fresh[p], now)) return true;
+      const q = fresh[p].quote.message;
+      if (q.payoutRecipient !== pinned.providers[p].payout) setAside.push(`${p}: rejected, payout address is not the pinned one`);
+      else if (now > q.quoteExpiry) setAside.push(`${p}: rejected, quote expired`);
+      else return true;
+      return false;
+    });
     const decision = chooseQuote(
-      { maxFee: mandate.message.maxFee, allowedFields: view.allowedFields },
-      PROVIDERS.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
+      { maxFee: m.mandate.message.maxFee, allowedFields: m.allowedFields },
+      open.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
     );
-    if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: decision.rationale };
+    const decisionRationale = [...setAside, decision.rationale].join('; ');
+    if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale };
     const chosen = decision.winner.provider;
     const won = fresh[chosen];
 
     // Step 5: sign the acceptance and the release request, and store the body before it is sent.
     const acceptance: OrderAcceptance = {
-      orderId: mandate.message.orderId,
-      mandateHash,
+      orderId: m.mandate.message.orderId,
+      mandateHash: m.digest,
       selectedQuoteHash: digestOf(domain, 'QuoteEnvelope', won.quote.message),
       consideredQuotesRoot: consideredQuotesRoot(PROVIDERS.map((p) => digestOf(domain, 'QuoteEnvelope', fresh[p].quote.message))),
       agreedFee: won.quote.message.fee,
@@ -152,23 +143,23 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       acceptedAt: deps.clock.nowSeconds(),
     };
     const request: ReleaseRequest = {
-      orderId: mandate.message.orderId,
+      orderId: m.mandate.message.orderId,
       acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
       requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
       requestedAt: deps.clock.nowSeconds(),
     };
     const body = JSON.stringify({
-      mandate: view.mandate,
+      mandate: m.wire,
       quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
       acceptance: signedToWire('OrderAcceptance', signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
       releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, deps.buyerKey)),
       requestedFields: won.requiredFields,
       quoteFieldsSalt: won.quoteFieldsSalt,
     });
-    const context: ReleaseContext = {
+    const context: StoredContext = {
       winner: chosen,
       openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
-      decisionRationale: decision.rationale,
+      decisionRationale,
     };
     storeRelease(deps.store, orderId, { provider: chosen, body, context: JSON.stringify(context) });
   }
@@ -176,61 +167,50 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   // From here the run works from the stored body, on a first run and after a restart alike.
   const stored = readStoredRelease(deps.store, orderId)!;
   if (stored.context === undefined) throw new BuyerError('release: a body is stored for this order without its context');
-  const context = JSON.parse(stored.context) as ReleaseContext;
-  const sent = JSON.parse(stored.body) as { mandate: unknown; quotes: unknown[]; acceptance: unknown; releaseRequest: unknown };
-  if (digestOf(domain, 'Mandate', checked(domain, 'Mandate', sent.mandate, pinned.bankAuthority, 'stored mandate').message) !== mandateHash) {
-    throw new BuyerError('release: the stored body is for another mandate');
-  }
-  const winner = context.winner;
-  const quotes = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'> } & Opening>;
+  const context = JSON.parse(stored.context) as StoredContext;
+  if (stored.provider !== context.winner) throw new BuyerError('release: the stored provider and context disagree');
+  const ctx = releaseContext(domain, pinned, context.winner, stored.body);
+  if (digestOf(domain, 'Mandate', ctx.mandate.message) !== m.digest) throw new BuyerError('release: the stored body is for another mandate');
+  const sent = JSON.parse(stored.body) as { quotes: unknown[] };
+  const quotes = {} as Record<ProviderName, Quoted>;
   PROVIDERS.forEach((name, i) => {
-    const quote = checked(domain, 'QuoteEnvelope', sent.quotes[i], pinned.providers[name].signer, `stored quote from ${name}`);
-    const opening = context.openings[name];
-    if (commitFieldSet(opening.quoteFieldsSalt, opening.requiredFields) !== quote.message.requiredFieldsCommit) {
-      throw new BuyerError(`stored quote from ${name}: field opening does not match its commitment`);
-    }
-    quotes[name] = { quote, ...opening };
+    quotes[name] = checkQuote(domain, pinned, name, m, { quote: sent.quotes[i], opening: context.openings[name] });
   });
-  const signedAcceptance = checked(domain, 'OrderAcceptance', sent.acceptance, pinned.buyerAgent, 'stored acceptance');
-  const signedRequest = checked(domain, 'ReleaseRequest', sent.releaseRequest, pinned.buyerAgent, 'stored release request');
 
   // Steps 6 to 8: release, sending the stored bytes. The response carries the receipt and the provider's acknowledgement only.
   const releaseRes = await send(`${deps.vaultUrl}/release`, stored.body);
   if (releaseRes.status !== 200) throw new BuyerError(`release: HTTP ${releaseRes.status} ${JSON.stringify(releaseRes.json)}`);
-  const released = releaseRes.json as { receipt: unknown; ack: unknown };
-  const receipt = checked(domain, 'ReleaseReceipt', released.receipt, pinned.releaseAuthority, 'receipt');
-  const ack = checked(domain, 'DeliveryAck', released.ack, pinned.providers[winner].signer, 'acknowledgement');
+  const released = checkRelease(domain, pinned, ctx, releaseRes.json);
 
   // Step 9: the winner runs the check and signs the result.
-  const verified = (await expectOk('verify', `${deps.providerUrls[winner]}/verify`, { receipt: released.receipt })) as {
-    result: unknown;
-    opening: { verdictCode: number; resultOutcomeSalt: Hex };
-  };
-  const result = checked(domain, 'VerificationResult', verified.result, pinned.providers[winner].signer, 'result');
+  const verified = await expectOk('verify', `${deps.providerUrls[ctx.winner]}/verify`, { receipt: signedToWire('ReleaseReceipt', released.receipt) });
+  checkResult(domain, pinned, ctx, released, verified);
+  const result = parseSigned('VerificationResult', verified.result);
+  const opening = verified.opening as { verdictCode: number; resultOutcomeSalt: Hex };
 
   // Step 10: forward the result and its opening to the bank, which records the bank-side status.
-  const status = (await expectOk('result', `${deps.vaultUrl}/orders/${orderId}/result`, verified)) as { status: string };
+  const status = (await expectOk('result', `${deps.vaultUrl}/orders/${orderId}/result`, { result: verified.result, opening: verified.opening })) as { status: string };
 
   // Step 12: the audit bundle.
   const bundle: WireAuditBundle = {
     records: {
-      mandate: signedToWire('Mandate', mandate),
+      mandate: signedToWire('Mandate', m.mandate),
       alpha: signedToWire('QuoteEnvelope', quotes.alpha.quote),
       beta: signedToWire('QuoteEnvelope', quotes.beta.quote),
-      acceptance: signedToWire('OrderAcceptance', signedAcceptance),
-      releaseRequest: signedToWire('ReleaseRequest', signedRequest),
-      deliveryAck: signedToWire('DeliveryAck', ack),
-      releaseReceipt: signedToWire('ReleaseReceipt', receipt),
+      acceptance: signedToWire('OrderAcceptance', ctx.acceptance),
+      releaseRequest: signedToWire('ReleaseRequest', ctx.request),
+      deliveryAck: signedToWire('DeliveryAck', released.ack),
+      releaseReceipt: signedToWire('ReleaseReceipt', released.receipt),
       result: signedToWire('VerificationResult', result),
     },
     openings: {
-      mandate: { allowedNames: view.allowedFields, mandatePolicySalt: view.mandatePolicySalt },
+      mandate: { allowedNames: m.allowedFields, mandatePolicySalt },
       alpha: { requiredNames: quotes.alpha.requiredFields, quoteFieldsSalt: quotes.alpha.quoteFieldsSalt },
       beta: { requiredNames: quotes.beta.requiredFields, quoteFieldsSalt: quotes.beta.quoteFieldsSalt },
-      result: { verdictCode: verified.opening.verdictCode, resultOutcomeSalt: verified.opening.resultOutcomeSalt },
+      result: { verdictCode: opening.verdictCode, resultOutcomeSalt: opening.resultOutcomeSalt },
     },
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
     decisionRationale: context.decisionRationale,
   };
-  return { outcome: 'SETTLEABLE', winner, bankStatus: status.status, bundle };
+  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus: status.status, bundle };
 }
