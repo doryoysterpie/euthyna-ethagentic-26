@@ -290,6 +290,13 @@ test('RPC URL limits and report lines distinguish each verification mode', async
   ])
 })
 
+test('receipt replay keeps valid settlement events among unrelated logs', async () => {
+  const cache = structuredClone(cached)
+  const other = { ...cache.receipt.logs[0], topics: [zero], data: '0x' }
+  cache.receipt.logs = [other, ...cache.receipt.logs, other]
+  expect((await replay(cache)).stage.status).toBe('CACHED')
+})
+
 test('replay keeps bigint timestamps, rejects oversized returns and requires a selected quote', async () => {
   const c = structuredClone(cached)
   c.block.timestamp = BigInt(c.block.timestamp)

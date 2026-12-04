@@ -2,11 +2,13 @@ import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
   type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
 } from 'viem'
+import { hash } from './input.js'
 import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
 import type { Order } from './local.js'
 import { checked, type Failure, type Stage } from './report.js'
 
+const receiptAbi = [...vaultAbi, ...transferAbi] as const
 const getters = ['bankAuthority','releaseAuthority','paymentToken','decimals','anchoredEvidence','settledOrders'] as const
 type Getter = typeof getters[number]
 export interface ReceiptCache {
@@ -45,21 +47,22 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   if (!same(block.hash, receipt.blockHash) || BigInt(block.number!) !== BigInt(receipt.blockNumber) ||
       !block.transactions.some(h => same(h, tx))) failures.push({ code: 'TX_FAILED', subject: 'receipt.blockHash' })
   const logs = receipt.logs.filter(log => !log.removed && same(log.transactionHash, tx) && same(log.blockHash, receipt.blockHash))
-  const hasAnchor = logs.some(log => {
-    if (!same(log.address, m.settlementVault)) return false
+  let hasAnchor = false, hasTransfer = false
+  for (const log of logs) {
     try {
-      const { args } = decodeEventLog({ abi: vaultAbi, data: log.data, topics: [...log.topics] })
-      return same(args.orderId, id) && same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
-    } catch { return false }
-  })
+      const event = decodeEventLog({ abi: receiptAbi, data: log.data, topics: [...log.topics] })
+      if (event.eventName === 'OrderSettled') {
+        const { args } = event
+        hasAnchor ||= same(log.address, m.settlementVault) && same(args.orderId, id) &&
+          same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
+      } else {
+        const { args } = event
+        hasTransfer ||= same(log.address, m.mockUSDC) && same(args.from, m.settlementVault) &&
+          same(args.to, payout) && args.value === fee
+      }
+    } catch { /* Skip logs outside the two settlement event formats. */ }
+  }
   if (!hasAnchor) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: 'OrderSettled' })
-  const hasTransfer = logs.some(log => {
-    if (!same(log.address, m.mockUSDC)) return false
-    try {
-      const { args } = decodeEventLog({ abi: transferAbi, data: log.data, topics: [...log.topics] })
-      return same(args.from, m.settlementVault) && same(args.to, payout) && args.value === fee
-    } catch { return false }
-  })
   if (!hasTransfer) failures.push({ code: 'TRANSFER_MISMATCH', subject: 'mockUSDC.Transfer' })
   if (typeof block.timestamp !== 'string' && typeof block.timestamp !== 'bigint') throw Error('Invalid block timestamp')
   const timestamp = BigInt(block.timestamp)
@@ -68,8 +71,8 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   for (const key of getters) {
     let value: unknown
     try {
-      const data = cache.getters[key]
-      if (data && /^0x[\da-f]{64}$/i.test(data)) value = decodeFunctionResult({ abi: vaultAbi, functionName: key, data })
+      const data = hash(cache.getters[key], key)
+      value = decodeFunctionResult({ abi: vaultAbi, functionName: key, data })
     } catch { /* Report the getter that returned invalid data. */ }
     if (key === 'anchoredEvidence') {
       if (!same(cache.orderId, id) || !same(value, evidence)) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: key })
