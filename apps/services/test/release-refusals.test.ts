@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import type { FieldName } from '@euthyna/shared';
+import { commitFieldSet, type FieldName } from '@euthyna/shared';
 import { generatePrivateKey } from 'viem/accounts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { signRecord } from '../src/records/wire.ts';
@@ -82,13 +82,15 @@ async function withNames(names: FieldName[]) {
 }
 
 test('FIELD_SET_MISMATCH on /release: a permitted field set of the same size that is not the quote\'s field set', async () => {
-  // Beta quotes for vendor_id alone; the request names payee_account_ref alone, which is also permitted.
-  setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ['vendor_id'], quoteTtlSeconds: 600 });
-  try {
-    await assertRefusedWithoutEffect(await withNames(['payee_account_ref']), 403, 'FIELD_SET_MISMATCH');
-  } finally {
-    setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 });
-  }
+  // A quote policy must name both check inputs, and the bank permits only those two, so no honest
+  // quote can differ from a permitted set of its size. Beta signs a quote for vendor_id and
+  // vendor_name instead; the request names the two permitted fields under the same salt.
+  const o = await w.freshOrder();
+  const salt = o.qb.opening.quoteFieldsSalt;
+  const quote = signRecord(w.domain, 'QuoteEnvelope', { ...o.qb.quote.message, requiredFieldsCommit: commitFieldSet(salt, ['vendor_id', 'vendor_name']), requiredFieldCount: 2 }, w.keys.beta);
+  const acceptance = w.accept(o.mandate, quote, [o.qa.quote, quote]);
+  const request = w.requestFor(acceptance, ALLOWED, salt);
+  await assertRefusedWithoutEffect(w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, quote], acceptance, request, names: ALLOWED, quoteFieldsSalt: salt }), 403, 'FIELD_SET_MISMATCH');
 });
 
 test('FIELD_SET_MISMATCH on /release: duplicate names whose commitment matches the quote but whose count differs', async () => {

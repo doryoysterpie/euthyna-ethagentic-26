@@ -46,10 +46,12 @@ async function assertDeliverRefused(payload: unknown, code: string) {
 }
 
 test('FIELD_SET_MISMATCH on /deliver: a released field set of the same size that is not the quote\'s field set', async () => {
-  // Beta quotes for vendor_id alone; the request and the release name payee_account_ref alone.
-  setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ['vendor_id'], quoteTtlSeconds: 600 });
+  // Beta quotes for vendor_id, payee_account_ref and customer_name; the request and the release
+  // name vendor_id, payee_account_ref and vendor_name: three fields, but not the quote's three.
+  setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: [...ALLOWED, 'customer_name'], quoteTtlSeconds: 600 });
   try {
-    await assertDeliverRefused(await deliveryWith(['payee_account_ref'], ['payee_account_ref']), 'FIELD_SET_MISMATCH');
+    const other: FieldName[] = [...ALLOWED, 'vendor_name'];
+    await assertDeliverRefused(await deliveryWith(other, other), 'FIELD_SET_MISMATCH');
   } finally {
     setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 });
   }
