@@ -4,6 +4,7 @@
 //   providerctl show-policy                prints the current quote policy
 //   providerctl check-count                prints how many checks this provider has run
 
+import { clockFromEnv } from '../clock.ts';
 import { parseRole, storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
 import { readFileSync } from 'node:fs';
@@ -21,7 +22,7 @@ migrateProviderStore(db);
 try {
   switch (process.argv[2]) {
     case 'set-policy':
-      setQuotePolicy(db, JSON.parse(readFileSync(0, 'utf8')));
+      setQuotePolicy(db, JSON.parse(readFileSync(0, 'utf8')), clockFromEnv().nowSeconds());
       console.log(JSON.stringify(readQuotePolicy(db)));
       break;
     case 'show-policy':
