@@ -1,10 +1,9 @@
-// @ts-nocheck
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import fc from 'fast-check'
 import { bytesToHex } from 'viem'
 import {
-  canonicalSortedUniqueJson, commitFieldSet, consideredQuotesRoot, deliveryId, evidenceBundleHash,
+  canonicalSortedUniqueJson, canonicalValue, commitFieldSet, consideredQuotesRoot, deliveryId, evidenceBundleHash,
   fieldLeaf, invoiceFields, outcomeCommit, recordCommitment, recordCommitmentFromLeaves, validateTimestamps,
 } from '../src/index.ts'
 
@@ -73,4 +72,20 @@ test('timestamp validation accepts exactly the ordered tuples', () => {
       expect(validateTimestamps(times) === null).toBe(ordered)
     }
   }))
+})
+
+test('canonical values preserve nulls and reject malformed text and non-finite numbers', () => {
+  expect(canonicalValue({ line_items: [{ value: null }] }, 'line_items')).toBe('[{"value":null}]')
+  expect(() => canonicalSortedUniqueJson(['\ud800'])).toThrow('Unpaired surrogate')
+  expect(() => canonicalValue({ line_items: [{ value: Infinity }] }, 'line_items')).toThrow('Non-finite number')
+})
+
+test('leaf indices and leaf counts report their bounds', () => {
+  const id = '0x' + '00'.repeat(32)
+  for (const index of [-1, invoiceFields.length]) {
+    expect(() => fieldLeaf(id, index, id, invoice)).toThrow('Unknown invoice field index')
+  }
+  for (const n of [0, 8, 10]) {
+    expect(() => recordCommitmentFromLeaves(id, Array(n).fill(id))).toThrow('Expected nine record leaves')
+  }
 })
