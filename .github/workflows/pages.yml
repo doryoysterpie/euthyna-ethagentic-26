@@ -28,7 +28,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: apps/web/package.json
-      - run: pnpm install --ignore-workspace --frozen-lockfile && pnpm build
+      - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: apps/web
         env:
           NEXT_TELEMETRY_DISABLED: "1"
