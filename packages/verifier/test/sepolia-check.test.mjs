@@ -4,6 +4,8 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { stringify } from 'lossless-json'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { decodeFunctionData } from 'viem'
@@ -62,7 +64,7 @@ afterAll(async () => {
   if (server) await new Promise((resolve) => server.close(resolve))
   if (directory) await rm(directory, { recursive: true, force: true })
 })
-const check = () => run(process.execPath, ['scripts/sepolia-check.mjs', directory])
+const check = (dir = directory, options) => run(process.execPath, ['scripts/sepolia-check.mjs', dir], options)
 test('checks both recorded Sepolia settlements, both negative samples and both decoded transactions', async () => {
   txReads.length = 0
   const { stdout } = await check()
@@ -90,7 +92,7 @@ test('rejects a passing bundle substituted for the tamper sample', async () => {
   }
 }, 120000)
 
-test('rejects a field name, field value or verdict inserted in decoded output', async () => {
+test('rejects a field name, substituted value or verdict inserted in decoded output', async () => {
   const order = orderContext(parseManifest(await raw('manifest.json')), parseBundle(await raw('order1.json')))
   const { args } = decodeFunctionData({ abi: settlementAbi, data: records[0].tx.input })
   const decoded = JSON.parse(JSON.stringify(args[0], (_, v) => (typeof v === 'bigint' ? v.toString() : v)))
@@ -110,3 +112,57 @@ test('rejects a field name, field value or verdict inserted in decoded output', 
     expect(() => assertDecoded(changed, order)).toThrow('differs from the five signed public records')
   }
 })
+
+async function withEvidence(fn) {
+  const dir = await mkdtemp(join(tmpdir(), 'sepolia-case-'))
+  try {
+    await cp(directory, dir, { recursive: true })
+    await fn(dir)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+test('requires the pinned authority failure in the rogue case', () => withEvidence(async dir => {
+  const target = join(dir, 'rogue-authority-bundle.json')
+  const tamper = await raw('order1-beta-resigned-tamper.json')
+  await writeFile(target, tamper)
+  await expect(check(dir)).rejects.toMatchObject({
+    code: 1, stderr: 'rogue-authority-bundle: expected UNTRUSTED_AUTHORITY, got PASS/PASS/FAIL\n',
+  })
+  const bundle = parseBundle(tamper)
+  bundle.records.mandate.signature = '0x'
+  await writeFile(target, stringify(bundle))
+  await expect(check(dir)).rejects.toMatchObject({
+    code: 1, stderr: 'rogue-authority-bundle: expected UNTRUSTED_AUTHORITY, got FAIL/PASS/FAIL\n',
+  })
+}), 120000)
+
+test('requires both local stages to pass in the tamper case', () => withEvidence(async dir => {
+  const sample = 'order1-beta-resigned-tamper.json'
+  const bundle = parseBundle(await raw(sample))
+  bundle.records.mandate.signature = '0x'
+  await writeFile(join(dir, sample), stringify(bundle))
+  await expect(check(dir)).rejects.toMatchObject({
+    code: 1, stderr: 'order1-beta-resigned-tamper: expected ANCHOR_HASH_MISMATCH, got FAIL/PASS/FAIL\n',
+  })
+}), 120000)
+
+test('rejects a fully verified positive order with the wrong fee', () => withEvidence(async dir => {
+  const settlements = JSON.parse(await raw('settlements.json'))
+  settlements['order1.json'] = settlements['order4.json']
+  await writeFile(join(dir, 'settlements.json'), JSON.stringify(settlements))
+  await writeFile(join(dir, 'order1.json'), await raw('order4.json'))
+  await expect(check(dir)).rejects.toMatchObject({
+    code: 1, stderr: 'order1: expected PASS/PASS/PASS and fee 4, got PASS/PASS/PASS and 3\n',
+  })
+}), 120000)
+
+test('rejects diagnostic output from a successful decode', () => withEvidence(async dir => {
+  const diagnostic = join(dir, 'diagnostic.mjs')
+  await writeFile(diagnostic, "if (process.argv[2] === 'decode') console.error('recorded decode diagnostic')\n")
+  const env = { ...process.env, NODE_OPTIONS: '--import=' + pathToFileURL(diagnostic).href }
+  await expect(check(dir, { env })).rejects.toMatchObject({
+    code: 1, stderr: 'order1 decode: unexpected diagnostic output\n',
+  })
+}), 120000)

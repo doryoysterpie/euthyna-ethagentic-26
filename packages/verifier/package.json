@@ -32,7 +32,6 @@
     "vitest": "5.1.2"
   },
   "bin": {
-    "sepolia:check": "pnpm run build && node scripts/sepolia-check.mjs",
     "verifyctl": "./bin/verifyctl.js"
   }
 }
