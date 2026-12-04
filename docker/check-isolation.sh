@@ -3,8 +3,11 @@
 #   1. the vault store exists and its owner can open it;
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
-#   4. each container carries only its own key variable names (names are printed, never values).
-# Run after: docker compose up -d --wait
+#   4. each container carries only its own key variable names (names are printed, never values);
+#   5. every key in every container belongs to one generation: the one EUTHYNA_KEYS names, or else
+#      the one docker/secrets/current names, read once. Each key is compared by its address; no key
+#      value leaves its container.
+# Run after: sh docker/up.sh, or docker compose up -d --wait
 set -u
 
 fail=0
@@ -39,6 +42,29 @@ expect_keys vault-release "BANK_AUTHORITY_PRIVATE_KEY RELEASE_AUTHORITY_PRIVATE_
 expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
+
+generation="${EUTHYNA_KEYS:-$(readlink docker/secrets/current 2>/dev/null || true)}"
+manifest="docker/secrets/$generation/addresses.json"
+if [ -z "$generation" ] || [ ! -f "$manifest" ]; then
+  flunk "no published key generation to compare with (docker/secrets/current)"
+else
+  expected() {
+    node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      const want = { "vault-release": [["BANK_AUTHORITY_PRIVATE_KEY", a.bankAuthority], ["RELEASE_AUTHORITY_PRIVATE_KEY", a.releaseAuthority]],
+        "buyer-agent": [["BUYER_AGENT_PRIVATE_KEY", a.buyerAgent]],
+        "provider-alpha": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.alpha.signer]],
+        "provider-beta": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.beta.signer]] }[process.argv[2]];
+      console.log(want.map(([k, v]) => `${k}=${v}`).join(" "))' "$manifest" "$1"
+  }
+  held() {
+    docker compose exec -T "$1" node --input-type=module -e 'import { privateKeyToAddress } from "viem/accounts";
+      console.log(Object.keys(process.env).filter((k) => k.endsWith("_PRIVATE_KEY")).sort().map((k) => `${k}=${privateKeyToAddress(process.env[k])}`).join(" "))' | tr -d '\r'
+  }
+  for svc in vault-release buyer-agent provider-alpha provider-beta; do
+    got=$(held "$svc"); want=$(expected "$svc")
+    [ "$got" = "$want" ] && pass "$svc holds the keys of $generation" || flunk "$svc keys belong to [$got], not $generation [$want]"
+  done
+fi
 
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
 exit "$fail"
