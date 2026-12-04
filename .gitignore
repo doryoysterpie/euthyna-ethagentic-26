@@ -9,6 +9,7 @@ coverage/
 # Secrets: one file per service, generated locally, never committed
 docker/secrets/*
 !docker/secrets/README.md
+docker/.secrets-*
 .env
 .env.*
 *.key
