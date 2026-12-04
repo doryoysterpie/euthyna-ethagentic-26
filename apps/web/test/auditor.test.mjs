@@ -125,12 +125,13 @@ test('the rogue mandate fails the pinned authority check when orders finish duri
     const button = page.getByRole('button', { name: 'Verify rogue bundle' })
     await expect(button).toBeEnabled()
     await expect.poll(() => [...pausedOrders].sort()).toEqual(['order1.json', 'order4.json'])
+    const fees = []
     for (const order of ['order1', 'order4']) {
-      await expect(page.locator(`[data-panel="${order}"] .fees`)).toHaveAttribute('data-pending', 'true')
+      const row = page.locator(`[data-panel="${order}"] .fees`)
+      await expect(row).toHaveAttribute('data-pending', 'true')
+      fees.push({ order, row, pendingHeight: await row.evaluate(el => el.getBoundingClientRect().height) })
     }
     await button.hover()
-    const feeRow = page.locator('[data-panel="order1"] .fees')
-    const pendingHeight = await feeRow.evaluate(el => el.getBoundingClientRect().height)
     const before = await button.boundingBox()
     assert.ok(before)
     await page.mouse.down()
@@ -141,7 +142,9 @@ test('the rogue mandate fails the pinned authority check when orders finish duri
     assert.ok(after)
     expect(Math.abs(after.x - before.x), 'horizontal button movement').toBeLessThanOrEqual(1)
     expect(Math.abs(after.y - before.y), 'vertical button movement').toBeLessThanOrEqual(1)
-    expect(await feeRow.evaluate(el => el.getBoundingClientRect().height), 'rendered fee summary height').toBe(pendingHeight)
+    for (const { order, row, pendingHeight } of fees) {
+      expect(await row.evaluate(el => el.getBoundingClientRect().height), order + ' fee summary height').toBe(pendingHeight)
+    }
     await page.mouse.up()
     await expect(page.locator('[data-panel="rogue"] .stages')).toBeVisible()
     const panel = await ready(page, 'rogue', 'rogue-authority-bundle.json')
