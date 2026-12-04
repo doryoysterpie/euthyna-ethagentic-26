@@ -16,11 +16,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
-import { deliveryId as deliveryIdOf, invoiceFields, type DeliveryAck } from '@euthyna/shared';
+import { deliveryId as deliveryIdOf, invoiceFields, recordTypes, type DeliveryAck, type RecordName } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { MAX_SECONDS, manualClock } from '../src/clock.ts';
 import { allLeaves } from '../src/records/leaves.ts';
-import { checkIntegerFields, digestOf, IntegerRangeError, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { checkIntegerFields, digestOf, IntegerRangeError, messageToWire, parseSigned, signedToWire, signRecord, WireError } from '../src/records/wire.ts';
 import { createOrder, parseBankPolicy, parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { ALLOWED, fixture, startWorld, storeChange } from './world.ts';
 
@@ -105,23 +105,54 @@ function viaStub(answer: typeof stubAnswer): () => void {
   };
 }
 
-test('the signing backstop: an integer field outside its type is refused before any signature, at both bounds', () => {
-  const base = {
-    orderId: `0x${'11'.repeat(32)}`,
-    deliveryId: `0x${'22'.repeat(32)}`,
-    releaseRequestHash: `0x${'33'.repeat(32)}`,
-    releasedFieldsCommit: `0x${'44'.repeat(32)}`,
-    recordCommitment: `0x${'55'.repeat(32)}`,
-  } as const;
-  for (const ackedAt of [-1n, 1n << 64n]) {
-    const ack = { ...base, ackedAt } as DeliveryAck;
-    assert.throws(() => checkIntegerFields('DeliveryAck', ack), IntegerRangeError, `ackedAt ${ackedAt}`);
-    assert.throws(() => signRecord(w.domain, 'DeliveryAck', ack, w.keys.beta), IntegerRangeError, `ackedAt ${ackedAt}`);
+// Every integer field of every signed record type, read from recordTypes: its least and greatest
+// values are signed and parsed from the wire; the value one below and one above are refused by the
+// signing check and by the wire parser. Types of up to 48 bits are numbers, wider ones bigints.
+const integerFields = (Object.keys(recordTypes) as RecordName[]).flatMap((record) =>
+  (recordTypes[record] as unknown as Array<{ name: string; type: string }>)
+    .filter((f) => /^u?int[0-9]+$/.test(f.type))
+    .map((f) => ({ record, name: f.name, type: f.type, bits: Number(f.type.replace(/^u?int/, '')), signed: f.type.startsWith('int') })),
+);
+
+function zeroMessage(record: RecordName): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of recordTypes[record] as unknown as Array<{ name: string; type: string }>) {
+    if (f.type === 'address') out[f.name] = '0x0000000000000000000000000000000000000001';
+    else if (f.type === 'bytes32') out[f.name] = `0x${'11'.repeat(32)}`;
+    else if (f.type === 'bool') out[f.name] = true;
+    else if (/^u?int([0-9]+)$/.test(f.type)) out[f.name] = Number(f.type.replace(/^u?int/, '')) <= 48 ? 0 : 0n;
+    else throw new Error(`no zero value for ${f.type}`);
   }
-  for (const ackedAt of [0n, (1n << 64n) - 1n]) {
-    assert.doesNotThrow(() => signRecord(w.domain, 'DeliveryAck', { ...base, ackedAt } as DeliveryAck, w.keys.beta), `ackedAt ${ackedAt}`);
+  return out;
+}
+
+test('the integer fields read from recordTypes include QuoteEnvelope.requiredFieldCount and every uint64 time', () => {
+  const names = integerFields.map((f) => `${f.record}.${f.name}:${f.type}`);
+  for (const expected of ['QuoteEnvelope.requiredFieldCount:uint8', 'Mandate.expiry:uint64', 'ReleaseReceipt.releasedAt:uint64', 'VerificationResult.invoicedFee:uint256']) {
+    assert.ok(names.includes(expected), `${expected} missing from ${names.join(', ')}`);
   }
+  assert.equal(integerFields.filter((f) => f.signed).length, 0, 'a signed integer type would need its own bounds');
 });
+
+for (const f of integerFields) {
+  test(`${f.record}.${f.name} (${f.type}): both endpoints sign and parse; one below and one above are refused by the signing check and the wire parser`, () => {
+    const lo = f.signed ? -(1n << BigInt(f.bits - 1)) : 0n;
+    const hi = f.signed ? (1n << BigInt(f.bits - 1)) - 1n : (1n << BigInt(f.bits)) - 1n;
+    const asValue = (v: bigint) => (f.bits <= 48 ? Number(v) : v);
+    const message = (v: bigint) => ({ ...zeroMessage(f.record), [f.name]: asValue(v) }) as never;
+    for (const v of [lo, hi]) {
+      const signed = signRecord(w.domain, f.record, message(v), w.keys.beta);
+      const wire = signedToWire(f.record, signed);
+      assert.deepEqual(parseSigned(f.record, JSON.parse(JSON.stringify(wire))).message, signed.message, `${v}`);
+    }
+    for (const v of [lo - 1n, hi + 1n]) {
+      assert.throws(() => checkIntegerFields(f.record, message(v)), IntegerRangeError, `${v}`);
+      assert.throws(() => signRecord(w.domain, f.record, message(v), w.keys.beta), IntegerRangeError, `${v}`);
+      const wire = { message: { ...messageToWire(f.record, zeroMessage(f.record) as never), [f.name]: f.bits <= 48 ? Number(v) : v.toString() }, signature: `0x${'11'.repeat(65)}` };
+      assert.throws(() => parseSigned(f.record, wire), WireError, `${v}`);
+    }
+  });
+}
 
 test('POST /quote with the clock out of range: 503 CLOCK_OUT_OF_RANGE, nothing stored', async () => {
   const { orderId } = w.newOrder();

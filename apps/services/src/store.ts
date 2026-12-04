@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 // Each service holds exactly one connection to its own store. node:sqlite is synchronous,
 // so a transaction opened here runs to completion before the event loop serves the next call.
@@ -8,6 +8,16 @@ export function openStore(path: string): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 5000');
   return db;
+}
+
+/**
+ * A statement whose integer columns are read as bigint. Every read of a stored row goes through
+ * this, so an integer beyond 2^53 is read exactly instead of throwing or losing precision.
+ */
+export function readStatement(db: DatabaseSync, sql: string): StatementSync {
+  const stmt = db.prepare(sql);
+  stmt.setReadBigInts(true);
+  return stmt;
 }
 
 /**

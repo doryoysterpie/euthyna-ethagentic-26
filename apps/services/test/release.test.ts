@@ -267,7 +267,7 @@ test('/verify runs one check per delivery and the bank records the status once',
   ]);
   assert.equal(v1.status, 200, v1.text);
   assert.equal(v1.text, v2.text);
-  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1);
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n);
   const { result, opening } = JSON.parse(v1.text);
   const parsed = parseSigned('VerificationResult', result).message;
   assert.equal(opening.verdictCode, MATCH);

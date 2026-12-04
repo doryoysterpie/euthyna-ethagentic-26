@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { mandateView, readOrder } from './orders.ts';
 import { handleRelease, type HttpResult, type ReleaseDeps } from './release.ts';
 import { handleResult } from './status.ts';
+import { readStatement } from '../store.ts';
 
 // HTTP surface of vault-release. Orders are never created over HTTP: bankctl runs inside the container.
 
@@ -34,11 +35,12 @@ export function vaultApp(deps: ReleaseDeps): Hono {
 
   // Bank-side payables status for one order.
   app.get('/orders/:orderId/status', (c) => {
-    const row = db
-      .prepare('SELECT status, updated_at FROM payables_status WHERE order_id = ?')
-      .get(c.req.param('orderId').toLowerCase()) as { status: string; updated_at: number } | undefined;
+    const row = readStatement(db, 'SELECT status, updated_at FROM payables_status WHERE order_id = ?').get(c.req.param('orderId').toLowerCase()) as
+      | { status: string; updated_at: bigint }
+      | undefined;
     if (row === undefined) return c.json({ code: 'UNKNOWN_ORDER' }, 404);
-    return c.json({ orderId: c.req.param('orderId').toLowerCase(), status: row.status, updatedAt: Number(row.updated_at) });
+    // Integers leave as decimal strings, as every signed record's integers do.
+    return c.json({ orderId: c.req.param('orderId').toLowerCase(), status: row.status, updatedAt: row.updated_at.toString() });
   });
 
   // The outbound request counter, read by the acceptance tests: requests handed to the transport,
