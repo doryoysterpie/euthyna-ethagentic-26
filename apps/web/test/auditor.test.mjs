@@ -614,8 +614,13 @@ test('cold auditor load stays within the transfer and script budgets', async () 
     console.log('Auditor transfer bytes: ' + bytes.total + ', largest script bytes: ' + bytes.largestScript)
     expect(bytes.largestScript).toBeGreaterThan(0)
     expect(bytes.total).toBeGreaterThan(bytes.largestScript)
-    expect(bytes.total).toBeLessThanOrEqual(Math.floor(1 * 1.10))
-    expect(bytes.largestScript).toBeLessThanOrEqual(Math.floor(1 * 1.10))
+    const baseline = {
+      chromium: { total: 867028, largestScript: 318797 },
+      firefox: { total: 867520, largestScript: 318797 },
+      webkit: { total: 867230, largestScript: 318811 },
+    }[browser.browserType().name()]
+    expect.soft(bytes.total, 'first-load bytes').toBeLessThanOrEqual(Math.floor(baseline.total * 1.1))
+    expect.soft(bytes.largestScript, 'largest script bytes').toBeLessThanOrEqual(Math.floor(baseline.largestScript * 1.1))
   } finally {
     await fresh.close()
     await exported.close()
