@@ -1,20 +1,21 @@
 // Concurrency on POST /release: twenty overlapping identical calls, and twenty competing calls on
 // one order, each fired at once against the running vault and providers. The vault's outbound
-// client holds delivery until every competing request has entered the vault.
+// client holds delivery until every competing request has received a reservation decision.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import type { ReservationOutcome } from '../src/vault/reservations.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
-let onRelease: (() => void) | undefined;
+let recordDecision: ((kind: ReservationOutcome['kind']) => void) | undefined;
 let holdDelivery: (() => Promise<void>) | undefined;
 before(async () => {
   w = await startWorld({
-    onVaultRequest(request) {
-      if (request.method === 'POST' && new URL(request.url).pathname === '/release') onRelease?.();
+    onReservationDecision(kind) {
+      recordDecision?.(kind);
     },
     async outboundFetch(url, init) {
       if (String(url).endsWith('/deliver')) await holdDelivery?.();
@@ -27,14 +28,15 @@ after(() => w.close());
 const N = 20;
 const release = (body: unknown) => w.call(`${w.urls.vault}/release`, 'POST', body);
 
-async function overlappingReleases(bodies: unknown[]) {
-  const entered = Promise.withResolvers<void>();
+async function overlappingReleases(bodies: unknown[], otherDecision: 'retry' | 'refused') {
+  const decided = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
-  let arrivals = 0;
+  const decisions: ReservationOutcome['kind'][] = [];
   let sent = 0;
-  onRelease = () => {
-    if (++arrivals === bodies.length) entered.resolve();
+  recordDecision = (kind) => {
+    decisions.push(kind);
+    if (decisions.length === bodies.length) decided.resolve();
   };
   holdDelivery = async () => {
     held.resolve();
@@ -43,19 +45,21 @@ async function overlappingReleases(bodies: unknown[]) {
   };
   const responses = Promise.all(bodies.map(release));
   const deadline = Promise.withResolvers<never>();
-  const timer = setTimeout(() => deadline.reject(new Error('release requests did not reach the delivery gate')), 15_000);
+  const timer = setTimeout(() => deadline.reject(new Error('missing reservation decision before delivery')), 15_000);
   try {
     const reached = await Promise.race([
-      Promise.all([entered.promise, held.promise]).then(() => true),
+      Promise.all([decided.promise, held.promise]).then(() => true),
       responses.then(() => false),
       deadline.promise,
     ]);
     assert.ok(reached, 'release responses completed before the delivery gate');
+    assert.equal(decisions.filter(kind => kind === 'reserved').length, 1, 'one new reservation before delivery');
+    assert.equal(decisions.filter(kind => kind === otherDecision).length, bodies.length - 1, 'other reservation decisions before delivery');
     assert.equal(sent, 0, 'a delivery passed the gate before release');
   } finally {
     clearTimeout(timer);
     resume.resolve();
-    onRelease = undefined;
+    recordDecision = undefined;
     holdDelivery = undefined;
     await responses;
   }
@@ -77,7 +81,7 @@ function footprint(orderId: string, deliveryId?: string) {
   };
 }
 
-test(`${N} overlapping identical /release calls: one reservation, one stored receipt, byte-identical responses, one send for the deliveryId`, async () => {
+test(`${N} overlapping identical /release calls hold delivery until all reservation decisions: one reservation, one stored receipt, byte-identical responses, one send for the deliveryId`, async () => {
   const o = await w.freshOrder();
   const quotes = [o.qa.quote, o.qb.quote];
   const acceptance = w.accept(o.mandate, o.qb.quote, quotes);
@@ -85,7 +89,7 @@ test(`${N} overlapping identical /release calls: one reservation, one stored rec
   const body = w.releaseBody({ mandate: o.mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt });
   const sendsBefore = footprint(o.orderId).delivers;
 
-  const responses = await overlappingReleases(Array(N).fill(body));
+  const responses = await overlappingReleases(Array(N).fill(body), 'retry');
 
   assert.deepEqual(responses.map((r) => r.status), Array(N).fill(200));
   assert.equal(new Set(responses.map((r) => r.text)).size, 1, 'responses differ');
@@ -98,7 +102,7 @@ test(`${N} overlapping identical /release calls: one reservation, one stored rec
   assert.equal(f.deliveredToAlpha, 0);
 });
 
-test(`${N} competing /release calls on one order: one 200, the rest 409 ORDER_RESERVED with identical bytes, one send; the winner's retries return its bytes`, async () => {
+test(`${N} competing /release calls hold delivery until all reservation decisions: one 200, the rest 409 ORDER_RESERVED with identical bytes, one send; the winner's retries return its bytes`, async () => {
   const o = await w.freshOrder();
   const quotes = [o.qa.quote, o.qb.quote];
   // Twenty distinct acceptances, alternating the two compliant quotes, one second apart.
@@ -112,7 +116,7 @@ test(`${N} competing /release calls on one order: one 200, the rest 409 ORDER_RE
   assert.equal(new Set(bodies.map((b) => JSON.stringify(b.acceptance))).size, N, 'acceptances are distinct');
   const sendsBefore = footprint(o.orderId).delivers;
 
-  const responses = await overlappingReleases(bodies);
+  const responses = await overlappingReleases(bodies, 'refused');
 
   const won = responses.flatMap((r, i) => (r.status === 200 ? [i] : []));
   assert.equal(won.length, 1, 'one winning response');

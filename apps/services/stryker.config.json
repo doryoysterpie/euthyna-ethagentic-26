@@ -4,12 +4,12 @@
   "testRunner": "command",
   "commandRunner": { "command": "node --test \"test/**/*.test.ts\"" },
   "coverageAnalysis": "off",
-  "inPlace": true,
   "concurrency": 8,
   "timeoutMS": 30000,
   "reporters": ["clear-text", "json", "progress"],
   "jsonReporter": { "fileName": "out/stryker/mutation.json" },
   "thresholds": { "high": 95, "low": 90, "break": null },
-  "tempDirName": "out/stryker/tmp",
+  "ignorePatterns": ["tsconfig.json"],
+  "tempDirName": "../../out",
   "cleanTempDir": "always"
 }

@@ -7,7 +7,7 @@ import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { DeadlinePassed, type OutboundClient } from './outbound.ts';
 import { checkRelease, type CheckedRelease } from './release-checks.ts';
-import { readReservation, recordDelivery, reserve, type ReservationRow } from './reservations.ts';
+import { readReservation, recordDelivery, reserve, type ReservationOutcome, type ReservationRow } from './reservations.ts';
 
 // POST /release: request checks, then the reservation state, then (only after the reservation
 // commits) the stored-acknowledgement lookup or the delivery, then the receipt, written once.
@@ -21,6 +21,7 @@ export interface ReleaseDeps {
   readonly pinned: Pinned;
   readonly outbound: OutboundClient;
   readonly releaseKey: Hex;
+  readonly onReservationDecision?: (kind: ReservationOutcome['kind']) => void;
 }
 
 export interface HttpResult {
@@ -90,6 +91,7 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
     mandateExpiry: mandate.expiry,
   });
 
+  deps.onReservationDecision?.(outcome.kind);
   switch (outcome.kind) {
     case 'refused':
       return json(outcome.status, { code: outcome.code });
