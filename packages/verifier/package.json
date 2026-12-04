@@ -10,7 +10,8 @@
   "scripts": {
     "build": "node scripts/prepare-shared.mjs && tsc -p tsconfig.json",
     "test": "pnpm run build && vitest run --dir test",
-    "verifyctl": "node bin/verifyctl.js"
+    "verifyctl": "node bin/verifyctl.js",
+    "mutation": "pnpm run build && node scripts/mutate.mjs"
   },
   "engines": {
     "node": "26.x"

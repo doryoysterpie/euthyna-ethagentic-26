@@ -6,8 +6,8 @@ import { hash } from './input.js'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 const print = (value: unknown) => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v, 2)
-async function main() {
-  const [command, ...args] = process.argv.slice(2)
+export async function runCli(argv: string[], write: (line: string) => void = console.log): Promise<number> {
+  const [command, ...args] = argv
   const { values: v } = parseArgs({ args, options: {
     manifest: { type: 'string' }, bundle: { type: 'string' }, tx: { type: 'string' },
     rpc: { type: 'string', multiple: true }, offline: { type: 'boolean' },
@@ -16,8 +16,8 @@ async function main() {
   v.rpc?.forEach(requireHttpRpcUrl)
   if (command === 'decode') {
     if (v.rpc?.length !== 1) throw Error('decode requires one --rpc URL')
-    console.log(print(await decodeSettlement(hash(v.tx,'tx'), v.rpc[0])))
-    return
+    write(print(await decodeSettlement(hash(v.tx,'tx'), v.rpc[0])))
+    return 0
   }
   if (command !== 'verify' || !v.manifest || !v.bundle) throw Error('verify requires --manifest and --bundle')
   if (Number(!!v.offline) + Number(!!v.cache) + Number(!!v.rpc) !== 1) throw Error('Choose --offline, --cache or --rpc')
@@ -35,7 +35,6 @@ async function main() {
       }
     })
   if (cachePath && !cacheWritten) console.error('No receipt cache was written.')
-  console.log(print({ ...report, statusLines: statusLines(report) }))
-  process.exitCode = [report.stage1, report.stage2, report.stage3].every(s => s.status === 'PASS') ? 0 : 1
+  write(print({ ...report, statusLines: statusLines(report) }))
+  return [report.stage1, report.stage2, report.stage3].every(s => s.status === 'PASS') ? 0 : 1
 }
-main().catch(error => { console.error(error.message); process.exitCode = 2 })

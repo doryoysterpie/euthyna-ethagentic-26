@@ -7,23 +7,35 @@ import { stringify } from 'lossless-json'
 import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
 import { settleFixture } from './anvil.mjs'
+import { runCli } from '../dist/src/cli.js'
 import { manifest, bundle, fixture, account, codes, zero } from './fixture.mjs'
 
 let node, dir, cached
 const down = 'http://127.0.0.1:1'
-function cli(...args) {
+function execCli(...args) {
   const p = spawnSync(process.execPath, ['bin/verifyctl.js', ...args], { encoding: 'utf8', timeout: 30000 })
   if (p.error || !p.stdout) throw p.error ?? Error(p.stderr)
   return { status: p.status, output: JSON.parse(p.stdout) }
 }
+async function cli(...args) {
+  let output
+  const status = await runCli(args, line => { output = JSON.parse(line) })
+  return { status, output }
+}
 const args = () => ['verify','--manifest',dir+'/manifest.json','--bundle',dir+'/bundle.json','--tx',node.tx]
 beforeAll(async () => {
-  node = await settleFixture()
+  node = process.env.SETTLEMENT_MUTATION_RPC
+    ? { url: process.env.SETTLEMENT_MUTATION_RPC, tx: process.env.SETTLEMENT_MUTATION_TX, stop: async () => {} }
+    : await settleFixture()
   mkdirSync('.build', { recursive: true })
   dir = mkdtempSync(resolve('.build/chain-'))
   writeFileSync(dir+'/manifest.json', JSON.stringify(manifest))
   writeFileSync(dir+'/bundle.json', stringify(bundle()))
-  cli(...args(),'--rpc',node.url,'--save-cache',dir+'/cache.json')
+  if (process.env.SETTLEMENT_MUTATION_CACHE) {
+    writeFileSync(dir+'/cache.json', readFileSync(process.env.SETTLEMENT_MUTATION_CACHE))
+  } else {
+    await cli(...args(),'--rpc',node.url,'--save-cache',dir+'/cache.json')
+  }
   cached = JSON.parse(readFileSync(dir+'/cache.json'))
 }, 120000)
 afterAll(async () => {
@@ -31,27 +43,27 @@ afterAll(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-test('verifyctl passes a live settlement after RPC failover', () => {
-  const { status, output } = cli(...args(),'--rpc',down,'--rpc',node.url)
+test('verifyctl passes a live settlement after RPC failover', async () => {
+  const { status, output } = execCli(...args(),'--rpc',down,'--rpc',node.url)
   expect(output.stage3.blockNumber).toBe(BigInt(cached.receipt.blockNumber).toString())
   expect(output.stage3.status).toBe('PASS')
   expect([output.stage1.status,output.stage2.status,status]).toEqual(['PASS','PASS',0])
 })
-test('an unreachable RPC reports the local verification line', () => {
-  const { status, output } = cli(...args(),'--rpc',down)
+test('an unreachable RPC reports the local verification line', async () => {
+  const { status, output } = await cli(...args(),'--rpc',down)
   expect(output.stage3.status).toBe('UNCONFIRMED')
   expect(output.statusLines).toContain('Stages 1 and 2: signatures (8 of 8), record links and application-time order: VERIFIED LOCALLY')
   expect(status).toBe(1)
 })
-test('verifyctl replays the saved receipt as unsigned cached data', () => {
-  const { status, output } = cli(...args(),'--cache',dir+'/cache.json')
+test('verifyctl replays the saved receipt as unsigned cached data', async () => {
+  const { status, output } = await cli(...args(),'--cache',dir+'/cache.json')
   expect(output.stage3.status).toBe('CACHED')
   expect(output.statusLines).toContain('Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block '+ BigInt(cached.block.number) +')')
   expect(output.statusLines.join(' ')).toContain('No block time or anchor was independently confirmed in this session.')
   expect(status).toBe(1)
 })
-test('decode prints five signed records with no invoice names, values or verdict', () => {
-  const { output, status } = cli('decode','--tx',node.tx,'--rpc',node.url)
+test('decode prints five signed records with no invoice names, values or verdict', async () => {
+  const { output, status } = await cli('decode','--tx',node.tx,'--rpc',node.url)
   expect(status).toBe(0)
   const records = { mandate:'Mandate', winningQuote:'QuoteEnvelope', acceptance:'OrderAcceptance', releaseReceipt:'ReleaseReceipt', result:'VerificationResult' }
   expect(Object.keys(output).sort()).toEqual(Object.keys(records).sort())
@@ -121,7 +133,7 @@ test('preserves a fee above 2^53 through parsing, digest and report', async () =
   expect(source).toContain('"acceptedAt":9007199254740995')
   const path = dir + '/large-fee.json'
   writeFileSync(path, source)
-  const { output } = cli('verify', '--manifest', dir + '/manifest.json', '--bundle', path, '--offline')
+  const { output } = await cli('verify', '--manifest', dir + '/manifest.json', '--bundle', path, '--offline')
   const parsed = parseBundle(source)
   expect(parsed.records.acceptance.message.agreedFee).toBe(9007199254740993n)
   expect(parsed.records.acceptance.message.acceptedAt).toBe(9007199254740995n)
