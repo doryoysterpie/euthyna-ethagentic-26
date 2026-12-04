@@ -26,6 +26,8 @@ const db = openStore(path);
 let app: Hono;
 switch (role) {
   case 'vault-release': {
+    // bankctl signs with the bank key; the service checks it here so a wrong key stops startup.
+    keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority);
     migrateVaultStore(db);
     const routes = routesFromAddressesFile(addressesFile, {
       alpha: process.env.PROVIDER_ALPHA_URL ?? 'http://provider-alpha:8080',
@@ -60,6 +62,8 @@ switch (role) {
     break;
   }
   case 'buyer-agent': {
+    // The buyer signs from its scripts; the service checks the key here so a wrong key stops startup.
+    keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent);
     // Creates the buyer's release store; serves the health check.
     const { migrateBuyerStore } = await import('./buyer/release-store.ts');
     migrateBuyerStore(db);
