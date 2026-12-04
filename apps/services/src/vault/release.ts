@@ -7,7 +7,7 @@ import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { DeadlinePassed, type OutboundClient } from './outbound.ts';
 import { checkRelease, type CheckedRelease } from './release-checks.ts';
-import { recordDelivery, reserve, type ReservationRow } from './reservations.ts';
+import { readReservation, recordDelivery, reserve, type ReservationRow } from './reservations.ts';
 
 // POST /release: request checks, then the reservation state, then (only after the reservation
 // commits) the stored-acknowledgement lookup or the delivery, then the receipt, written once.
@@ -32,6 +32,33 @@ const stored = (row: ReservationRow): HttpResult => ({
   status: 200,
   body: `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`,
 });
+
+/** Per store, the order whose delivery or acknowledgement lookup is in flight, and its result. */
+const inFlight = new WeakMap<DatabaseSync, Map<Hex, Promise<HttpResult>>>();
+
+/**
+ * Runs `attempt` for `orderId` unless one is already in flight for it. An overlapping identical
+ * call waits for that attempt instead of sending again, then returns the stored receipt; if the
+ * attempt stored none, it makes its own attempt.
+ */
+async function once(db: DatabaseSync, orderId: Hex, attempt: () => Promise<HttpResult>): Promise<HttpResult> {
+  let flights = inFlight.get(db);
+  if (flights === undefined) inFlight.set(db, (flights = new Map()));
+  const running = flights.get(orderId);
+  if (running !== undefined) {
+    await running.catch(() => undefined);
+    const row = readReservation(db, orderId);
+    if (row?.state === 'DELIVERED') return stored(row);
+    return once(db, orderId, attempt);
+  }
+  const p = attempt();
+  flights.set(orderId, p);
+  try {
+    return await p;
+  } finally {
+    flights.delete(orderId);
+  }
+}
 
 /** The `code` of a JSON refusal body, or undefined when the body is not one. */
 function codeOf(text: string): unknown {
@@ -65,19 +92,21 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
       return json(outcome.status, { code: outcome.code });
     case 'delivered':
       return stored(outcome.row);
-    case 'retry': {
+    case 'retry':
       // An identical retry: ask for a stored acknowledgement first. That lookup carries no value.
       // Only the provider's explicit 404 NO_DELIVERY leads to a resend. A transport failure or any
-      // other answer keeps the row RESERVED, sends nothing and asks the caller to retry.
-      const lookup = await deps.outbound
-        .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
-        .catch(() => undefined);
-      if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
-      if (lookup?.status === 404 && codeOf(lookup.body) === 'NO_DELIVERY') return deliver(deps, checked, outcome.row);
-      return json(503, { code: 'ACK_LOOKUP_FAILED' });
-    }
+      // other answer keeps the row RESERVED, sends nothing and asks the caller to retry. A retry
+      // that overlaps an attempt in flight for the order waits for it instead.
+      return once(deps.db, outcome.row.orderId, async () => {
+        const lookup = await deps.outbound
+          .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
+          .catch(() => undefined);
+        if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
+        if (lookup?.status === 404 && codeOf(lookup.body) === 'NO_DELIVERY') return deliver(deps, checked, outcome.row);
+        return json(503, { code: 'ACK_LOOKUP_FAILED' });
+      });
     case 'reserved':
-      return deliver(deps, checked, outcome.row);
+      return once(deps.db, outcome.row.orderId, () => deliver(deps, checked, outcome.row));
   }
 }
 
