@@ -1,0 +1,275 @@
+// The order runner applies the checks in src/buyer/checks.ts to every answer before it relies on it.
+// A proxy sits in front of one service and changes one answer; the runner stops with the check's
+// code and subject, and the stage after it never runs.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import { invoiceFields } from '@euthyna/shared';
+import type { Hex } from 'viem';
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
+import { CheckFailure } from '../src/buyer/checks.ts';
+import { runOrder, type BuyerDeps } from '../src/buyer/flow.ts';
+import { migrateBuyerStore } from '../src/buyer/release-store.ts';
+import { setQuotePolicy } from '../src/provider/service.ts';
+import { parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { openStore } from '../src/store.ts';
+import { ALLOWED, startWorld } from './world.ts';
+
+type World = Awaited<ReturnType<typeof startWorld>>;
+let w: World;
+before(async () => {
+  w = await startWorld();
+});
+after(() => w.close());
+
+type Seen = { method: string; url: string };
+type Rewrite = (seen: Seen, answer: { status: number; text: string }) => string | undefined;
+
+/** Forwards every request to `target`; `rewrite` may replace an answer's body. Records each request. */
+function proxy(target: string, rewrite: Rewrite): Promise<{ url: string; server: Server; seen: Seen[] }> {
+  const seen: Seen[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const body = Buffer.concat(chunks).toString('utf8');
+    const init: RequestInit = { method: req.method! };
+    if (req.method === 'POST') Object.assign(init, { body, headers: { 'content-type': 'application/json' } });
+    const upstream = await fetch(`${target}${req.url}`, init);
+    const answer = { status: upstream.status, text: await upstream.text() };
+    const s = { method: req.method!, url: req.url! };
+    seen.push(s);
+    res.writeHead(answer.status, { 'content-type': 'application/json' }).end(rewrite(s, answer) ?? answer.text);
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server, seen })));
+}
+
+function depsFor(urls: Partial<{ vault: string; alpha: string; beta: string }> = {}): BuyerDeps {
+  const store = openStore(':memory:');
+  migrateBuyerStore(store);
+  return {
+    domain: w.domain,
+    clock: w.clock,
+    pinned: w.pinned,
+    buyerKey: w.keys.buyer,
+    vaultUrl: urls.vault ?? w.urls.vault,
+    providerUrls: { alpha: urls.alpha ?? w.urls.alpha, beta: urls.beta ?? w.urls.beta },
+    store,
+  };
+}
+
+const policy = (fee: string, requiredFields: readonly string[]) => ({ fee, requiredFields, quoteTtlSeconds: 600 });
+const quoteRows = () =>
+  (['alpha', 'beta'] as const).reduce((n, p) => n + Number((w.providerDb[p].prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n), 0);
+const storedReleases = (d: BuyerDeps) => Number((d.store.prepare('SELECT COUNT(*) AS n FROM releases').get() as { n: number }).n);
+const posts = (seen: Seen[], path: RegExp) => seen.filter((s) => s.method === 'POST' && path.test(s.url)).length;
+
+async function refused(run: Promise<unknown>, code: string, subject: string): Promise<void> {
+  await assert.rejects(run, (err: unknown) => {
+    assert.ok(err instanceof CheckFailure, `not a check failure: ${String(err)}`);
+    assert.equal(err.code, code);
+    assert.equal(err.subject, subject);
+    return true;
+  });
+}
+
+/** Re-signs the quote in a provider's /quote answer with that provider's own key after `change`. */
+function resignQuote(name: 'alpha' | 'beta', change: (m: ReturnType<typeof parseSigned<'QuoteEnvelope'>>['message']) => object): Rewrite {
+  return (s, a) => {
+    if (s.method !== 'POST' || s.url !== '/quote' || a.status !== 200) return undefined;
+    const body = JSON.parse(a.text) as { quote: unknown; opening: unknown };
+    const q = parseSigned('QuoteEnvelope', body.quote);
+    const message = { ...q.message, ...change(q.message) } as typeof q.message;
+    return JSON.stringify({ ...body, quote: signedToWire('QuoteEnvelope', signRecord(w.domain, 'QuoteEnvelope', message, w.keys[name])) });
+  };
+}
+
+test('a mandate whose allowed-field list does not open its commitment: OPENING_MISMATCH, no quote asked, nothing stored', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const p = await proxy(w.urls.vault, (s, a) => {
+    if (s.method !== 'GET' || !s.url.endsWith('/mandate')) return undefined;
+    return JSON.stringify({ ...(JSON.parse(a.text) as object), allowedFields: [...invoiceFields] });
+  });
+  try {
+    const { orderId } = w.newOrder();
+    const d = depsFor({ vault: p.url });
+    const before = { snap: w.snapshot(), quotes: quoteRows() };
+    await refused(runOrder(d, orderId as Hex), 'OPENING_MISMATCH', 'mandate.allowedFieldsCommit');
+    assert.equal(quoteRows(), before.quotes, 'a quote was asked for');
+    assert.deepEqual(w.snapshot(), before.snap);
+    assert.equal(storedReleases(d), 0);
+  } finally {
+    p.server.close();
+  }
+});
+
+test('a quote whose field count differs from its opening: OPENING_MISMATCH, no release sent, nothing stored', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pa = await proxy(w.urls.alpha, resignQuote('alpha', (m) => ({ requiredFieldCount: m.requiredFieldCount + 1 })));
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    const d = depsFor({ alpha: pa.url, vault: pv.url });
+    const before = w.counts();
+    await refused(runOrder(d, orderId as Hex), 'OPENING_MISMATCH', 'alpha.requiredFieldCount');
+    assert.equal(posts(pv.seen, /^\/release$/), 0);
+    assert.deepEqual(w.counts(), before);
+    assert.equal(storedReleases(d), 0);
+  } finally {
+    pa.server.close();
+    pv.server.close();
+  }
+});
+
+test('the lowest quote pays an address other than its pinned payout: it is not chosen, beta wins', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const elsewhere = privateKeyToAddress(generatePrivateKey());
+  const pa = await proxy(w.urls.alpha, resignQuote('alpha', () => ({ payoutRecipient: elsewhere })));
+  try {
+    const { orderId } = w.newOrder();
+    const out = await runOrder(depsFor({ alpha: pa.url }), orderId as Hex);
+    assert.equal(out.outcome, 'SETTLEABLE');
+    if (out.outcome !== 'SETTLEABLE') return;
+    assert.equal(out.winner, 'beta');
+    assert.equal(out.bundle.records.acceptance.message.payoutRecipient, w.pinned.providers.beta.payout);
+    assert.match(out.bundle.decisionRationale, /alpha: rejected, payout address is not the pinned one/);
+  } finally {
+    pa.server.close();
+  }
+});
+
+test('the lowest quote has expired: it is not chosen, beta wins', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pa = await proxy(w.urls.alpha, resignQuote('alpha', (m) => ({ quoteExpiry: m.quotedAt - 1n })));
+  try {
+    const { orderId } = w.newOrder();
+    const out = await runOrder(depsFor({ alpha: pa.url }), orderId as Hex);
+    assert.equal(out.outcome, 'SETTLEABLE');
+    if (out.outcome !== 'SETTLEABLE') return;
+    assert.equal(out.winner, 'beta');
+    assert.match(out.bundle.decisionRationale, /alpha: rejected, quote expired/);
+  } finally {
+    pa.server.close();
+  }
+});
+
+/** Runs one order to completion with alpha winning, and returns the vault's release answer and alpha's verify answer. */
+async function answersOfAnotherOrder(): Promise<{ release: string; verify: string }> {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const kept = { release: '', verify: '' };
+  const pv = await proxy(w.urls.vault, (s, a) => void (s.url === '/release' && (kept.release = a.text)));
+  const pa = await proxy(w.urls.alpha, (s, a) => void (s.url === '/verify' && (kept.verify = a.text)));
+  try {
+    const { orderId } = w.newOrder();
+    const out = await runOrder(depsFor({ vault: pv.url, alpha: pa.url }), orderId as Hex);
+    assert.equal(out.outcome, 'SETTLEABLE');
+  } finally {
+    pv.server.close();
+    pa.server.close();
+  }
+  assert.ok(kept.release !== '' && kept.verify !== '');
+  return kept;
+}
+
+test('a release answer signed for another order: LINK_MISMATCH on the acknowledgement, no verify, no result forwarded', async () => {
+  const other = await answersOfAnotherOrder();
+  const pv = await proxy(w.urls.vault, (s) => (s.method === 'POST' && s.url === '/release' ? other.release : undefined));
+  const pa = await proxy(w.urls.alpha, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    await refused(runOrder(depsFor({ vault: pv.url, alpha: pa.url }), orderId as Hex), 'LINK_MISMATCH', 'deliveryAck.orderId');
+    assert.equal(posts(pa.seen, /^\/verify$/), 0, 'verify was called');
+    assert.equal(posts(pv.seen, /\/result$/), 0, 'a result was forwarded');
+  } finally {
+    pv.server.close();
+    pa.server.close();
+  }
+});
+
+test('a verify answer signed for another order: LINK_MISMATCH on the result, no result forwarded', async () => {
+  const other = await answersOfAnotherOrder();
+  const pa = await proxy(w.urls.alpha, (s) => (s.method === 'POST' && s.url === '/verify' ? other.verify : undefined));
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    await refused(runOrder(depsFor({ vault: pv.url, alpha: pa.url }), orderId as Hex), 'LINK_MISMATCH', 'result.orderId');
+    assert.equal(posts(pv.seen, /\/result$/), 0, 'a result was forwarded');
+  } finally {
+    pv.server.close();
+    pa.server.close();
+  }
+});
+
+test('a result invoicing a fee other than the agreed one: FEE_MISMATCH, no result forwarded', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pa = await proxy(w.urls.alpha, (s, a) => {
+    if (s.method !== 'POST' || s.url !== '/verify' || a.status !== 200) return undefined;
+    const body = JSON.parse(a.text) as { result: unknown; opening: unknown };
+    const r = parseSigned('VerificationResult', body.result);
+    const message = { ...r.message, invoicedFee: r.message.invoicedFee + 1n };
+    return JSON.stringify({ ...body, result: signedToWire('VerificationResult', signRecord(w.domain, 'VerificationResult', message, w.keys.alpha)) });
+  });
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    await refused(runOrder(depsFor({ vault: pv.url, alpha: pa.url }), orderId as Hex), 'FEE_MISMATCH', 'result.invoicedFee');
+    assert.equal(posts(pv.seen, /\/result$/), 0, 'a result was forwarded');
+  } finally {
+    pv.server.close();
+    pa.server.close();
+  }
+});
+
+/** A run whose release answer is cut short after the vault reserved: the body and context stay stored. Returns the order and the store. */
+async function storedThenStopped(): Promise<{ orderId: Hex; d: BuyerDeps }> {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pv = await proxy(w.urls.vault, (s) => (s.method === 'POST' && s.url === '/release' ? '{}' : undefined));
+  const { orderId } = w.newOrder();
+  const d = depsFor({ vault: pv.url });
+  try {
+    await refused(runOrder(d, orderId as Hex), 'MALFORMED', 'releaseReceipt');
+  } finally {
+    pv.server.close();
+  }
+  assert.equal(storedReleases(d), 1);
+  return { orderId: orderId as Hex, d };
+}
+
+test('a restart whose stored quote opening does not match the stored quote: OPENING_MISMATCH, the stored body is not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  const row = d.store.prepare('SELECT context FROM release_context WHERE order_id = ?').get(orderId.toLowerCase()) as { context: string };
+  const context = JSON.parse(row.context) as { openings: { alpha: { requiredFields: string[] } } };
+  context.openings.alpha.requiredFields = context.openings.alpha.requiredFields.slice(1);
+  d.store.prepare('UPDATE release_context SET context = ? WHERE order_id = ?').run(JSON.stringify(context), orderId.toLowerCase());
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'OPENING_MISMATCH', 'alpha.requiredFieldsCommit');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
+  }
+});
+
+test('a restart whose stored acceptance is signed by another key: UNTRUSTED_AUTHORITY, the stored body is not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
+  const body = JSON.parse(row.body) as { acceptance: unknown };
+  const acceptance = parseSigned('OrderAcceptance', body.acceptance);
+  body.acceptance = signedToWire('OrderAcceptance', signRecord(w.domain, 'OrderAcceptance', acceptance.message, generatePrivateKey()));
+  d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(JSON.stringify(body), orderId.toLowerCase());
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'UNTRUSTED_AUTHORITY', 'acceptance');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
+  }
+});
