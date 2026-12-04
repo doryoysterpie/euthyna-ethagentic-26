@@ -8,7 +8,8 @@
   },
   "scripts": {
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --if-present test && pnpm test:keys",
+    "test:keys": "pnpm --filter @euthyna/services exec node --test scripts/generate-keys.test.ts",
     "keys:generate": "pnpm --filter @euthyna/services keys:generate",
     "check:isolation": "sh docker/check-isolation.sh"
   },
