@@ -39,9 +39,9 @@ export const fixture = JSON.parse(
 export const T0 = 1_800_000_000n;
 export const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 
-function listen(app: Hono): Promise<{ server: ServerType; url: string }> {
+function listen(app: Hono, observe?: (request: Request) => void): Promise<{ server: ServerType; url: string }> {
   return new Promise((resolve) => {
-    const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, (info: AddressInfo) =>
+    const server = serve({ fetch: (request) => { observe?.(request); return app.fetch(request); }, port: 0, hostname: '127.0.0.1' }, (info: AddressInfo) =>
       resolve({ server, url: `http://127.0.0.1:${info.port}` }),
     );
   });
@@ -96,6 +96,7 @@ export async function startWorld(options: {
   clock?: ReturnType<typeof manualClock>;
   verifyingContract?: Hex;
   outboundFetch?: typeof fetch;
+  onVaultRequest?: (request: Request) => void;
 } = {}) {
   const keys = {
     bank: generatePrivateKey(),
@@ -146,7 +147,7 @@ export async function startWorld(options: {
     return (options.outboundFetch ?? fetch)(input, init);
   };
   const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
-  const vault = await listen(vaultApp({ db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release }));
+  const vault = await listen(vaultApp({ db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release }), options.onVaultRequest);
 
   const bankPolicy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 });
   const newOrder = () =>

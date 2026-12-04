@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -33,9 +33,12 @@ function setup(role: string) {
 test('under a role other than a provider it refuses with exit 2 and touches no store', () => {
   for (const role of ['vault-release', 'buyer-agent']) {
     const { dataRoot, run } = setup(role);
+    const directories = [dataRoot, ...readdirSync(dataRoot).map((name) => join(dataRoot, name))];
+    for (const dir of directories) utimesSync(dir, 1, 1);
     const r = run(['show-policy']);
     assert.equal(r.status, 2, role);
     assert.equal(r.stderr.trim(), 'providerctl runs only in a provider container');
+    for (const dir of directories) assert.equal(statSync(dir).mtimeMs, 1000, 'a refusal changed a directory');
     for (const any of ROLES) assert.equal(existsSync(storePath(dataRoot, any)), false, any);
   }
 });
