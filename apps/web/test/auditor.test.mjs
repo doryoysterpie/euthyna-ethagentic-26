@@ -114,14 +114,20 @@ test('the re-signed verdict fails the chain anchor only', async () => {
 test('the rogue mandate fails the pinned authority check when orders finish during a click', async () => {
   const page = await context.newPage()
   const gate = Promise.withResolvers()
+  const pausedOrders = new Set()
   try {
     await page.route(/\/evidence\/order[14]\.json$/, async route => {
+      pausedOrders.add(new URL(route.request().url()).pathname.split('/').pop())
       await gate.promise
       await route.continue()
     })
     await page.goto(origin + prefix + '/auditor/')
     const button = page.getByRole('button', { name: 'Verify rogue bundle' })
     await expect(button).toBeEnabled()
+    await expect.poll(() => [...pausedOrders].sort()).toEqual(['order1.json', 'order4.json'])
+    for (const order of ['order1', 'order4']) {
+      await expect(page.locator(`[data-panel="${order}"] .fees`)).toHaveAttribute('data-pending', 'true')
+    }
     await button.hover()
     const feeRow = page.locator('[data-panel="order1"] .fees')
     const pendingHeight = await feeRow.evaluate(el => el.getBoundingClientRect().height)
