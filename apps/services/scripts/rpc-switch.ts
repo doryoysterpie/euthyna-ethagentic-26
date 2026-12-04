@@ -103,8 +103,14 @@ export async function startControl(sw: RpcSwitch, port: number): Promise<Server>
     try {
       if (req.method === 'GET' && req.url === '/state') return reply(200, sw.view());
       if (req.method === 'POST' && req.url === '/set') {
-        const { endpoint, state } = JSON.parse((await readBody(req)).toString('utf8')) as { endpoint: number | 'all'; state: EndpointState };
-        sw.set(endpoint, state);
+        let asked: { endpoint: number | 'all'; state: EndpointState };
+        try {
+          asked = JSON.parse((await readBody(req)).toString('utf8')) as typeof asked;
+        } catch {
+          return reply(400, { error: 'the body must be JSON: {"endpoint": 1 to 3 or "all", "state": "up", "down" or "stall"}' });
+        }
+        // set() names the allowed endpoints or states and never the value it was given.
+        sw.set(asked?.endpoint, asked?.state);
         return reply(200, sw.view());
       }
       return reply(404, { error: 'not found' });
@@ -144,7 +150,9 @@ async function main() {
     return;
   }
   if (command === 'show') {
-    console.log((await (await fetch(`${control}/state`)).text()).trim());
+    const r = await fetch(`${control}/state`);
+    console.log((await r.text()).trim());
+    if (!r.ok) process.exitCode = 1;
     return;
   }
   throw new Error('usage: rpc-switch.ts <serve|set|show> (see the header of this file)');
