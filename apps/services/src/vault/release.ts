@@ -117,7 +117,7 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
 async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow): Promise<HttpResult> {
   const mandate = checked.body.mandate.message;
   const { order } = checked;
-  // The disclosed tuples come from the row's stored names and from nothing else.
+  // The released tuples come from the row's stored names and from nothing else.
   const fields = row.names.map((name) => {
     const index = (invoiceFields as readonly string[]).indexOf(name);
     const field = invoiceFields[index]!;

@@ -258,7 +258,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
       }
       if (acceptance.acceptedAt > quote.quoteExpiry) throw new Refused(403, 'QUOTE_EXPIRED');
 
-      // Each disclosed value must reproduce its leaf, and the nine leaves the signed root.
+      // Each released value must reproduce its leaf, and the nine leaves the signed root.
       for (const f of parsed.fields) {
         let leaf: Hex;
         try {
