@@ -18,12 +18,13 @@
 // (default euthyna-services:lane-a) choose the stack; CONTRACTS_DIR and VERIFYCTL as in acceptance.ts.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createPublicClient, erc20Abi, http, type Address, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
+import { orderSettled, redact, secretsOf, verifyPassed, writeAtomic } from '../src/chain/rehearse.ts';
 
 const servicesDir = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(servicesDir, '..', '..');
@@ -51,11 +52,30 @@ if (project === 'euthyna') throw new Error('this run does not use the compose pr
 const SEPOLIA = 11155111;
 const MINTED = 1_000_000_000n;
 
+// Everything the run is given is checked before it writes anything.
+const need = mode === 'fork' ? ['FORK_RPC_URL'] : ['SEPOLIA_RPC_URL', 'DEPLOYER_PRIVATE_KEY', 'RELAYER_PRIVATE_KEY'];
+const absent = need.filter((n) => (process.env[n] ?? '') === '');
+if (absent.length > 0) {
+  console.error(`sepolia ${mode}: ${absent.join(', ')} required in ${mode} mode; nothing was run`);
+  process.exit(1);
+}
+if (mode === 'live') {
+  const count = process.env.SEPOLIA_RPC_URL!.split(',').filter((u) => u.trim() !== '').length;
+  const badKeys = ['DEPLOYER_PRIVATE_KEY', 'RELAYER_PRIVATE_KEY'].filter((n) => !/^0x[0-9a-fA-F]{64}$/.test(process.env[n]!));
+  if (count < 1 || count > 3 || badKeys.length > 0) {
+    console.error(`sepolia live: ${count < 1 || count > 3 ? 'SEPOLIA_RPC_URL must hold one to three URLs' : `${badKeys.join(', ')} must be 0x and 64 hexadecimal digits`}; nothing was run`);
+    process.exit(1);
+  }
+}
+
+// Every line printed and every summary saved passes through redact(): no RPC URL or key reaches the output.
+const secrets = secretsOf(process.env);
 interface Step { step: string; ok: boolean; summary: string }
 const steps: Step[] = [];
 const note = (step: string, ok: boolean, summary: string) => {
-  steps.push({ step, ok, summary });
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${step}: ${summary}`);
+  const said = redact(summary, secrets);
+  steps.push({ step, ok, summary: said });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${step}: ${said}`);
 };
 
 function run(cmd: string, args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
@@ -77,8 +97,14 @@ function freePort(): Promise<number> {
 
 async function rpcCall(url: string, method: string, params: unknown[]): Promise<unknown> {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-  const body = (await res.json()) as { result?: unknown; error?: { message: string } };
-  if (body.error) throw new Error(`${method}: ${body.error.message}`);
+  if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`);
+  let body: { result?: unknown; error?: { code?: unknown } };
+  try {
+    body = (await res.json()) as typeof body;
+  } catch {
+    throw new Error(`${method}: the answer is not JSON`);
+  }
+  if (body.error) throw new Error(`${method}: JSON-RPC error ${String(body.error.code)}`);
   return body.result;
 }
 
@@ -102,14 +128,11 @@ async function startFork(forkUrl: string): Promise<{ rpc: string; proc: ChildPro
 async function fundOnFork(rpc: string, to: Address) {
   const [from] = (await rpcCall(rpc, 'eth_accounts', [])) as Address[];
   const hash = (await rpcCall(rpc, 'eth_sendTransaction', [{ from, to, value: `0x${(10n ** 19n).toString(16)}` }])) as Hex;
-  await createPublicClient({ transport: http(rpc) }).waitForTransactionReceipt({ hash });
+  const receipt = await createPublicClient({ transport: http(rpc) }).waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error('funding a throwaway account on the fork reverted');
 }
 
-const required = (name: string) => {
-  const v = process.env[name];
-  if (v === undefined || v === '') throw new Error(`${name} is required in ${mode} mode`);
-  return v;
-};
+const required = (name: string) => process.env[name]!;
 
 let fork: { rpc: string; proc: ChildProcess } | undefined;
 try {
@@ -125,13 +148,13 @@ try {
     rpcs = [fork.rpc];
     deployerKey = generatePrivateKey();
     relayerKey = generatePrivateKey();
+    secrets.push(deployerKey, relayerKey);
     await fundOnFork(fork.rpc, privateKeyToAddress(deployerKey));
     await fundOnFork(fork.rpc, privateKeyToAddress(relayerKey));
     const block = BigInt((await rpcCall(fork.rpc, 'eth_blockNumber', [])) as string);
     note('fork', true, `anvil --fork-url <FORK_RPC_URL> --chain-id ${SEPOLIA}, forked at Sepolia block ${block}; throwaway deployer and relayer funded with 10 ETH each from the first Anvil account`);
   } else {
     rpcs = required('SEPOLIA_RPC_URL').split(',').map((u) => u.trim()).filter(Boolean);
-    if (rpcs.length < 1 || rpcs.length > 3) throw new Error('SEPOLIA_RPC_URL holds one to three URLs');
     deployerKey = required('DEPLOYER_PRIVATE_KEY') as Hex;
     relayerKey = required('RELAYER_PRIVATE_KEY') as Hex;
   }
@@ -161,7 +184,7 @@ try {
   rmSync(manifestOut, { force: true });
   const deploy = run('forge', ['script', 'script/DeploySepolia.s.sol:DeploySepolia', '--rpc-url', rpc, '--broadcast', '--slow', '--skip-simulation'], { cwd: contractsDir, env: deployEnv });
   const deployed = deploy.status === 0 && existsSync(manifestOut);
-  note('deploy', deployed, deployed ? 'forge script script/DeploySepolia.s.sol:DeploySepolia --rpc-url <rpc> --broadcast --slow --skip-simulation' : deploy.stderr.trim().split('\n').slice(-3).join(' | '));
+  note('deploy', deployed, deployed ? 'forge script script/DeploySepolia.s.sol:DeploySepolia --rpc-url <rpc> --broadcast --slow --skip-simulation' : `forge script exited ${deploy.status}${deploy.status === 0 ? ' without writing the manifest' : ''}`);
   if (!deployed) throw new Error('deployment failed');
   const manifestName = mode === 'fork' ? 'deployment-manifest.sepolia-fork.json' : 'deployment-manifest.sepolia.json';
   const manifestPath = join(outDir, manifestName);
@@ -179,20 +202,20 @@ try {
   const mint = broadcast.transactions.find((t) => t.function?.startsWith('mint(') && t.contractAddress?.toLowerCase() === manifest.mockUSDC.toLowerCase());
   const mintReceipt = mint && (await pub.getTransactionReceipt({ hash: mint.hash }));
   note('mint transaction', mintReceipt?.status === 'success', mint ? `${mint.hash} in block ${mintReceipt?.blockNumber}` : 'not found in the broadcast record');
-  writeFileSync(join(outDir, 'mint-transaction.json'), `${JSON.stringify({
+  writeAtomic(join(outDir, 'mint-transaction.json'), `${JSON.stringify({
     network: mode === 'fork' ? 'sepolia-fork' : 'sepolia', chainId, mockUSDC: manifest.mockUSDC, settlementVault: manifest.settlementVault,
     mintTxHash: mint?.hash ?? null, blockNumber: mintReceipt?.blockNumber.toString() ?? null, vaultBalance: balance.toString(),
   }, null, 2)}\n`);
   if (balance !== MINTED || !mint) throw new Error('funding check failed');
 
   // 4. The services sign for the new vault.
-  writeFileSync(join(repoRoot, 'docker', 'chain.env'),
+  writeAtomic(join(repoRoot, 'docker', 'chain.env'),
     `# Generated by scripts/sepolia-rehearse.ts; matches ${manifestName}\nRECORD_CHAIN_ID=${chainId}\nRECORD_VERIFYING_CONTRACT=${manifest.settlementVault}\n`);
   const composeEnv: NodeJS.ProcessEnv = { ...process.env, COMPOSE_PROJECT_NAME: project, EUTHYNA_IMAGE: image };
   delete composeEnv.COMPOSE_FILE;
   for (const args of [['down', '-v'], ['build', '-q'], ['up', '-d', '--wait']]) {
     const r = run('docker', ['compose', ...args], { env: composeEnv });
-    if (r.status !== 0) throw new Error(`docker compose ${args.join(' ')} failed: ${r.stderr}`);
+    if (r.status !== 0) throw new Error(`docker compose ${args.join(' ')} exited ${r.status}`);
   }
   note('services', true, `docker compose up -d --wait under ${project} with ${image}`);
 
@@ -202,32 +225,24 @@ try {
   for (const name of ['order1', 'order4'] as const) {
     const r = run(process.execPath, ['scripts/run-order.ts', name, ...rpcs.flatMap((u) => ['--rpc', u]), '--manifest', manifestPath,
       '--contracts-out', join(contractsDir, 'out'), '--out', outDir], { cwd: servicesDir, env: runnerEnv });
-    const line = r.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
-    const s = line ? (JSON.parse(line) as { ok: boolean; winner?: string; fee?: string; txHash?: Hex; saved?: string }) : undefined;
-    const ok = s?.ok === true && s.winner === expect[name].winner && s.fee === expect[name].fee && !!s.txHash && !!s.saved;
-    note(`${name} settles`, ok, s ? `winner ${s.winner}, fee ${s.fee}, every runner check ${s.ok ? 'passed' : 'not passed'}, tx ${s.txHash}` : r.stderr.trim().split('\n').pop() ?? 'no output');
-    if (!ok || !s?.saved || !s.txHash) continue;
+    const { settled, result: s } = orderSettled(r, expect[name]);
+    note(`${name} settles`, settled, `run-order exit ${r.status}${s ? `, winner ${s.winner}, fee ${s.fee}, every runner check ${s.ok ? 'passed' : 'not passed'}, tx ${s.txHash}` : ', no result line'}`);
+    if (!settled || s?.saved === undefined || s.txHash === undefined) continue;
 
     const v = run(process.execPath, [verifyctl, 'verify', '--manifest', manifestPath, '--bundle', join(s.saved, 'AuditBundle.json'), ...rpcs.flatMap((u) => ['--rpc', u]), '--tx', s.txHash]);
-    writeFileSync(join(s.saved, 'verifyctl.json'), v.stdout);
-    let stages = 'no report';
-    let pass = false;
-    try {
-      const rep = JSON.parse(v.stdout) as Record<'stage1' | 'stage2' | 'stage3', { status: string }>;
-      stages = [rep.stage1, rep.stage2, rep.stage3].map((x) => x.status).join(', ');
-      pass = stages === 'PASS, PASS, PASS';
-    } catch { /* recorded as no report */ }
-    note(`${name} verifyctl`, pass, `Stages 1 to 3: ${stages}`);
+    writeAtomic(join(s.saved, 'verifyctl.json'), redact(v.stdout, secrets));
+    const { passed, stages } = verifyPassed(v);
+    note(`${name} verifyctl`, passed, `exit ${v.status}, Stages 1 to 3: ${stages}`);
 
     const d = run(process.execPath, [verifyctl, 'decode', '--tx', s.txHash, '--rpc', rpc]);
-    writeFileSync(join(s.saved, 'calldata-decoded.json'), d.stdout);
-    note(`${name} calldata decode`, d.status === 0 && d.stdout.length > 0, d.status === 0 ? `verifyctl decode --tx ${s.txHash}` : d.stderr.trim());
+    writeAtomic(join(s.saved, 'calldata-decoded.json'), redact(d.stdout, secrets));
+    note(`${name} calldata decode`, d.status === 0 && d.stdout.length > 0, `verifyctl decode --tx ${s.txHash}: exit ${d.status}, ${d.stdout.length > 0 ? 'output saved' : 'no output'}`);
   }
 } catch (err) {
-  note('run', false, (err as Error).message.split('\n')[0]!);
+  note('run', false, (err as Error).message.split('\n').map((l) => l.trim()).filter(Boolean).join(' | '));
 } finally {
   fork?.proc.kill();
-  writeFileSync(join(outDir, 'summary.json'), `${JSON.stringify({ mode, steps }, null, 2)}\n`);
+  writeAtomic(join(outDir, 'summary.json'), `${JSON.stringify({ mode, steps }, null, 2)}\n`);
 }
 const failed = steps.filter((s) => !s.ok);
 console.log(`sepolia ${mode}: ${steps.length - failed.length} of ${steps.length} steps pass`);
