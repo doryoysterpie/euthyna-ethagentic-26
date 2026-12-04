@@ -111,14 +111,29 @@ test('the re-signed verdict fails the chain anchor only', async () => {
     await page.close()
   }
 })
-test('the rogue mandate fails the pinned authority check', async () => {
-  const page = await open()
+test('the rogue mandate fails the pinned authority check when orders finish during a click', async () => {
+  const page = await context.newPage()
+  const gate = Promise.withResolvers()
   try {
-    await page.getByRole('button', { name: 'Verify rogue bundle' }).click()
+    await page.route(/\/evidence\/order[14]\.json$/, async route => {
+      await gate.promise
+      await route.continue()
+    })
+    await page.goto(origin + prefix + '/auditor/')
+    const button = page.getByRole('button', { name: 'Verify rogue bundle' })
+    await expect(button).toBeEnabled()
+    await button.hover()
+    await page.mouse.down()
+    gate.resolve()
+    await ready(page, 'order1', 'order1.json')
+    await ready(page, 'order4', 'order4.json')
+    await page.mouse.up()
+    await expect(page.locator('[data-panel="rogue"] .stages')).toBeVisible()
     const panel = await ready(page, 'rogue', 'rogue-authority-bundle.json')
     assert.equal((await states(panel))[0], 'FAIL')
     assert.match(await panel.locator('[data-stage="1"]').innerText(), /UNTRUSTED_AUTHORITY/)
   } finally {
+    gate.resolve()
     await page.close()
   }
 })
