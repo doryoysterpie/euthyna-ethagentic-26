@@ -1,0 +1,70 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "files": [
+    {
+      "file": "cache/order1.json",
+      "source": "`verifyctl verify --save-cache` for Order #1 against the live chain",
+      "sha256": "08bc92bc01e3979d708991e2cc07841d9dd33df6b10aa465487e701afd6600eb",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "cache/order4.json",
+      "source": "`verifyctl verify --save-cache` for Order #4 against the live chain",
+      "sha256": "b21afa967152bc30a2d60cd2d728f709e4d08e7b6696af4ae7922ce0963720d7",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "manifest.json",
+      "source": "deployment manifest written by `pnpm sepolia:rehearse --live` at 8287ebb",
+      "sha256": "fdd14f9e35f9d0553eff3d5c201ea4f510446cd2b244c71c4fec37ad0a8c0d95",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "order1-beta-resigned-tamper.json",
+      "source": "order1.json through `providerctl resign-tamper` with provider-beta's signer key: verdict and resultOutcomeSalt changed, result re-signed",
+      "sha256": "5fbe50634fe89bb3651f62612eee79108345f11e7dc18181d7653d95ccfe23f0",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "order1.json",
+      "source": "Order #1 AuditBundle.json from the same live run",
+      "sha256": "496e203d4e0b7e51b5191fd57cdbe95637acbe1bcb2f950a3988ee423a8e719f",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "order4.json",
+      "source": "Order #4 AuditBundle.json from the same live run",
+      "sha256": "db0fad7b995997b2bcbf41a567035fccaeec3afb6bf0037bf1dc9b251c16466b",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "rogue-authority-bundle.json",
+      "source": "order1.json with the mandate message unchanged and re-signed by a fresh key that no manifest pins; the key was discarded",
+      "sha256": "0c407759d3691e617c1946d3d160063bf699c9f8f887b0eaeae90ac8b4f0fe97",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "rpc.json",
+      "source": "public Sepolia RPC endpoints that need no key",
+      "sha256": "7469375e2224450c1bb798167c788fac4d351554afed11382b79e2dc77b87e1a",
+      "network": "sepolia",
+      "chainId": 11155111
+    },
+    {
+      "file": "settlements.json",
+      "source": "settlement transaction hashes of Orders #1 and #4 from the same live run",
+      "sha256": "2705c404b7a4dc53162eafa5842c9b4056a995ac47a31f12a807a6a5902a2e80",
+      "network": "sepolia",
+      "chainId": 11155111
+    }
+  ],
+  "missing": []
+}
