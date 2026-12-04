@@ -7,17 +7,22 @@ import {
   type RecordName,
   type ReleaseRequest,
 } from '@euthyna/shared';
+import type { DatabaseSync } from 'node:sqlite';
 import type { Hex } from 'viem';
 import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
+import { readStoredRelease, storeRelease } from './release-store.ts';
 import { chooseQuote } from './rule.ts';
 
 // The buyer's side of one order: fetch the mandate, collect a quote from each provider, choose by
 // the rule, sign the acceptance and the release request, release, verify with the winner, forward
 // the result to the bank, and assemble the audit bundle from the eight signed records and the
 // metadata openings. The buyer never receives a field value or a field value salt, so the bundle
-// cannot hold one.
+// cannot hold one. Before its first POST /release the buyer stores the exact body and the context it
+// needs to finish (both quote openings and the rationale); a run for an order with a stored body
+// sends those bytes again and asks for no new quote, so a restart is a retry, not a competing
+// acceptance.
 
 export type ProviderName = 'alpha' | 'beta';
 export const PROVIDERS: readonly ProviderName[] = ['alpha', 'beta'];
@@ -29,6 +34,17 @@ export interface BuyerDeps {
   readonly buyerKey: Hex;
   readonly vaultUrl: string;
   readonly providerUrls: Readonly<Record<ProviderName, string>>;
+  /** The buyer's own store (release-store.ts). */
+  readonly store: DatabaseSync;
+}
+
+type Opening = { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
+
+/** Stored with the release body: what the run needs after a restart without asking for new quotes. */
+interface ReleaseContext {
+  winner: ProviderName;
+  openings: Record<ProviderName, Opening>;
+  decisionRationale: string;
 }
 
 type Wire = { message: Record<string, unknown>; signature: Hex };
@@ -61,11 +77,14 @@ export type BuyerOutcome =
 export class BuyerError extends Error {}
 
 async function call(url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
-  const init: RequestInit =
-    body === undefined ? {} : { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } };
+  return send(url, body === undefined ? undefined : JSON.stringify(body));
+}
+
+async function send(url: string, text?: string): Promise<{ status: number; json: unknown }> {
+  const init: RequestInit = text === undefined ? {} : { method: 'POST', body: text, headers: { 'content-type': 'application/json' } };
   const res = await fetch(url, init);
-  const text = await res.text();
-  return { status: res.status, json: text === '' ? null : JSON.parse(text) };
+  const answer = await res.text();
+  return { status: res.status, json: answer === '' ? null : JSON.parse(answer) };
 }
 
 async function expectOk(step: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
@@ -94,60 +113,91 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   if (mandate.message.buyerAgent !== pinned.buyerAgent) throw new BuyerError('mandate: issued to another buyer');
   const mandateHash = digestOf(domain, 'Mandate', mandate.message);
 
-  // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
-  const quotes = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'>; requiredFields: FieldName[]; quoteFieldsSalt: Hex }>;
-  for (const name of PROVIDERS) {
-    const body = (await expectOk(`quote from ${name}`, `${deps.providerUrls[name]}/quote`, { mandate: view.mandate })) as {
-      quote: unknown;
-      opening: { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
+  // Steps 3 to 5 run only when no release body is stored for this order.
+  if (readStoredRelease(deps.store, orderId) === undefined) {
+    // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
+    const fresh = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'> } & Opening>;
+    for (const name of PROVIDERS) {
+      const body = (await expectOk(`quote from ${name}`, `${deps.providerUrls[name]}/quote`, { mandate: view.mandate })) as {
+        quote: unknown;
+        opening: Opening;
+      };
+      const quote = checked(domain, 'QuoteEnvelope', body.quote, pinned.providers[name].signer, `quote from ${name}`);
+      if (quote.message.orderId !== mandate.message.orderId || quote.message.mandateHash !== mandateHash) {
+        throw new BuyerError(`quote from ${name}: bound to another order or mandate`);
+      }
+      if (commitFieldSet(body.opening.quoteFieldsSalt, body.opening.requiredFields) !== quote.message.requiredFieldsCommit) {
+        throw new BuyerError(`quote from ${name}: field opening does not match its commitment`);
+      }
+      fresh[name] = { quote, requiredFields: body.opening.requiredFields, quoteFieldsSalt: body.opening.quoteFieldsSalt };
+    }
+
+    // Step 4: the rule picks the lowest-fee compliant quote.
+    const decision = chooseQuote(
+      { maxFee: mandate.message.maxFee, allowedFields: view.allowedFields },
+      PROVIDERS.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
+    );
+    if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: decision.rationale };
+    const chosen = decision.winner.provider;
+    const won = fresh[chosen];
+
+    // Step 5: sign the acceptance and the release request, and store the body before it is sent.
+    const acceptance: OrderAcceptance = {
+      orderId: mandate.message.orderId,
+      mandateHash,
+      selectedQuoteHash: digestOf(domain, 'QuoteEnvelope', won.quote.message),
+      consideredQuotesRoot: consideredQuotesRoot(PROVIDERS.map((p) => digestOf(domain, 'QuoteEnvelope', fresh[p].quote.message))),
+      agreedFee: won.quote.message.fee,
+      payoutRecipient: won.quote.message.payoutRecipient,
+      acceptedAt: deps.clock.nowSeconds(),
     };
-    const quote = checked(domain, 'QuoteEnvelope', body.quote, pinned.providers[name].signer, `quote from ${name}`);
-    if (quote.message.orderId !== mandate.message.orderId || quote.message.mandateHash !== mandateHash) {
-      throw new BuyerError(`quote from ${name}: bound to another order or mandate`);
-    }
-    if (commitFieldSet(body.opening.quoteFieldsSalt, body.opening.requiredFields) !== quote.message.requiredFieldsCommit) {
-      throw new BuyerError(`quote from ${name}: field opening does not match its commitment`);
-    }
-    quotes[name] = { quote, requiredFields: body.opening.requiredFields, quoteFieldsSalt: body.opening.quoteFieldsSalt };
+    const request: ReleaseRequest = {
+      orderId: mandate.message.orderId,
+      acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
+      requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
+      requestedAt: deps.clock.nowSeconds(),
+    };
+    const body = JSON.stringify({
+      mandate: view.mandate,
+      quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
+      acceptance: signedToWire('OrderAcceptance', signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
+      releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, deps.buyerKey)),
+      requestedFields: won.requiredFields,
+      quoteFieldsSalt: won.quoteFieldsSalt,
+    });
+    const context: ReleaseContext = {
+      winner: chosen,
+      openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
+      decisionRationale: decision.rationale,
+    };
+    storeRelease(deps.store, orderId, { provider: chosen, body, context: JSON.stringify(context) });
   }
 
-  // Step 4: the rule picks the lowest-fee compliant quote.
-  const decision = chooseQuote(
-    { maxFee: mandate.message.maxFee, allowedFields: view.allowedFields },
-    PROVIDERS.map((p) => ({ provider: p, fee: quotes[p].quote.message.fee, requiredFields: quotes[p].requiredFields })),
-  );
-  if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: decision.rationale };
-  const winner = decision.winner.provider;
-  const won = quotes[winner];
+  // From here the run works from the stored body, on a first run and after a restart alike.
+  const stored = readStoredRelease(deps.store, orderId)!;
+  if (stored.context === undefined) throw new BuyerError('release: a body is stored for this order without its context');
+  const context = JSON.parse(stored.context) as ReleaseContext;
+  const sent = JSON.parse(stored.body) as { mandate: unknown; quotes: unknown[]; acceptance: unknown; releaseRequest: unknown };
+  if (digestOf(domain, 'Mandate', checked(domain, 'Mandate', sent.mandate, pinned.bankAuthority, 'stored mandate').message) !== mandateHash) {
+    throw new BuyerError('release: the stored body is for another mandate');
+  }
+  const winner = context.winner;
+  const quotes = {} as Record<ProviderName, { quote: Signed<'QuoteEnvelope'> } & Opening>;
+  PROVIDERS.forEach((name, i) => {
+    const quote = checked(domain, 'QuoteEnvelope', sent.quotes[i], pinned.providers[name].signer, `stored quote from ${name}`);
+    const opening = context.openings[name];
+    if (commitFieldSet(opening.quoteFieldsSalt, opening.requiredFields) !== quote.message.requiredFieldsCommit) {
+      throw new BuyerError(`stored quote from ${name}: field opening does not match its commitment`);
+    }
+    quotes[name] = { quote, ...opening };
+  });
+  const signedAcceptance = checked(domain, 'OrderAcceptance', sent.acceptance, pinned.buyerAgent, 'stored acceptance');
+  const signedRequest = checked(domain, 'ReleaseRequest', sent.releaseRequest, pinned.buyerAgent, 'stored release request');
 
-  // Step 5: sign the acceptance and the release request.
-  const acceptance: OrderAcceptance = {
-    orderId: mandate.message.orderId,
-    mandateHash,
-    selectedQuoteHash: digestOf(domain, 'QuoteEnvelope', won.quote.message),
-    consideredQuotesRoot: consideredQuotesRoot(PROVIDERS.map((p) => digestOf(domain, 'QuoteEnvelope', quotes[p].quote.message))),
-    agreedFee: won.quote.message.fee,
-    payoutRecipient: won.quote.message.payoutRecipient,
-    acceptedAt: deps.clock.nowSeconds(),
-  };
-  const signedAcceptance = signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey);
-  const request: ReleaseRequest = {
-    orderId: mandate.message.orderId,
-    acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
-    requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
-    requestedAt: deps.clock.nowSeconds(),
-  };
-  const signedRequest = signRecord(domain, 'ReleaseRequest', request, deps.buyerKey);
-
-  // Steps 6 to 8: release. The response carries the receipt and the provider's acknowledgement only.
-  const released = (await expectOk('release', `${deps.vaultUrl}/release`, {
-    mandate: view.mandate,
-    quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', quotes[p].quote)),
-    acceptance: signedToWire('OrderAcceptance', signedAcceptance),
-    releaseRequest: signedToWire('ReleaseRequest', signedRequest),
-    requestedFields: won.requiredFields,
-    quoteFieldsSalt: won.quoteFieldsSalt,
-  })) as { receipt: unknown; ack: unknown };
+  // Steps 6 to 8: release, sending the stored bytes. The response carries the receipt and the provider's acknowledgement only.
+  const releaseRes = await send(`${deps.vaultUrl}/release`, stored.body);
+  if (releaseRes.status !== 200) throw new BuyerError(`release: HTTP ${releaseRes.status} ${JSON.stringify(releaseRes.json)}`);
+  const released = releaseRes.json as { receipt: unknown; ack: unknown };
   const receipt = checked(domain, 'ReleaseReceipt', released.receipt, pinned.releaseAuthority, 'receipt');
   const ack = checked(domain, 'DeliveryAck', released.ack, pinned.providers[winner].signer, 'acknowledgement');
 
@@ -180,7 +230,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       result: { verdictCode: verified.opening.verdictCode, resultOutcomeSalt: verified.opening.resultOutcomeSalt },
     },
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
-    decisionRationale: decision.rationale,
+    decisionRationale: context.decisionRationale,
   };
   return { outcome: 'SETTLEABLE', winner, bankStatus: status.status, bundle };
 }

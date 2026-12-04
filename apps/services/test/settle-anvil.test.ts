@@ -10,12 +10,14 @@ import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
 import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
+import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import type { Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, decodeSettleCalldata, evidenceOf, readBack, settle } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
+import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { ALLOWED, fixture, startWorld } from './world.ts';
 
@@ -64,11 +66,13 @@ after(() => {
 });
 
 const policy = (fee: string, requiredFields: readonly string[]) => ({ fee, requiredFields, quoteTtlSeconds: 600 });
+const buyerStore = openStore(':memory:');
+migrateBuyerStore(buyerStore);
 
 async function buy(): Promise<{ orderId: Hex; bundle: WireAuditBundle }> {
   const { orderId } = w.newOrder();
   const out = await runOrder(
-    { domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta } },
+    { domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store: buyerStore },
     orderId as Hex,
   );
   assert.equal(out.outcome, 'SETTLEABLE');

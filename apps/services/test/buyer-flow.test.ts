@@ -3,8 +3,10 @@ import { after, before, test } from 'node:test';
 import { invoiceFields, MATCH } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { runOrder, type BuyerDeps } from '../src/buyer/flow.ts';
+import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { findLeaks, invoiceValueNeedles, saltNeedles } from '../src/chain/leak.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
+import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { ALLOWED, fixture, startWorld } from './world.ts';
 
@@ -20,7 +22,9 @@ before(async () => {
     buyerKey: w.keys.buyer,
     vaultUrl: w.urls.vault,
     providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta },
+    store: openStore(':memory:'),
   };
+  migrateBuyerStore(deps.store);
 });
 after(() => w.close());
 
