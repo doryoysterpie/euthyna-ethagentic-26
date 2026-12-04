@@ -5,9 +5,9 @@ import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
-import type { OutboundClient } from './outbound.ts';
+import { DeadlinePassed, type OutboundClient } from './outbound.ts';
 import { checkRelease, type CheckedRelease } from './release-checks.ts';
-import { mandateStillLive, recordDelivery, reserve, type ReservationRow } from './reservations.ts';
+import { recordDelivery, reserve, type ReservationRow } from './reservations.ts';
 
 // POST /release: request checks, then the reservation state, then (only after the reservation
 // commits) the stored-acknowledgement lookup or the delivery, then the receipt, written once.
@@ -33,6 +33,16 @@ const stored = (row: ReservationRow): HttpResult => ({
   body: `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`,
 });
 
+/** The `code` of a JSON refusal body, or undefined when the body is not one. */
+function codeOf(text: string): unknown {
+  try {
+    const v = JSON.parse(text) as unknown;
+    return typeof v === 'object' && v !== null ? (v as { code?: unknown }).code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<HttpResult> {
   const checked = checkRelease(deps, raw);
   if (!checked.ok) return json(checked.status, { code: checked.code });
@@ -57,11 +67,14 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
       return stored(outcome.row);
     case 'retry': {
       // An identical retry: ask for a stored acknowledgement first. That lookup carries no value.
+      // Only the provider's explicit 404 NO_DELIVERY leads to a resend. A transport failure or any
+      // other answer keeps the row RESERVED, sends nothing and asks the caller to retry.
       const lookup = await deps.outbound
         .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
         .catch(() => undefined);
       if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
-      return deliver(deps, checked, outcome.row);
+      if (lookup?.status === 404 && codeOf(lookup.body) === 'NO_DELIVERY') return deliver(deps, checked, outcome.row);
+      return json(503, { code: 'ACK_LOOKUP_FAILED' });
     }
     case 'reserved':
       return deliver(deps, checked, outcome.row);
@@ -70,9 +83,6 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
 
 async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow): Promise<HttpResult> {
   const mandate = checked.body.mandate.message;
-  // Immediately before any value is sent, first attempt or resend.
-  if (!mandateStillLive(deps.clock, mandate.expiry)) return json(403, { code: 'MANDATE_EXPIRED' });
-
   const { order } = checked;
   // The disclosed tuples come from the row's stored names and from nothing else.
   const fields = row.names.map((name) => {
@@ -90,8 +100,11 @@ async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: Reservat
   };
   let res;
   try {
-    res = await deps.outbound.send(row.providerSigner, 'POST', '/deliver', payload);
-  } catch {
+    // The mandate deadline is enforced by the outbound client after the payload is built, at the
+    // moment of dispatch, on the first attempt and on every resend. A refusal leaves the row RESERVED.
+    res = await deps.outbound.send(row.providerSigner, 'POST', '/deliver', payload, { notAfter: mandate.expiry });
+  } catch (err) {
+    if (err instanceof DeadlinePassed) return json(403, { code: 'MANDATE_EXPIRED' });
     return json(502, { code: 'PROVIDER_UNREACHABLE' });
   }
   if (res.status !== 200) return json(502, { code: 'PROVIDER_REFUSED', providerStatus: res.status });
