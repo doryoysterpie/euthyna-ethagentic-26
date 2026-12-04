@@ -25,9 +25,11 @@ tx() { node -p 'require("./" + process.argv[1] + "/settlements.json")["order" + 
 ## Verify both orders
 
 ```bash
+(
 for order in 1 4; do
-  node bin/verifyctl.js verify --manifest "$evidence/manifest.json" --bundle "$evidence/order$order.json" --tx "$(tx "$order")" "${rpc[@]}" || break
+  node bin/verifyctl.js verify --manifest "$evidence/manifest.json" --bundle "$evidence/order$order.json" --tx "$(tx "$order")" "${rpc[@]}" || exit $?
 done
+)
 ```
 
 ## Verify offline and replay a receipt
@@ -42,9 +44,11 @@ node bin/verifyctl.js verify --manifest "$evidence/manifest.json" --bundle "$evi
 ## Decode both transactions
 
 ```bash
+(
 for order in 1 4; do
-  node bin/verifyctl.js decode --tx "$(tx "$order")" --rpc "${rpc[1]}" || break
+  node bin/verifyctl.js decode --tx "$(tx "$order")" --rpc "${rpc[1]}" || exit $?
 done
+)
 ```
 
 Decode reads one transaction from one endpoint and prints the five signed records in its settlement calldata. It does not verify their signatures.
