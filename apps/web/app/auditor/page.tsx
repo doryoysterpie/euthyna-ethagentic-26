@@ -154,6 +154,27 @@ function Order({
   )
 }
 
+function CopyAddress({ name, address }: { name: string; address: string }) {
+  const [message, setMessage] = useState('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address)
+      setMessage('Copied')
+    } catch {
+      setMessage('Select the address to copy it.')
+    }
+  }
+  return (
+    <dd>
+      <span>{address}</span>
+      <button className="copy" aria-label={'Copy ' + name + ' address'} onClick={copy}>
+        Copy
+      </button>
+      <span role="status">{message}</span>
+    </dd>
+  )
+}
+
 export default function Auditor() {
   const [evidence, setEvidence] = useState<Evidence | null>(null)
   const [decimals, setDecimals] = useState<number | null>(null)
@@ -237,7 +258,7 @@ export default function Auditor() {
             {addresses.map(([name, address]) => (
               <div key={name}>
                 <dt>{name}</dt>
-                <dd>{address}</dd>
+                <CopyAddress name={name} address={address} />
               </div>
             ))}
           </dl>

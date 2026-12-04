@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
 import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { localRpc, startAnvil } from '../scripts/anvil.mjs'
@@ -136,6 +137,105 @@ test('the rogue mandate fails the pinned authority check', async () => {
     await page.close()
   }
 })
+for (const scheme of ['light', 'dark']) {
+  test('accessible auditor in ' + scheme + ' scheme', async () => {
+    const page = await open()
+    try {
+      await page.emulateMedia({ colorScheme: scheme })
+      await ready(page, 'order4', 'order4.json')
+      await page.getByLabel('Use re-signed verdict').check()
+      await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
+      await page.getByRole('button', { name: 'Verify rogue bundle' }).click()
+      await ready(page, 'rogue', 'rogue-authority-bundle.json')
+      await page.locator('summary').first().click()
+      await page.addScriptTag({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) })
+      const issues = await page.evaluate(async () =>
+        (
+          await axe.run(document, {
+            runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+          })
+        ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+      )
+      assert.deepEqual(issues, [], scheme + ' accessibility violations')
+      assert.equal(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme), scheme)
+    } finally {
+      await page.close()
+    }
+  })
+}
+
+test('375px viewport fits the manifest and copies a full address', async () => {
+  const page = await open()
+  try {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await ready(page, 'order1', 'order1.json')
+    const [scroll, viewport] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      document.documentElement.clientWidth,
+    ])
+    assert.equal(scroll, viewport, '375px document width')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await page.getByRole('button', { name: 'Copy Settlement vault address' }).click()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), manifest.settlementVault)
+  } finally {
+    await page.close()
+  }
+})
+
+test('keyboard operates both verification controls', async () => {
+  const page = await open()
+  try {
+    await ready(page, 'order1', 'order1.json')
+    async function tabTo(control) {
+      for (let i = 0; i < 24; i++) {
+        await page.keyboard.press('Tab')
+        if (await control.evaluate((el) => el === document.activeElement)) {
+          assert.equal(
+            await control.evaluate(
+              (el) => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none',
+            ),
+            true,
+            'Visible keyboard focus',
+          )
+          return
+        }
+      }
+      assert.fail('Keyboard did not reach ' + (await control.getAttribute('type')))
+    }
+    await tabTo(page.getByLabel('Use re-signed verdict'))
+    await page.keyboard.press('Space')
+    const tamper = await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
+    assert.match(await tamper.innerText(), /ANCHOR_HASH_MISMATCH/)
+    await tabTo(page.getByRole('button', { name: 'Verify rogue bundle' }))
+    await page.keyboard.press('Enter')
+    assert.match(
+      await (await ready(page, 'rogue', 'rogue-authority-bundle.json')).innerText(),
+      /UNTRUSTED_AUTHORITY/,
+    )
+  } finally {
+    await page.close()
+  }
+})
+
+test('Sepolia manifest hides the local label and verifies both domains', async () => {
+  const page = await context.newPage()
+  try {
+    await page.route('**/evidence/manifest.json', (route) =>
+      route.fulfill({ json: { ...manifest, chainId: 11155111 } }),
+    )
+    await page.goto(origin + prefix + '/auditor/')
+    for (const n of [1, 4]) {
+      const panel = await ready(page, 'order' + n, 'order' + n + '.json')
+      assert.equal(await page.getByText('LOCAL ANVIL EVIDENCE', { exact: true }).count(), 0)
+      assert.deepEqual(await states(panel), ['FAIL', 'PASS', 'FAIL'])
+      assert.match(await panel.innerText(), /WRONG_DOMAIN/)
+      assert.match(await panel.innerText(), /WRONG_CHAIN/)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
 test('both orders show local verification and unsigned cached confirmation during outage', async () => {
   await node.stop()
   node = null

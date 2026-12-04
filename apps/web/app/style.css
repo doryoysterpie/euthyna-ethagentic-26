@@ -382,13 +382,95 @@ dd {
   }
 }
 @media (max-width: 400px) {
-  nav a:first-child {
-    display: none;
+  .bar {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-block: 8px;
   }
   .local {
     font-size: 8px;
   }
   .cardHead {
     gap: 6px;
+  }
+}
+
+html {
+  color-scheme: light;
+}
+:focus-visible {
+  outline: 3px solid #185a94;
+  outline-offset: 3px;
+}
+header :focus-visible {
+  outline-color: #ffe397;
+}
+.addresses dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.addresses dd span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.copy {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    background: #16211e;
+    color: #edf3eb;
+  }
+  .card {
+    background: #202f29;
+    border-color: #64766a;
+  }
+  .intro p,
+  .amount small,
+  .mono,
+  .note,
+  .muted,
+  dt,
+  .step,
+  .fees summary,
+  .actionRow p,
+  .surfaces {
+    color: #cfddce;
+  }
+  .fees dl,
+  .network {
+    background: #31463a;
+  }
+  .dot {
+    background: #abd7b6;
+  }
+  .status.pending,
+  .local {
+    background: #384c3d;
+    color: #e8f1e6;
+  }
+  .stages > li,
+  .addresses > div,
+  .surfaces li {
+    border-color: #65776a;
+  }
+  .toggle input {
+    background: #718479;
+  }
+  .toggle input:checked {
+    background: #337654;
+  }
+  button {
+    background: #325f4c;
+    border-color: #97b7a0;
+  }
+  :focus-visible,
+  .toggle input:focus-visible {
+    outline-color: #ffe397;
   }
 }
