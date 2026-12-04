@@ -10,6 +10,7 @@
   "scripts": {
     "build": "node scripts/prepare-shared.mjs && tsc -p tsconfig.json",
     "test": "pnpm run build && vitest run --dir test",
+    "sepolia:check": "pnpm run build && node scripts/sepolia-check.mjs",
     "verifyctl": "node bin/verifyctl.js",
     "mutation": "pnpm run build && node scripts/mutate.mjs"
   },
