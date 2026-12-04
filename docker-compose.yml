@@ -1,8 +1,6 @@
 # Four services from one image. Each runs as its own non-root UID with every capability dropped,
 # and owns one 0700 directory on the shared named volume at /data.
-# Generate keys first: pnpm keys:generate. Each env file is read from docker/secrets/current, the published
-# generation, unless EUTHYNA_KEYS names one generation directory; docker/up.sh resolves current once
-# and sets it, so all four services start on one generation.
+# Generate keys first: pnpm keys:generate. Each service reads its own env file from docker/secrets.
 
 name: euthyna
 
@@ -48,7 +46,7 @@ services:
     environment:
       SERVICE_ROLE: vault-release
     env_file:
-      - path: docker/secrets/${EUTHYNA_KEYS:-current}/vault-release.env
+      - path: docker/secrets/vault-release.env
         required: true
 
   buyer-agent:
@@ -57,7 +55,7 @@ services:
     environment:
       SERVICE_ROLE: buyer-agent
     env_file:
-      - path: docker/secrets/${EUTHYNA_KEYS:-current}/buyer-agent.env
+      - path: docker/secrets/buyer-agent.env
         required: true
 
   provider-alpha:
@@ -66,7 +64,7 @@ services:
     environment:
       SERVICE_ROLE: provider-alpha
     env_file:
-      - path: docker/secrets/${EUTHYNA_KEYS:-current}/provider-alpha.env
+      - path: docker/secrets/provider-alpha.env
         required: true
 
   provider-beta:
@@ -75,7 +73,7 @@ services:
     environment:
       SERVICE_ROLE: provider-beta
     env_file:
-      - path: docker/secrets/${EUTHYNA_KEYS:-current}/provider-beta.env
+      - path: docker/secrets/provider-beta.env
         required: true
 
 volumes:
