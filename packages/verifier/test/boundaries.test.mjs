@@ -95,11 +95,8 @@ test('the cache binds both logs, amounts, getters, block and transaction referen
   const wrong = '0x' + 'ee'.repeat(20),
     wrongHash = '0x' + 'ee'.repeat(32)
   const changes = [
-    ['chainId', 2, 'WRONG_CHAIN chainId'],
-    ['settlementVault', wrong, 'WRONG_VAULT receipt.to'],
     ['receipt.to', null, 'WRONG_VAULT receipt.to'],
     ['receipt.status', '0x0', 'TX_FAILED receipt'],
-    ['receipt.transactionHash', zero, 'TX_FAILED receipt'],
     ['block.hash', zero, 'TX_FAILED receipt.blockHash'],
     ['block.number', '0x0', 'TX_FAILED receipt.blockHash'],
     ['block.transactions', [], 'TX_FAILED receipt.blockHash'],
@@ -389,4 +386,21 @@ test('invalid signed records name the signature field for each record', () => {
     b.records[key].signature = null
     expect(() => parseBundle(b)).toThrow(key + '.signature: expected string')
   }
+})
+
+test.each([
+  ['cache chainId', c => { c.chainId = 2 }, 'WRONG_CHAIN chainId'],
+  ['cache settlementVault', c => { c.settlementVault = manifest.buyerAgent }, 'WRONG_VAULT receipt.to'],
+  ['receipt transactionHash', c => { c.receipt.transactionHash = zero }, 'TX_FAILED receipt'],
+  ...[['transactionHash', zero], ['blockHash', zero], ['removed', true]].map(([field, value]) => [
+    'transfer log ' + field,
+    c => { c.receipt.logs.find(log => log.address.toLowerCase() === manifest.mockUSDC.toLowerCase())[field] = value },
+    'TRANSFER_MISMATCH mockUSDC.Transfer',
+  ]),
+])('replay rejects a changed %s', async (_label, edit, failure) => {
+  const c = structuredClone(cached)
+  edit(c)
+  const { stage } = await replay(c)
+  expect(codes(stage)).toEqual([failure])
+  expect(stage.status).toBe('FAIL')
 })

@@ -6,7 +6,7 @@ import { decodeAbiParameters, encodeAbiParameters, parseAbiParameters } from 'vi
 import { stringify } from 'lossless-json'
 import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
-import { settleFixture } from './anvil.mjs'
+import { settleFixture, startEmptyAnvil } from './anvil.mjs'
 import { runCli } from '../dist/src/cli.js'
 import { manifest, bundle, fixture, account, codes, zero } from './fixture.mjs'
 
@@ -204,4 +204,14 @@ test('replay requires the settlement transaction in the cached block', async () 
   const report = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
   expect(report.stage3.status).toBe('FAIL')
   expect(codes(report.stage3)).toEqual(['TX_FAILED receipt.blockHash'])
+})
+
+test('an empty same-chain Anvil falls through to the settled Anvil', async () => {
+  const empty = await startEmptyAnvil()
+  try {
+    expect(await empty.client.getChainId()).toBe(manifest.chainId)
+    expect(await empty.client.request({ method: 'eth_getTransactionReceipt', params: [node.tx] })).toBeNull()
+    const report = await verify(manifest, bundle(), { mode: 'rpc', tx: node.tx, urls: [empty.url, node.url] })
+    expect(report.stage3.status).toBe('PASS')
+  } finally { await empty.stop() }
 })

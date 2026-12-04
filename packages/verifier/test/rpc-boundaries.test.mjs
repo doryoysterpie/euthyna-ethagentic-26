@@ -57,16 +57,7 @@ test('live receipt uses its block for every getter and confirms the same block h
   expect(calls.find((c) => c.method === 'eth_getTransactionReceipt').params).toEqual([tx])
   const { retryCount, timeout } = rpcClient(url).transport
   expect([retryCount, timeout]).toEqual([0, 4500])
-  for (const position of [1, 2])
-    for (const result of [null, { ...cache.block, hash: zero }]) {
-      replayRpc((c) =>
-        c.method === 'eth_getBlockByNumber' && c.blocks === position ? { result } : undefined,
-      )
-      expect((await run()).stage3).toEqual({
-        status: 'FAIL',
-        failures: [{ code: 'TX_FAILED', subject: 'receipt.blockHash' }],
-      })
-    }
+
 })
 
 test('reverted getters fail verification and unavailable getters try the next URL', async () => {
@@ -163,13 +154,27 @@ test('receipt playback never emits a new live cache and CLI hash errors identify
   }
 })
 
-test('a matching chain with a failed receipt ends failover at that endpoint', async () => {
-  const calls = replayRpc((call) => {
-    if (call.endpoint === url && call.method === 'eth_getTransactionReceipt') return { result: null }
-  })
-  expect((await run([url, url + 'backup'])).stage3).toEqual({
-    status: 'FAIL',
-    failures: [{ code: 'TX_FAILED', subject: 'receipt' }],
-  })
-  expect(calls.filter((call) => call.method === 'eth_chainId').map((call) => call.endpoint)).toEqual([url])
+
+test.each([[1, 'first'], [2, 're-read']])('block read %i rejects a mismatched %s block and retries', async (position) => {
+  const backup = url + 'backup'
+  for (const block of [null, { ...cache.block, hash: zero }]) {
+    const stub = () => replayRpc(c => c.endpoint === url && c.method === 'eth_getBlockByNumber' && c.blocks === position
+      ? { result: block } : undefined)
+    stub()
+    expect((await run()).stage3).toEqual({ status: 'FAIL', failures: [{ code: 'TX_FAILED', subject: 'receipt.blockHash' }] })
+    stub()
+    expect((await run([url, backup])).stage3.status).toBe('PASS')
+  }
+})
+
+test('a missing receipt takes precedence over a wrong chain or a transport outage', async () => {
+  const missing = url + 'missing', wrong = url + 'wrong', down = url + 'down'
+  for (const endpoints of [[missing, wrong, down], [wrong, down, missing]]) {
+    replayRpc(c => {
+      if (c.endpoint === down) throw TypeError('Unavailable')
+      if (c.endpoint === wrong && c.method === 'eth_chainId') return { result: '0x1' }
+      if (c.method === 'eth_getTransactionReceipt') return { result: null }
+    })
+    expect((await run(endpoints)).stage3).toEqual({ status: 'FAIL', failures: [{ code: 'TX_FAILED', subject: 'receipt' }] })
+  }
 })
