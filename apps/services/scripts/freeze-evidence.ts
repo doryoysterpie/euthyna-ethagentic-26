@@ -41,13 +41,17 @@ const rel = (p: string) => {
   return r.startsWith('..') || isAbsolute(r) ? '(outside the repository)' : r;
 };
 
-function put(file: string, source: string, write: (dest: string) => void) {
+/** Writes one evidence file and indexes it only if what is on disk is exactly what was meant to be written. */
+function put(file: string, source: string, expectedSha: string, write: (dest: string) => void) {
   const dest = join(to, file);
   write(dest);
-  files.push({ file, source, sha256: sha(dest), ...NETWORK });
+  const written = sha(dest);
+  if (written !== expectedSha) throw new Error(`${file}: the file written differs from its source`);
+  files.push({ file, source, sha256: written, ...NETWORK });
 }
-const copy = (file: string, src: string) => put(file, rel(src), (dest) => copyFileSync(src, dest));
-const text = (file: string, source: string, body: string) => put(file, source, (dest) => writeFileSync(dest, body));
+const copy = (file: string, src: string) => put(file, rel(src), sha(src), (dest) => copyFileSync(src, dest));
+const text = (file: string, source: string, body: string) =>
+  put(file, source, createHash('sha256').update(body).digest('hex'), (dest) => writeFileSync(dest, body));
 
 /** The acceptance output directory of a scenario: <from>/<scenario>-<orderId>. */
 function scenarioDir(scenario: string): string | undefined {
@@ -55,8 +59,45 @@ function scenarioDir(scenario: string): string | undefined {
   return name === undefined ? undefined : join(from, name);
 }
 
-if (!existsSync(join(from, 'acceptance-summary.json'))) throw new Error(`no acceptance-summary.json under ${from}: run pnpm test:acceptance first`);
+// Everything that can stop the freeze runs before the evidence directory is emptied.
+if (!existsSync(join(from, 'acceptance-summary.json'))) throw new Error('no acceptance-summary.json in the acceptance output: run pnpm test:acceptance first');
 const summary = JSON.parse(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: { case: string; status: string }[] };
+const notPassed = summary.summary.filter((s) => s.status !== 'PASS');
+if (summary.summary.length === 0 || notPassed.length > 0) {
+  throw new Error(`the acceptance run has ${notPassed.length} of ${summary.summary.length} cases not PASS; nothing was frozen`);
+}
+
+// Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
+// expected values, and the Foundry parity test that asserts the same expected values.
+const fixturePath = join(repoRoot, 'packages', 'shared', 'fixtures', 'order-fixture.json');
+const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
+  domain: Parameters<typeof digestOf>[0];
+  records: Record<string, { message: Record<string, unknown>; signature: string }>;
+  expectedDigests: Record<string, string>;
+};
+const KINDS: Record<string, RecordName> = {
+  mandate: 'Mandate', alpha: 'QuoteEnvelope', beta: 'QuoteEnvelope', acceptance: 'OrderAcceptance',
+  releaseRequest: 'ReleaseRequest', deliveryAck: 'DeliveryAck', releaseReceipt: 'ReleaseReceipt', result: 'VerificationResult',
+};
+const toWire = (kind: RecordName, raw: { message: Record<string, unknown>; signature: string }) => ({
+  signature: raw.signature,
+  message: Object.fromEntries((recordTypes[kind] as unknown as { name: string; type: string }[]).map((f) => {
+    const v = raw.message[f.name];
+    return [f.name, f.type === 'uint64' || f.type === 'uint256' ? String(v) : v];
+  })),
+});
+const rows = Object.entries(KINDS).map(([key, kind]) => {
+  const ts = digestOf(fixture.domain, kind, parseSigned(kind, toWire(kind, fixture.records[key]!)).message);
+  return { key, typescript: ts, expected: fixture.expectedDigests[key]!, agree: ts === fixture.expectedDigests[key] };
+});
+if (rows.some((r) => !r.agree)) throw new Error(`${rows.filter((r) => !r.agree).length} fixture digests disagree with the expected values; nothing was frozen`);
+const forge = spawnSync('forge', ['test', '--match-test', 'testFixtureDigestParity', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
+if (forge.status !== 0) throw new Error(`forge test --match-test testFixtureDigestParity exited ${forge.status ?? 'without a status'}; nothing was frozen`);
+const forgeLine = forge.stdout.split('\n').find((l) => l.includes('testFixtureDigestParity'));
+if (forgeLine === undefined || !/\[PASS\]/.test(forgeLine)) throw new Error('forge did not report testFixtureDigestParity as passed; nothing was frozen');
+const forgeAll = spawnSync('forge', ['test', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
+if (forgeAll.status !== 0) throw new Error(`forge test -vv exited ${forgeAll.status ?? 'without a status'}; nothing was frozen`);
+
 rmSync(to, { recursive: true, force: true });
 mkdirSync(to, { recursive: true });
 
@@ -115,39 +156,14 @@ for (const [scenario, file] of [['order1', 'order1-beta-match-settled'], ['order
   else missing.push({ file: `${scenario}-outage-modes.json`, reason: 'no outage stage output for this order' });
 }
 
-// 6. Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
-// expected values, and the Foundry parity test that asserts the same expected values.
-const fixturePath = join(repoRoot, 'packages', 'shared', 'fixtures', 'order-fixture.json');
-const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
-  domain: Parameters<typeof digestOf>[0];
-  records: Record<string, { message: Record<string, unknown>; signature: string }>;
-  expectedDigests: Record<string, string>;
-};
-const KINDS: Record<string, RecordName> = {
-  mandate: 'Mandate', alpha: 'QuoteEnvelope', beta: 'QuoteEnvelope', acceptance: 'OrderAcceptance',
-  releaseRequest: 'ReleaseRequest', deliveryAck: 'DeliveryAck', releaseReceipt: 'ReleaseReceipt', result: 'VerificationResult',
-};
-const toWire = (kind: RecordName, raw: { message: Record<string, unknown>; signature: string }) => ({
-  signature: raw.signature,
-  message: Object.fromEntries((recordTypes[kind] as unknown as { name: string; type: string }[]).map((f) => {
-    const v = raw.message[f.name];
-    return [f.name, f.type === 'uint64' || f.type === 'uint256' ? String(v) : v];
-  })),
-});
-const rows = Object.entries(KINDS).map(([key, kind]) => {
-  const ts = digestOf(fixture.domain, kind, parseSigned(kind, toWire(kind, fixture.records[key]!)).message);
-  return { key, typescript: ts, expected: fixture.expectedDigests[key]!, agree: ts === fixture.expectedDigests[key] };
-});
-const forge = spawnSync('forge', ['test', '--match-test', 'testFixtureDigestParity', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
-const forgeLine = forge.stdout.split('\n').find((l) => l.includes('testFixtureDigestParity')) ?? `forge exited ${forge.status}`;
+// 6. Digest agreement on the shared order fixture, checked above.
 text('digest-agreement.json', `${rel(fixturePath)}; forge test --match-test testFixtureDigestParity`,
   `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: forgeLine.trim() } }, null, 2)}\n`);
 
 // 7. Test transcripts.
-const forgeAll = spawnSync('forge', ['test', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
 text('forge-test-vv.txt', 'forge test -vv', forgeAll.stdout + forgeAll.stderr);
 const log = values['acceptance-log'];
-if (log && existsSync(log)) put('pnpm-test-acceptance.txt', 'pnpm test:acceptance', (dest) => copyFileSync(resolve(log), dest));
+if (log && existsSync(log)) put('pnpm-test-acceptance.txt', 'pnpm test:acceptance', sha(resolve(log)), (dest) => copyFileSync(resolve(log), dest));
 else missing.push({ file: 'pnpm-test-acceptance.txt', reason: 'no --acceptance-log given' });
 copy('acceptance-summary.json', join(from, 'acceptance-summary.json'));
 if (existsSync(join(from, 'check-isolation.txt'))) copy('check-isolation.txt', join(from, 'check-isolation.txt'));
@@ -156,4 +172,3 @@ missing.push({ file: 'surface-inspection.md', reason: 'written from the Sepolia 
 
 writeFileSync(join(to, 'INDEX.json'), `${JSON.stringify({ ...NETWORK, cases: Object.fromEntries(summary.summary.map((s) => [s.case, s.status])), files, missing }, null, 2)}\n`);
 console.log(JSON.stringify({ to: rel(to), files: files.length, missing: missing.map((m) => m.file) }));
-if (rows.some((r) => !r.agree)) process.exitCode = 1;
