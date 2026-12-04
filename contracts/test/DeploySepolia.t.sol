@@ -2,11 +2,16 @@
 pragma solidity 0.8.33;
 
 import {Test} from "forge-std/Test.sol";
+import {MockUSDC} from "../src/MockUSDC.sol";
 import {DeploySepolia} from "../script/DeploySepolia.s.sol";
 
 string constant TEST_MANIFEST = "./cache/deployment-manifest.test.json";
 
 contract TestManifestDeployment is DeploySepolia {
+    function productionManifestPath() external pure returns (string memory) {
+        return super._manifestPath();
+    }
+
     function _manifestPath() internal pure override returns (string memory) {
         return TEST_MANIFEST;
     }
@@ -14,6 +19,10 @@ contract TestManifestDeployment is DeploySepolia {
 
 contract DeploySepoliaTest is Test {
     string private constant MNEMONIC = "test test test test test test test test test test test junk";
+
+    function testProductionManifestPath() public {
+        assertEq(new TestManifestDeployment().productionManifestPath(), "./deployment-manifest.sepolia.json");
+    }
 
     function testWrittenManifestKeysAndValues() public {
         vm.chainId(11155111);
@@ -39,6 +48,10 @@ contract DeploySepoliaTest is Test {
         assertEq(vm.parseJsonUint(json, ".chainId"), 11155111);
         assertEq(vm.parseJsonAddress(json, ".mockUSDC"), vm.computeCreateAddress(accounts[0], nonce));
         assertEq(vm.parseJsonAddress(json, ".settlementVault"), vm.computeCreateAddress(accounts[0], nonce + 1));
+        MockUSDC token = MockUSDC(vm.parseJsonAddress(json, ".mockUSDC"));
+        assertEq(
+            token.balanceOf(vm.parseJsonAddress(json, ".settlementVault")), 1_000_000_000, "manifest vault balance"
+        );
         assertEq(vm.parseJsonUint(json, ".paymentTokenDecimals"), 6);
         assertEq(vm.parseJsonAddress(json, ".bankAuthority"), accounts[0]);
         assertEq(vm.parseJsonAddress(json, ".releaseAuthority"), accounts[1]);
