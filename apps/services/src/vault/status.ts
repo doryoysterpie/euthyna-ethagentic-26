@@ -47,6 +47,8 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
     return json(403, { code: 'OPENING_MISMATCH' });
   }
   if (!r.checkCompleted) return json(403, { code: 'CHECK_INCOMPLETE' });
+  // A reservation carried over from a store written before schema versions has no recorded fee.
+  if (row.agreedFee === null) return json(409, { code: 'AGREED_FEE_UNKNOWN' });
   if (r.invoicedFee !== row.agreedFee) return json(403, { code: 'FEE_MISMATCH' });
   if (lookupRoute(deps.db, row.providerSigner)?.payoutAddress !== r.payoutRecipient.toLowerCase()) {
     return json(403, { code: 'RECIPIENT_MISMATCH' });

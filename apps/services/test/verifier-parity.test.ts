@@ -117,6 +117,12 @@ test('/result: completedAt one second before the receipt\'s releasedAt -> 403 TI
   assert.equal(ok.status, 200, ok.text);
 });
 
+test('/result for a reservation carried over from a store written before schema versions, with no agreed fee -> 409 AGREED_FEE_UNKNOWN, no status', async () => {
+  const { o, honest } = await verified();
+  w.vaultDb.prepare('UPDATE reservations SET agreed_fee = NULL WHERE order_id = ?').run(o.orderId);
+  await assertRefused(V(`/orders/${o.orderId}/result`), honest, 409, 'AGREED_FEE_UNKNOWN');
+});
+
 test('control: the honest release and result are accepted', async () => {
   const { o, honest } = await verified();
   const ok = await w.call(V(`/orders/${o.orderId}/result`), 'POST', honest);

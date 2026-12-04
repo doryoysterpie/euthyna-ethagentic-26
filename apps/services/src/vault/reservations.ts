@@ -29,7 +29,8 @@ export interface ReservationRow {
   readonly providerSigner: Hex;
   readonly deliveryId: Hex;
   readonly names: readonly string[];
-  readonly agreedFee: bigint;
+  /** Null only on a reservation carried over from a store written before schema versions. */
+  readonly agreedFee: bigint | null;
   readonly authorizedAt: bigint;
   readonly state: 'RESERVED' | 'DELIVERED';
   readonly ackJson: string | null;
@@ -51,7 +52,7 @@ interface RawRow {
   provider_signer: string;
   delivery_id: string;
   names_json: string;
-  agreed_fee: string;
+  agreed_fee: string | null;
   authorized_at: number | bigint;
   state: string;
   ack_json: string | null;
@@ -66,7 +67,7 @@ function toRow(raw: RawRow): ReservationRow {
     providerSigner: raw.provider_signer as Hex,
     deliveryId: raw.delivery_id as Hex,
     names: JSON.parse(raw.names_json) as string[],
-    agreedFee: BigInt(raw.agreed_fee),
+    agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),
     authorizedAt: BigInt(raw.authorized_at),
     state: raw.state === 'DELIVERED' ? 'DELIVERED' : 'RESERVED',
     ackJson: raw.ack_json,
