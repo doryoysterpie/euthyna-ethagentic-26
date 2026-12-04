@@ -7,7 +7,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { imageFor, keyIsolationLine, storeIsolationLine, type RequiredPart } from './acceptance-parts.ts';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { runMode, type OutageInput, type OutageResult } from './outage.ts';
+import { departures, EXPECTED, runMode, runnerSettled, type OutageInput, type OutageResult } from './outage.ts';
 import { startRpcSwitch } from './rpc-switch.ts';
 
 const servicesDir = resolve(import.meta.dirname, '..');
@@ -423,9 +423,7 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
     const runnerDir = join(dir, 'runner');
     for (const name of ['order1', 'order4']) {
       const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', runnerDir], { cwd: servicesDir, env });
-      const line = r.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
-      const s = line ? (JSON.parse(line) as Scenario) : ({ scenario: name, ok: false } as Scenario);
-      record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, every runner check`, s.ok && !!s.txHash, s.ok ? undefined : r.stderr.trim().split('\n').pop());
+      record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check`, runnerSettled(r), `exit ${r.status}`);
     }
     const after = sw.view();
     const d = after.map((e, i) => ({ tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded }));
@@ -434,11 +432,6 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
 
     const settled = primary.filter((s) => s.ok && s.txHash && s.saved);
     if (settled.length !== primary.length) for (const c of ['E12-failover', 'E12-unconfirmed', 'E12-cached'] as const) record(c, 'Orders #1 and #4 settled', false, 'a settled order is missing');
-    const want: Record<OutageResult['mode'], string[]> = {
-      failover: ['PASS', 'PASS', 'PASS'],
-      unconfirmed: ['PASS', 'PASS', 'UNCONFIRMED'],
-      cached: ['PASS', 'PASS', 'CACHED'],
-    };
     for (const s of settled) {
       const input: OutageInput = {
         verifyctl,
@@ -458,13 +451,8 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
           continue;
         }
         results.push(r);
-        const got = r.stages.map((x) => x.status);
-        const endpointsOk = mode === 'failover' ? r.endpoints[2]!.carried > 0 && r.endpoints[0]!.carried === 0 && r.endpoints[1]!.carried === 0
-          : mode === 'unconfirmed' ? r.endpoints.every((e) => e.tried > 0 && e.carried === 0)
-          : r.endpoints.every((e) => e.tried === 0);
-        record(c, `${s.scenario}: verifyctl stages ${want[mode].join(', ')}`, got.join() === want[mode].join(), got.join(', '));
-        record(c, `${s.scenario}: endpoint use matches the mode`, endpointsOk, JSON.stringify(r.endpoints.map(({ tried, carried }) => ({ tried, carried }))));
-        if (mode !== 'failover') record(c, `${s.scenario}: verifyctl printed the split status line`, r.statusLines.length === 4, r.statusLines.join(' | '));
+        const off = departures(r);
+        record(c, `${s.scenario}: verifyctl stages ${EXPECTED[mode].stages.join(', ')}, exit ${EXPECTED[mode].exitZero ? '0' : 'nonzero'}, endpoint use and status lines as the mode requires`, off.length === 0, off.join('; ') || undefined);
       }
       writeFileSync(join(dir, `${s.scenario}-outage.json`), `${JSON.stringify(results, null, 2)}\n`);
     }

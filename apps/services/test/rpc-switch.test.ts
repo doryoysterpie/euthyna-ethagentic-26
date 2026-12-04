@@ -4,7 +4,11 @@
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { startRpcSwitch, type RpcSwitch } from '../scripts/rpc-switch.ts';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { startControl, startRpcSwitch, type RpcSwitch } from '../scripts/rpc-switch.ts';
 import { startAnvil, type Chain } from './anvil.ts';
 
 let chain: Chain;
@@ -59,4 +63,41 @@ test('an endpoint that stalls never answers and forwards nothing', async () => {
 test('an unknown endpoint or state is refused', () => {
   assert.throws(() => sw.set(4, 'down'), /endpoint must be 1 to 3/);
   assert.throws(() => sw.set(1, 'off' as never), /state must be one of/);
+});
+
+test('the control route refuses a body that is not JSON, or an unknown endpoint, without repeating it, and changes no state', async () => {
+  sw.set('all', 'up');
+  const control = await startControl(sw, 0);
+  const url = `http://127.0.0.1:${(control.address() as AddressInfo).port}/set`;
+  const marker = 'control-input-marker';
+  try {
+    for (const [body, said] of [
+      [marker, 'the body must be JSON: {"endpoint": 1 to 3 or "all", "state": "up", "down" or "stall"}'],
+      [JSON.stringify({ endpoint: marker, state: 'down' }), 'endpoint must be 1 to 3 or all'],
+      [JSON.stringify({ endpoint: 1, state: marker }), 'state must be one of up, down, stall'],
+    ] as const) {
+      const r = await fetch(url, { method: 'POST', body });
+      const text = await r.text();
+      assert.equal(r.status, 400);
+      assert.deepEqual(JSON.parse(text), { error: said }, 'the refusal says something other than its fixed text');
+      assert.deepEqual(sw.view().map((e) => e.state), ['up', 'up', 'up']);
+    }
+  } finally {
+    control.close();
+  }
+});
+
+test('show exits nonzero when the control route does not answer 200', async () => {
+  const broken = createServer((_req, res) => res.writeHead(404).end('{}'));
+  await new Promise<void>((ok) => broken.listen(0, '127.0.0.1', () => ok()));
+  try {
+    const port = String((broken.address() as AddressInfo).port);
+    const script = resolve(import.meta.dirname, '..', 'scripts', 'rpc-switch.ts');
+    const r = await new Promise<number | null>((ok) => {
+      spawn(process.execPath, [script, 'show', '--control', port], { stdio: 'ignore' }).on('close', ok);
+    });
+    assert.equal(r, 1);
+  } finally {
+    broken.close();
+  }
 });
