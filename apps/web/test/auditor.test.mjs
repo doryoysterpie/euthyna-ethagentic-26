@@ -590,3 +590,34 @@ test('the browser requests only exported files and configured RPC URLs', async (
   )
   assert.ok(requests.some((req) => req.url.endsWith('/cache/order4.json')))
 })
+
+test('cold auditor load stays within the transfer and script budgets', async () => {
+  const exported = await serveExport()
+  const fresh = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await fresh.newPage()
+    const endpoints = JSON.parse(await readFile('out/evidence/rpc.json', 'utf8'))
+    for (const url of endpoints) await page.route(new URL(url).href, route => route.abort())
+    await page.goto(exported.origin + prefix + '/auditor/')
+    for (const order of [1, 4])
+      await expect(page.locator('[data-panel="order' + order + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    await page.waitForLoadState('networkidle')
+    const bytes = await page.evaluate(() => {
+      const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
+        .filter(entry => new URL(entry.name).origin === location.origin)
+      const scripts = entries.filter(entry => new URL(entry.name).pathname.endsWith('.js'))
+      return {
+        total: entries.reduce((sum, entry) => sum + entry.transferSize, 0),
+        largestScript: Math.max(...scripts.map(entry => entry.encodedBodySize)),
+      }
+    })
+    console.log('Auditor transfer bytes: ' + bytes.total + ', largest script bytes: ' + bytes.largestScript)
+    expect(bytes.largestScript).toBeGreaterThan(0)
+    expect(bytes.total).toBeGreaterThan(bytes.largestScript)
+    expect(bytes.total).toBeLessThanOrEqual(Math.floor(1 * 1.10))
+    expect(bytes.largestScript).toBeLessThanOrEqual(Math.floor(1 * 1.10))
+  } finally {
+    await fresh.close()
+    await exported.close()
+  }
+})
