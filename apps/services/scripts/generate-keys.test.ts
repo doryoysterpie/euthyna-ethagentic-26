@@ -8,7 +8,7 @@ import { privateKeyToAddress } from 'viem/accounts';
 import type { Hex } from 'viem';
 
 const servicesDir = resolve(import.meta.dirname, '..');
-const SET = ['addresses.json', 'buyer-agent.env', 'payout-keys.host.env', 'provider-alpha.env', 'provider-beta.env', 'vault-release.env'];
+const SET = ['addresses.json', 'buyer-agent.env', 'generation', 'payout-keys.host.env', 'provider-alpha.env', 'provider-beta.env', 'vault-release.env'];
 
 /** A directory laid out like a fresh clone: the script, the committed link docker/addresses.json, and no docker/secrets/. */
 function freshClone(): string {
@@ -25,20 +25,26 @@ const script = (root: string) => join(root, 'apps', 'services', 'scripts', 'gene
 const run = (root: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) =>
   spawnSync(process.execPath, [script(root), ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
 const runAsync = (root: string, args: string[] = [], env: NodeJS.ProcessEnv = {}) =>
-  new Promise<{ status: number | null; signal: string | null; stderr: string }>((ok) => {
+  new Promise<{ status: number | null; signal: string | null; stdout: string; stderr: string }>((ok) => {
     const child = spawn(process.execPath, [script(root), ...args], { env: { ...process.env, ...env } });
+    let stdout = '';
     let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
-    child.on('close', (status, signal) => ok({ status, signal, stderr }));
+    child.on('close', (status, signal) => ok({ status, signal, stdout, stderr }));
   });
 
 const secrets = (root: string) => join(root, 'docker', 'secrets');
 const snapshot = (root: string) => Object.fromEntries(SET.map((f) => [f, readFileSync(join(secrets(root), f), 'utf8')]));
 const leftovers = (root: string) => readdirSync(join(root, 'docker')).filter((f) => f.startsWith('.secrets-'));
 
-/** The set is complete: exactly the six files, secrets at mode 0600, and every address is its key's address. */
+/** The addresses a successful run printed after its summary line. */
+const printed = (stdout: string) => JSON.parse(stdout.slice(stdout.indexOf('{')));
+
+/** The set is complete: exactly the seven files, secrets at mode 0600, a generation, and every address is its key's address. */
 function assertCompleteSet(root: string): void {
   assert.deepEqual(readdirSync(secrets(root)).sort(), SET);
+  assert.match(readFileSync(join(secrets(root), 'generation'), 'utf8'), /^[1-9][0-9]* [0-9a-f]{16}\n$/);
   const keys: Record<string, Hex> = {};
   for (const f of SET.filter((n) => n.endsWith('.env'))) {
     assert.equal(statSync(join(secrets(root), f)).mode & 0o777, 0o600, `${f} mode`);
@@ -95,8 +101,9 @@ test('two simultaneous runs on a fresh clone: one set, one refusal, every addres
     const env = { KEYS_GENERATE_HOLD_MS: '1500' };
     const out = await Promise.all([runAsync(root, [], env), runAsync(root, [], env)]);
     assert.deepEqual(out.map((o) => o.status).sort(), [0, 1], out.map((o) => o.stderr).join('\n'));
-    assert.match(out.find((o) => o.status === 1)!.stderr, /already exists/);
+    assert.match(out.find((o) => o.status === 1)!.stderr, /another run published a set after this run started at no set/);
     assertCompleteSet(root);
+    assert.deepEqual(JSON.parse(readFileSync(join(secrets(root), 'addresses.json'), 'utf8')), printed(out.find((o) => o.status === 0)!.stdout));
     assert.deepEqual(leftovers(root), []);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -139,19 +146,25 @@ for (const step of ['written-one', 'written-all', 'moved-aside']) {
   });
 }
 
-test('two simultaneous --force runs over an existing set leave one consistent new set', async () => {
-  const root = freshClone();
-  try {
-    assert.equal(run(root).status, 0);
-    const before = snapshot(root);
-    const env = { KEYS_GENERATE_HOLD_MS: '1500' };
-    const out = await Promise.all([runAsync(root, ['--force'], env), runAsync(root, ['--force'], env)]);
-    assert.ok(out.some((o) => o.status === 0), out.map((o) => o.stderr).join('\n'));
-    for (const o of out) assert.ok(o.status === 0 || /another run published a set first/.test(o.stderr), o.stderr);
-    assertCompleteSet(root);
-    assert.notDeepEqual(snapshot(root), before, 'the old set is still in place');
-    assert.deepEqual(leftovers(root), []);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+for (const holds of [[1500, 1500], [300, 1500], [1500, 300]]) {
+  test(`two overlapping --force runs held ${holds[0]} ms and ${holds[1]} ms over an existing set: one success, one refusal, the winner's set published`, async () => {
+    const root = freshClone();
+    try {
+      assert.equal(run(root).status, 0);
+      const before = snapshot(root);
+      const out = await Promise.all(holds.map((h) => runAsync(root, ['--force'], { KEYS_GENERATE_HOLD_MS: String(h) })));
+      const report = out.map((o) => `${o.status} ${o.stderr}`).join('\n');
+      assert.deepEqual(out.map((o) => o.status).sort(), [0, 1], report);
+      const winner = out.find((o) => o.status === 0)!;
+      const loser = out.find((o) => o.status === 1)!;
+      assert.match(loser.stderr, /another run published (a set|generation 2 [0-9a-f]{16}) after this run started at generation 1 [0-9a-f]{16}/);
+      assertCompleteSet(root);
+      assert.notDeepEqual(snapshot(root), before, 'the old set is still in place');
+      assert.deepEqual(JSON.parse(readFileSync(join(secrets(root), 'addresses.json'), 'utf8')), printed(winner.stdout));
+      assert.match(readFileSync(join(secrets(root), 'generation'), 'utf8'), /^2 /);
+      assert.deepEqual(leftovers(root), []);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
