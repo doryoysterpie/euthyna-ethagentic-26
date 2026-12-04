@@ -10,8 +10,12 @@ import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
+let heldDeliveries = 0;
 const slowDeliver: typeof fetch = async (url, init) => {
-  if (String(url).endsWith('/deliver')) await new Promise((r) => setTimeout(r, 150));
+  if (String(url).endsWith('/deliver')) {
+    await new Promise((r) => setTimeout(r, 150));
+    heldDeliveries++;
+  }
   return fetch(url, init);
 };
 before(async () => {
@@ -42,11 +46,13 @@ test(`${N} overlapping identical /release calls: one reservation, one stored rec
   const acceptance = w.accept(o.mandate, o.qb.quote, quotes);
   const request = w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt);
   const body = w.releaseBody({ mandate: o.mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt });
+  const heldBefore = heldDeliveries;
   const sendsBefore = footprint(o.orderId).delivers;
 
   const responses = await Promise.all(Array.from({ length: N }, () => release(body)));
 
-  assert.deepEqual(responses.map((r) => r.status), Array(N).fill(200), responses.map((r) => r.text).join('\n'));
+  assert.equal(heldDeliveries - heldBefore, 1, 'one provider delivery reached the hold');
+  assert.deepEqual(responses.map((r) => r.status), Array(N).fill(200));
   assert.equal(new Set(responses.map((r) => r.text)).size, 1, 'responses differ');
   const deliveryId = parseSigned('ReleaseReceipt', (JSON.parse(responses[0]!.text) as { receipt: unknown }).receipt).message.deliveryId;
   const f = footprint(o.orderId, deliveryId);
@@ -69,14 +75,16 @@ test(`${N} competing /release calls on one order: one 200, the rest 409 ORDER_RE
     return w.releaseBody({ mandate: o.mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt: q.opening.quoteFieldsSalt });
   });
   assert.equal(new Set(bodies.map((b) => JSON.stringify(b.acceptance))).size, N, 'acceptances are distinct');
+  const heldBefore = heldDeliveries;
   const sendsBefore = footprint(o.orderId).delivers;
 
   const responses = await Promise.all(bodies.map(release));
 
   const won = responses.flatMap((r, i) => (r.status === 200 ? [i] : []));
-  assert.equal(won.length, 1, responses.map((r) => `${r.status} ${r.text}`).join('\n'));
+  assert.equal(heldDeliveries - heldBefore, 1, 'one provider delivery reached the hold');
+  assert.equal(won.length, 1, 'one winning response');
   const losers = responses.filter((r) => r.status !== 200);
-  assert.ok(losers.every((r) => r.status === 409 && JSON.parse(r.text).code === 'ORDER_RESERVED'), losers.map((r) => r.text).join('\n'));
+  assert.ok(losers.every((r) => r.status === 409 && JSON.parse(r.text).code === 'ORDER_RESERVED'), 'unexpected refusal');
   assert.equal(new Set(losers.map((r) => r.text)).size, 1, 'refusals differ');
 
   const winner = responses[won[0]!]!;

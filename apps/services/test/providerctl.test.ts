@@ -20,7 +20,14 @@ function setup(role: string) {
   for (const dir of ['provalpha', 'provbeta', 'vault']) mkdirSync(join(dataRoot, dir));
   const run = (args: string[], input = '') =>
     spawnSync(process.execPath, [PROVIDERCTL, ...args], { env: { ...process.env, DATA_DIR: dataRoot, SERVICE_ROLE: role }, input, encoding: 'utf8' });
-  return { dataRoot, run };
+  const read = (command: string) => {
+    const r = run([command]);
+    assert.equal(r.status, 0, command + ' exit status');
+    assert.ok(r.stdout.trim(), command + ' returned empty output');
+    assert.ok(!r.stderr, command + ' wrote to stderr');
+    return JSON.parse(r.stdout);
+  };
+  return { dataRoot, run, read };
 }
 
 test('under a role other than a provider it refuses with exit 2 and touches no store', () => {
@@ -35,17 +42,18 @@ test('under a role other than a provider it refuses with exit 2 and touches no s
 
 test('each provider role uses its own store: set-policy stores the policy and prints it, show-policy prints it, check-count prints 0', () => {
   for (const [role, other] of [['provider-alpha', 'provider-beta'], ['provider-beta', 'provider-alpha']] as const) {
-    const { dataRoot, run } = setup(role);
-    assert.equal(run(['show-policy']).stdout.trim(), 'null');
+    const { dataRoot, run, read } = setup(role);
+    assert.equal(read('show-policy'), null);
     const set = run(['set-policy'], JSON.stringify(POLICY));
-    assert.equal(set.status, 0, set.stderr);
+    assert.equal(set.status, 0, 'set-policy exit status');
+    assert.ok(!set.stderr, 'set-policy wrote to stderr');
     assert.deepEqual(JSON.parse(set.stdout), POLICY);
-    assert.deepEqual(JSON.parse(run(['show-policy']).stdout), POLICY);
-    assert.deepEqual(JSON.parse(run(['check-count']).stdout), { checks: 0 });
+    assert.deepEqual(read('show-policy'), POLICY);
+    assert.deepEqual(read('check-count'), { checks: '0' });
 
     const own = openStore(storePath(dataRoot, role));
     assert.deepEqual(readQuotePolicy(own), POLICY);
-    assert.equal(checkCount(own), 0);
+    assert.equal(checkCount(own), 0n);
     own.close();
     const theirs = openStore(storePath(dataRoot, other));
     assert.throws(() => readQuotePolicy(theirs), 'the other provider\'s store was not created');
