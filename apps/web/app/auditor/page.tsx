@@ -72,6 +72,7 @@ function Order({
   const current = result?.sample === sample ? result : undefined
   const r = current?.report,
     fee = r?.fees.agreedFee.baseUnits
+  const feeSource = decimals === null ? '(manifest)' : '(RPC)'
   return (
     <section
       className={'card order' + (rogue ? ' rogue' : '')}
@@ -97,7 +98,7 @@ function Order({
               {fee && evidence
                 ? formatUnits(BigInt(fee), decimals ?? evidence.manifest.paymentTokenDecimals)
                 : '…'}{' '}
-              <small>mUSDC</small>
+              <small>mUSDC {fee && feeSource}</small>
             </div>
           </div>
           {fee && <span className="mono muted">{fee} base units</span>}
@@ -122,7 +123,7 @@ function Order({
                     BigInt(r.fees[key].baseUnits),
                     decimals ?? evidence.manifest.paymentTokenDecimals,
                   )}{' '}
-                  mUSDC
+                  mUSDC {feeSource}
                 </dd>
               </div>
             ))}

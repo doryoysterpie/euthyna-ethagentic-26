@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
-import { localRpc, startAnvil } from '../scripts/anvil.mjs'
+import { startAnvil } from '../scripts/anvil.mjs'
 
 const prefix = '/euthyna-ethagentic-26'
 const out = resolve('out')
@@ -20,7 +20,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain',
 }
-let server, origin, browser, context, node, manifest, settlements, urls
+let server, origin, browser, context, node, manifest, settlements, urls, localRpc
 const requests = [],
   missing = []
 async function asset(pathname) {
@@ -29,6 +29,9 @@ async function asset(pathname) {
   if (!file.startsWith(out + sep) && file !== out) return
   if ((await stat(file)).isDirectory()) file += '/index.html'
   if ((await stat(file)).isFile()) return file
+}
+function logRequests(ctx, log) {
+  ctx.on('request', (req) => log.push({ url: req.url(), method: req.method(), data: req.postData() }))
 }
 async function open() {
   const page = await context.newPage()
@@ -46,8 +49,9 @@ before(
   async () => {
     manifest = JSON.parse(await evidence('manifest.json'))
     settlements = JSON.parse(await evidence('settlements.json'))
-    urls = JSON.parse(await evidence('rpc.json'))
     node = await startAnvil(manifest)
+    localRpc = node.url
+    urls = [localRpc]
     for (const file of ['order1.json', 'order4.json']) {
       assert.equal(
         await node.settle(parseBundle(await evidence(file))),
@@ -57,7 +61,13 @@ before(
     }
     server = createServer(async (req, res) => {
       try {
-        const file = await asset(new URL(req.url, 'http://localhost').pathname)
+        const pathname = new URL(req.url, 'http://localhost').pathname
+        if (pathname === prefix + '/evidence/rpc.json') {
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+          res.end(JSON.stringify(urls))
+          return
+        }
+        const file = await asset(pathname)
         if (!file) throw Error('Outside static export')
         const bytes = await readFile(file)
         res.writeHead(200, {
@@ -79,7 +89,7 @@ before(
       ? await chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
       : await chromium.launch({ headless: true })
     context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
-    context.on('request', (req) => requests.push({ url: req.url(), method: req.method() }))
+    logRequests(context, requests)
   },
   { timeout: 150000 },
 )
@@ -95,18 +105,31 @@ after(async () => {
   }
 })
 
+test('independent Anvils use distinct ports and rpc.json serves this run', async () => {
+  const second = await startAnvil(manifest)
+  try {
+    assert.notEqual(second.url, node.url)
+    const served = await fetch(origin + prefix + '/evidence/rpc.json')
+    assert.deepEqual(await served.json(), [node.url], 'served RPC belongs to this run')
+  } finally {
+    await second.stop()
+  }
+})
+
 test('both settled orders pass all three stages in the static export', async () => {
   const page = await open()
   try {
+    await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
     for (const n of [1, 4]) {
       const panel = await ready(page, 'order' + n, 'order' + n + '.json')
       assert.deepEqual(await states(panel), ['PASS', 'PASS', 'PASS'], 'Order #' + n)
-      assert.equal(await panel.locator('.amount').innerText(), '4 mUSDC')
+      assert.equal(await panel.locator('.amount').innerText(), '4 mUSDC (RPC)')
+      for (const value of await panel.locator('.fees dd').allTextContents())
+        assert.match(value, /mUSDC \(RPC\)/)
     }
-    await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
     assert.equal(
-      await page.locator('main section').count(),
       await page.locator('main section .local').count(),
+      manifest.chainId === 31337 ? await page.locator('main section').count() : 0,
     )
   } finally {
     await page.close()
@@ -137,6 +160,18 @@ test('the rogue mandate fails the pinned authority check', async () => {
     await page.close()
   }
 })
+async function scan(page, scheme) {
+  await page.addScriptTag({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) })
+  const issues = await page.evaluate(async () =>
+    (
+      await axe.run(document, {
+        runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+      })
+    ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+  )
+  assert.deepEqual(issues, [], scheme + ' accessibility violations')
+  assert.equal(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme), scheme)
+}
 for (const scheme of ['light', 'dark']) {
   test('accessible auditor in ' + scheme + ' scheme', async () => {
     const page = await open()
@@ -148,16 +183,7 @@ for (const scheme of ['light', 'dark']) {
       await page.getByRole('button', { name: 'Verify rogue bundle' }).click()
       await ready(page, 'rogue', 'rogue-authority-bundle.json')
       await page.locator('summary').first().click()
-      await page.addScriptTag({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) })
-      const issues = await page.evaluate(async () =>
-        (
-          await axe.run(document, {
-            runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-          })
-        ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
-      )
-      assert.deepEqual(issues, [], scheme + ' accessibility violations')
-      assert.equal(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme), scheme)
+      await scan(page, scheme)
     } finally {
       await page.close()
     }
@@ -174,6 +200,17 @@ test('375px viewport fits the manifest and copies a full address', async () => {
       document.documentElement.clientWidth,
     ])
     assert.equal(scroll, viewport, '375px document width')
+    for (const [height, oneLine] of await page.locator('.addresses .copy').evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const reference = button.cloneNode(true)
+        Object.assign(reference.style, { position: 'absolute', width: 'max-content', whiteSpace: 'nowrap' })
+        button.parentElement.append(reference)
+        const heights = [button.getBoundingClientRect().height, reference.getBoundingClientRect().height]
+        reference.remove()
+        return heights
+      }),
+    ))
+      assert.equal(height, oneLine, 'Copy button height equals one line')
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.getByRole('button', { name: 'Copy Settlement vault address' }).click()
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), manifest.settlementVault)
@@ -227,9 +264,13 @@ test('Sepolia manifest hides the local label and verifies both domains', async (
     for (const n of [1, 4]) {
       const panel = await ready(page, 'order' + n, 'order' + n + '.json')
       assert.equal(await page.getByText('LOCAL ANVIL EVIDENCE', { exact: true }).count(), 0)
-      assert.deepEqual(await states(panel), ['FAIL', 'PASS', 'FAIL'])
-      assert.match(await panel.innerText(), /WRONG_DOMAIN/)
-      assert.match(await panel.innerText(), /WRONG_CHAIN/)
+      if (manifest.chainId === 11155111) {
+        assert.deepEqual(await states(panel), ['PASS', 'PASS', 'PASS'])
+      } else {
+        assert.deepEqual(await states(panel), ['FAIL', 'PASS', 'FAIL'])
+        assert.match(await panel.innerText(), /WRONG_DOMAIN/)
+        assert.match(await panel.innerText(), /WRONG_CHAIN/)
+      }
     }
   } finally {
     await page.close()
@@ -253,13 +294,12 @@ test('both orders reach the second RPC when the first accepts a request and neve
   })
   await new Promise((resolve, reject) => stalled.once('error', reject).listen(0, '127.0.0.1', resolve))
   const first = 'http://127.0.0.1:' + stalled.address().port
-  let page
+  let scenario
   try {
-    page = await browser.newPage({ serviceWorkers: 'block' })
-    const posts = []
-    page.on('request', (req) => {
-      if (req.method() === 'POST') posts.push({ url: req.url(), rpc: req.postDataJSON() })
-    })
+    scenario = await browser.newContext({ serviceWorkers: 'block' })
+    const log = []
+    logRequests(scenario, log)
+    const page = await scenario.newPage()
     await page.route('**/evidence/rpc.json', (route) => route.fulfill({ json: [first, localRpc] }))
     await page.goto(origin + prefix + '/auditor/')
     for (const n of [1, 4]) {
@@ -269,6 +309,10 @@ test('both orders reach the second RPC when the first accepts a request and neve
     }
     await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
     assert.ok(stalledPosts > 0, 'First endpoint received a POST')
+    await assertRequests(log, [first, localRpc])
+    const posts = log
+      .filter((req) => req.method === 'POST')
+      .map((req) => ({ url: req.url, rpc: JSON.parse(req.data) }))
     assert.equal(posts[0].url, first + '/')
     const receipts = posts
       .filter(({ url, rpc }) => url === localRpc + '/' && rpc.method === 'eth_getTransactionReceipt')
@@ -276,12 +320,40 @@ test('both orders reach the second RPC when the first accepts a request and neve
     for (const name of ['order1.json', 'order4.json']) assert.ok(receipts.includes(settlements[name]), name)
   } finally {
     try {
-      await page?.close()
+      await scenario?.close()
     } finally {
       const closed = new Promise((resolve) => stalled.close(resolve))
       stalled.closeAllConnections()
       await closed
     }
+  }
+})
+
+test('live fees identify manifest decimals when the latest decimals read fails', async () => {
+  const page = await context.newPage()
+  try {
+    let denied = 0
+    await page.route(localRpc + '/', (route) => {
+      const { id, method, params } = route.request().postDataJSON()
+      if (method === 'eth_call' && params[0].data === '0x313ce567' && params[1] === 'latest') {
+        denied++
+        return route.fulfill({
+          json: { jsonrpc: '2.0', id, error: { code: 3, message: 'execution reverted' } },
+        })
+      }
+      return route.continue()
+    })
+    await page.goto(origin + prefix + '/auditor/')
+    for (const n of [1, 4]) {
+      const panel = await ready(page, 'order' + n, 'order' + n + '.json')
+      assert.deepEqual(await states(panel), ['PASS', 'PASS', 'PASS'])
+      assert.match(await panel.locator('.amount').innerText(), /mUSDC \(manifest\)/)
+      for (const value of await panel.locator('.fees dd').allTextContents())
+        assert.match(value, /mUSDC \(manifest\)/)
+    }
+    assert.ok(denied > 0)
+  } finally {
+    await page.close()
   }
 })
 
@@ -309,17 +381,61 @@ test('both orders show local verification and unsigned cached confirmation durin
     await page.close()
   }
 })
-test('the browser requests only exported files and configured RPC URLs', async () => {
+async function assertRequests(log, endpoints) {
   const outside = []
-  for (const req of requests) {
+  for (const req of log) {
     const url = new URL(req.url)
-    if (urls.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
+    if (endpoints.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
     if (url.origin === origin && req.method === 'GET' && (await asset(url.pathname).catch(() => null)))
       continue
     outside.push(req.method + ' ' + url.pathname)
   }
   assert.deepEqual([...new Set(outside)], [], 'Requests outside the static files and RPC URLs')
+}
+for (const scheme of ['light', 'dark']) {
+  test('accessible pending and offline auditor in ' + scheme + ' scheme', async () => {
+    if (node) {
+      await node.stop()
+      node = null
+    }
+    const page = await context.newPage()
+    let release
+    const gate = new Promise((resolve) => {
+      release = resolve
+    })
+    try {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.route('**/cache/order1.json', (route) => route.abort())
+      await page.route('**/rogue-authority-bundle.json', async (route) => {
+        await gate
+        await route.continue()
+      })
+      await page.goto(origin + prefix + '/auditor/')
+      await ready(page, 'order4', 'order4.json')
+      await page.getByLabel('Use re-signed verdict').check()
+      const tamper = await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
+      assert.equal((await states(tamper))[2], 'UNCONFIRMED')
+      assert.equal((await states(await ready(page, 'order4', 'order4.json')))[2], 'CACHED')
+      await page.getByRole('button', { name: 'Verify rogue bundle' }).click()
+      await page.locator('[data-panel="rogue"] .pending').first().waitFor()
+      await page.locator('summary').first().click()
+      await scan(page, scheme)
+      release()
+      const rogue = await ready(page, 'rogue', 'rogue-authority-bundle.json')
+      assert.equal((await states(rogue))[0], 'FAIL')
+      await scan(page, scheme)
+    } finally {
+      release()
+      await page.close()
+    }
+  })
+}
+
+test('the browser requests only exported files and configured RPC URLs', async () => {
+  await assertRequests(requests, urls)
   assert.deepEqual(missing, [], 'Missing static files')
-  assert.ok(requests.some((req) => req.url === localRpc + '/' && req.method === 'POST'))
+  assert.ok(
+    requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),
+  )
   assert.ok(requests.some((req) => req.url.endsWith('/cache/order4.json')))
 })

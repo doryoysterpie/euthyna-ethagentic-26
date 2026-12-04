@@ -415,6 +415,8 @@ header :focus-visible {
   overflow-wrap: anywhere;
 }
 .copy {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 4px 8px;
   font-size: 12px;
 }
