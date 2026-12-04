@@ -68,7 +68,7 @@ export async function assertRequests(site, log, endpoints) {
     if (endpoints.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
     if (url.origin === site.origin && req.method === 'GET' && (await site.asset(url.pathname).catch(() => null)))
       continue
-    outside.push(req.method + ' ' + url.pathname)
+    outside.push(req.method + ' ' + url.href)
   }
   assert.deepEqual([...new Set(outside)], [], 'Requests outside the static files and RPC URLs')
 }
