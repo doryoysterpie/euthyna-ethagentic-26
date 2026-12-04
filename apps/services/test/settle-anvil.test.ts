@@ -13,7 +13,8 @@ import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import type { Manifest } from '../src/chain/manifest.ts';
-import { decodeSettleCalldata, evidenceOf, readBack, settle } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, evidenceOf, readBack, settle } from '../src/chain/settle.ts';
+import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { ALLOWED, fixture, startWorld } from './world.ts';
@@ -75,13 +76,14 @@ async function buy(): Promise<{ orderId: Hex; bundle: WireAuditBundle }> {
   return { orderId: orderId as Hex, bundle: out.bundle };
 }
 
-/** The services run on a manual clock; the next block is stamped just after it, as the harness does for a test offset. */
+/** The services run on a manual clock; a block is mined just after it, so the chain's latest block has caught up with it. */
 async function alignBlockTime(): Promise<void> {
   const testClient = createTestClient({ mode: 'anvil', transport: http(rpcUrl) });
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const latest = (await pub.getBlock()).timestamp;
   const next = w.clock.nowSeconds() + 1n > latest ? w.clock.nowSeconds() + 1n : latest + 1n;
   await testClient.setNextBlockTimestamp({ timestamp: next });
+  await testClient.mine({ blocks: 1 });
 }
 
 async function balanceOf(address: Hex): Promise<bigint> {
@@ -154,4 +156,61 @@ test('the evidence hash is recomputed from the bundle: a changed result record g
   const changed = structuredClone(bundle);
   changed.records.result.message.completedAt = String(BigInt(String(bundle.records.result.message.completedAt)) + 1n);
   assert.notEqual(evidenceOf(changed), evidenceOf(bundle));
+});
+
+/** An order whose result is signed a minute after the chain's latest block, as on a chain whose blocks lag the signing clock. */
+async function orderAheadOfChain() {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  w.clock.advance((await pub.getBlock()).timestamp - w.clock.nowSeconds() + 60n);
+  // Each read of the clock moves it one second, so the result is signed after the acceptance.
+  const read = w.clock.nowSeconds;
+  w.clock.nowSeconds = () => {
+    w.clock.advance(1n);
+    return read();
+  };
+  const { orderId, bundle } = await buy().finally(() => (w.clock.nowSeconds = read));
+  const completedAt = parseSigned('VerificationResult', bundle.records.result).message.completedAt;
+  const acceptedAt = parseSigned('OrderAcceptance', bundle.records.acceptance).message.acceptedAt;
+  assert.ok(acceptedAt < completedAt, 'starting state: the result is signed after the acceptance');
+  assert.ok((await pub.getBlock()).timestamp < acceptedAt, 'starting state: the latest block is earlier than the acceptance');
+  const relayer = localDevAccount(31337).address;
+  return { orderId, bundle, completedAt, pub, nonce: () => pub.getTransactionCount({ address: relayer }) };
+}
+
+test('the relayer waits until the latest block reaches the result\'s completedAt, then settles once', async () => {
+  const { orderId, bundle, completedAt, pub, nonce } = await orderAheadOfChain();
+  const nonceBefore = await nonce();
+  let done = false;
+  const pending = settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 20_000, pollMs: 100 } }).finally(() => (done = true));
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(done, false, 'settle returned before the chain reached completedAt');
+  assert.equal(await nonce(), nonceBefore, 'a transaction was sent before the chain reached completedAt');
+  const testClient = createTestClient({ mode: 'anvil', transport: http(rpcUrl) });
+  // One second short of the result, past the acceptance: still nothing is sent.
+  await testClient.setNextBlockTimestamp({ timestamp: completedAt - 1n });
+  await testClient.mine({ blocks: 1 });
+  await new Promise((r) => setTimeout(r, 800));
+  assert.equal(done, false, 'settle returned while the latest block was one second short of completedAt');
+  assert.equal(await nonce(), nonceBefore, 'a transaction was sent while the latest block was one second short of completedAt');
+  await testClient.setNextBlockTimestamp({ timestamp: completedAt });
+  await testClient.mine({ blocks: 1 });
+  const s = await pending;
+  assert.equal(await nonce(), nonceBefore + 1);
+  assert.ok((await pub.getBlock({ blockNumber: s.blockNumber })).timestamp >= completedAt);
+  const r = await readBack({ rpcUrl, manifest, vaultAbi, bundle, txHash: s.txHash });
+  assert.equal(r.settled, true);
+  assert.equal(s.orderId, orderId.toLowerCase());
+});
+
+test('the relayer gives up with ChainBehindResult when the chain stays behind the result, and sends nothing', async () => {
+  const { orderId, bundle, pub, nonce } = await orderAheadOfChain();
+  const nonceBefore = await nonce();
+  await assert.rejects(
+    settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 1_500, pollMs: 100 } }),
+    (err: unknown) => err instanceof ChainBehindResult && /earlier than the result's completedAt/.test(err.message),
+  );
+  assert.equal(await nonce(), nonceBefore);
+  assert.equal(await pub.readContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settledOrders', args: [orderId] }), false);
 });
