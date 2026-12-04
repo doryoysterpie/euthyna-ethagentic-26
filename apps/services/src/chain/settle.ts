@@ -76,7 +76,39 @@ export interface Settlement {
   readonly calldata: Hex;
 }
 
-export async function settle(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; account: Account; bundle: WireAuditBundle }): Promise<Settlement> {
+export class ChainBehindResult extends Error {}
+
+/**
+ * The vault refuses a result whose completedAt is later than block.timestamp, and a node estimates gas
+ * against its latest block, which on a public chain is up to one slot behind the clock that signed the
+ * result. Polls the latest block until its timestamp reaches completedAt; throws ChainBehindResult after
+ * timeoutMs without sending anything.
+ */
+export async function waitForChainTime(
+  pub: { getBlock: (args: { blockTag: 'latest' }) => Promise<{ timestamp: bigint }> },
+  notBefore: bigint,
+  options: { timeoutMs?: number; pollMs?: number } = {},
+): Promise<bigint> {
+  const { timeoutMs = 60_000, pollMs = 1_000 } = options;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { timestamp } = await pub.getBlock({ blockTag: 'latest' });
+    if (timestamp >= notBefore) return timestamp;
+    if (Date.now() + pollMs > deadline) {
+      throw new ChainBehindResult(`the latest block is at ${timestamp}, earlier than the result's completedAt ${notBefore}, after ${timeoutMs} ms`);
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
+export async function settle(args: {
+  rpcUrl: string;
+  manifest: Manifest;
+  vaultAbi: Abi;
+  account: Account;
+  bundle: WireAuditBundle;
+  chainTime?: { timeoutMs?: number; pollMs?: number };
+}): Promise<Settlement> {
   const { rpcUrl, manifest, vaultAbi, account, bundle } = args;
   const expected = domainOf(manifest);
   const domain = bundleDomain(bundle);
@@ -88,6 +120,7 @@ export async function settle(args: { rpcUrl: string; manifest: Manifest; vaultAb
   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
   const wallet = createWalletClient({ account, chain: chainFor(chainId, rpcUrl), transport: http(rpcUrl) });
   const env = envelopeOf(bundle);
+  await waitForChainTime(pub, env.result.message.completedAt, args.chainTime);
   const txHash = await wallet.writeContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] });
   const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== 'success') throw new Error(`settleOrder reverted in ${txHash}`);
