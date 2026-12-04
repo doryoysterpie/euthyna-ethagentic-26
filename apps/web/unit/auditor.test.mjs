@@ -91,6 +91,13 @@ test('both order hashes require an anchored 32-byte hexadecimal value', async ()
   }
 })
 
+test('settlement hashes must be JSON strings even when an array contains a valid hash', async () => {
+  for (const name of Object.keys(settlements)) {
+    files['settlements.json'] = JSON.stringify({ ...settlements, [name]: [settlements[name]] })
+    await expect(loadEvidence()).rejects.toThrow('Missing settlement hash for ' + name)
+  }
+})
+
 test('live reports use the selected sample and order transaction without reading a cache', async () => {
   files['sample.json'] = 'signed bytes'
   for (const [n, tx] of [

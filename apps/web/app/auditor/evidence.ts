@@ -26,7 +26,8 @@ export async function loadEvidence() {
     throw Error('Invalid rpc.json')
   const settlements = JSON.parse(rawSettlements) as Record<string, Hex>
   for (const name of ['order1.json', 'order4.json']) {
-    if (!/^0x[0-9a-f]{64}$/i.test(settlements[name] ?? '')) throw Error('Missing settlement hash for ' + name)
+    const tx = settlements[name]
+    if (typeof tx !== 'string' || !/^0x[0-9a-f]{64}$/i.test(tx)) throw Error('Missing settlement hash for ' + name)
   }
   return { manifest, urls: urls as string[], settlements }
 }
