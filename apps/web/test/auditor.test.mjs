@@ -236,6 +236,55 @@ test('Sepolia manifest hides the local label and verifies both domains', async (
   }
 })
 
+test('both orders reach the second RPC when the first accepts a request and never answers', async () => {
+  let stalledPosts = 0
+  const stalled = createServer((req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'POST, OPTIONS',
+        'access-control-allow-headers': 'content-type',
+      })
+      res.end()
+    } else if (req.method === 'POST') {
+      stalledPosts++
+      req.resume()
+    }
+  })
+  await new Promise((resolve, reject) => stalled.once('error', reject).listen(0, '127.0.0.1', resolve))
+  const first = 'http://127.0.0.1:' + stalled.address().port
+  let page
+  try {
+    page = await browser.newPage({ serviceWorkers: 'block' })
+    const posts = []
+    page.on('request', (req) => {
+      if (req.method() === 'POST') posts.push({ url: req.url(), rpc: req.postDataJSON() })
+    })
+    await page.route('**/evidence/rpc.json', (route) => route.fulfill({ json: [first, localRpc] }))
+    await page.goto(origin + prefix + '/auditor/')
+    for (const n of [1, 4]) {
+      const name = 'order' + n + '.json'
+      const panel = await ready(page, 'order' + n, name)
+      assert.deepEqual(await states(panel), ['PASS', 'PASS', 'PASS'], 'Live stages for ' + name)
+    }
+    await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
+    assert.ok(stalledPosts > 0, 'First endpoint received a POST')
+    assert.equal(posts[0].url, first + '/')
+    const receipts = posts
+      .filter(({ url, rpc }) => url === localRpc + '/' && rpc.method === 'eth_getTransactionReceipt')
+      .map(({ rpc }) => rpc.params[0])
+    for (const name of ['order1.json', 'order4.json']) assert.ok(receipts.includes(settlements[name]), name)
+  } finally {
+    try {
+      await page?.close()
+    } finally {
+      const closed = new Promise((resolve) => stalled.close(resolve))
+      stalled.closeAllConnections()
+      await closed
+    }
+  }
+})
+
 test('both orders show local verification and unsigned cached confirmation during outage', async () => {
   await node.stop()
   node = null
