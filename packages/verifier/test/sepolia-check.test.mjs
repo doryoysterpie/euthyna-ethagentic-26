@@ -65,19 +65,22 @@ afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true })
 })
 const check = (dir = directory, options) => run(process.execPath, ['scripts/sepolia-check.mjs', dir], options)
-test('checks both recorded Sepolia settlements, both negative samples and both decoded transactions', async () => {
+test.each([1, 3])('checks the Sepolia evidence with %i loopback RPC URLs', count => withEvidence(async dir => {
+  const base = 'http://127.0.0.1:' + server.address().port
+  const urls = Array.from({ length: count }, (_, index) => base + '/rpc/' + (index + 1))
+  await writeFile(join(dir, 'rpc.json'), JSON.stringify(urls))
   txReads.length = 0
-  const { stdout } = await check()
-  expect(stdout.trim().split('\n')).toEqual([
+  const { stdout } = await check(dir)
+  expect(stdout.trimEnd().split('\n')).toEqual([
     'order1: PASS/PASS/PASS, fee 4 mUSDC, block 12268105',
     'order4: PASS/PASS/PASS, fee 3 mUSDC, block 12268107',
     'order1-beta-resigned-tamper: PASS/PASS/FAIL ANCHOR_HASH_MISMATCH',
-    expect.stringMatching(/^rogue-authority-bundle: FAIL\/.* UNTRUSTED_AUTHORITY$/),
+    'rogue-authority-bundle: FAIL/PASS/PASS UNTRUSTED_AUTHORITY',
     'order1 decode: five signed public records only',
     'order4 decode: five signed public records only',
   ])
   expect(txReads).toEqual(records.map((r) => r.tx.hash))
-}, 120000)
+}), 120000)
 
 test('rejects a passing bundle substituted for the tamper sample', async () => {
   const sample = 'order1-beta-resigned-tamper.json'
