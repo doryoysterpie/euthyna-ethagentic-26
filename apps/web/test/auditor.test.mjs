@@ -261,12 +261,14 @@ test('keyboard reaches and operates every auditor control', async () => {
       }
       assert.fail('Keyboard did not reach ' + await control.evaluate(el => el.outerHTML))
     }
+    const auditorUrl = page.url()
     for (const link of await page.locator('header a').all()) {
       await tabTo(link)
       await page.keyboard.press('Enter')
       expect(new URL(page.url()).hash).toBe(await link.getAttribute('href'))
+      await page.goto('about:blank')
+      await page.goto(auditorUrl)
     }
-    await page.goto(origin + prefix + '/auditor/')
     async function openFees(id) {
       const panel = await ready(page, id, id + '.json')
       const summary = panel.locator('summary')
