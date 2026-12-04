@@ -135,16 +135,24 @@ for (const [p, bodies, pkg] of out) {
   else if (pkg !== "") console.log(`VECTOR ${p} ${bodies} ${pkg}`);
   else console.log(`KEY ${p} ${bodies}`);
 }'
-if capture docker compose exec -T vault-release node --input-type=module -e "$PEM_SCAN"; then pems=$OUT; else pems=""; flunk "image: the PEM scan failed or printed nothing"; fi
-echo "$pems" | while read -r kind path n pkg; do
-  case "$kind" in
-    HEADER) pass "image: $path holds PEM private-key header text with no key body" ;;
-    VECTOR) pass "image: $path holds $n PEM key blocks installed by Debian package $pkg: public library test vectors, not a service credential" ;;
-  esac
-done
-keys=$(echo "$pems" | grep '^KEY ' || true)
-[ -z "$keys" ] && pass "image: no PEM private key outside a Debian package" \
-  || { echo "$keys" | while read -r kind path n; do echo "FAIL  image: $path holds $n PEM private key blocks outside any package"; done; fail=1; }
+if capture docker compose exec -T vault-release node --input-type=module -e "$PEM_SCAN"; then
+  pems=$OUT
+  echo "$pems" | while read -r kind path n pkg; do
+    case "$kind" in
+      HEADER) pass "image: $path holds PEM private-key header text with no key body" ;;
+      VECTOR) pass "image: $path holds $n PEM key blocks installed by Debian package $pkg: public library test vectors, not a service credential" ;;
+    esac
+  done
+  keys=$(echo "$pems" | grep '^KEY ' || true)
+  if [ -z "$keys" ]; then
+    pass "image: no PEM private key outside a Debian package"
+  else
+    echo "$keys" | while read -r kind path n; do echo "FAIL  image: $path holds $n PEM private key blocks outside any package"; done
+    fail=1
+  fi
+else
+  flunk "image: the PEM scan failed or printed nothing"
+fi
 
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
 exit "$fail"
