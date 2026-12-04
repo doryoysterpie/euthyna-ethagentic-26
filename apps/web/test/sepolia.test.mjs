@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { prefix, serveExport } from './static-export.mjs'
+import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test('Sepolia confirms both order fees and rejects the altered and rogue samples', async ({ playwright }) => {
   const site = await serveExport()
@@ -12,10 +12,8 @@ test('Sepolia confirms both order fees and rejects the altered and rogue samples
       : await playwright.chromium.launch()
     const page = await browser.newPage({ serviceWorkers: 'block' })
     const urls = JSON.parse(await readFile('out/evidence/rpc.json', 'utf8')).map((url) => new URL(url).href)
-    const posts = []
-    page.on('request', (request) => {
-      if (request.method() === 'POST') posts.push({ url: request.url(), call: request.postDataJSON() })
-    })
+    const requests = []
+    logRequests(page.context(), requests)
     await page.goto(site.origin + prefix + '/auditor/')
     for (const [order, fee] of [
       [1, '4'],
@@ -40,10 +38,12 @@ test('Sepolia confirms both order fees and rejects the altered and rogue samples
     const authority = page.locator('[data-evidence="rogue-authority-bundle.json"] [data-stage="1"]')
     await expect(authority.locator('.status')).toHaveText('FAIL', { timeout: 45000 })
     await expect(authority).toContainText('UNTRUSTED_AUTHORITY')
-    for (const post of posts) expect(urls).toContain(post.url)
-    const receipts = posts
-      .filter(({ call }) => call.method === 'eth_getTransactionReceipt')
-      .map(({ call }) => call.params[0])
+    await assertRequests(site, requests, urls)
+    const receipts = requests
+      .filter(({ method }) => method === 'POST')
+      .map(({ data }) => JSON.parse(data))
+      .filter((call) => call.method === 'eth_getTransactionReceipt')
+      .map((call) => call.params[0])
     expect(receipts).toEqual(
       expect.arrayContaining([
         '0xe9f03701bae660a561debe4a98d0b56560da17e4d96a638a9e61c67e671e3f76',

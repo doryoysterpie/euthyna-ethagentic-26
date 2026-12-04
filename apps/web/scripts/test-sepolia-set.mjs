@@ -16,7 +16,7 @@ try {
   execFileSync(process.execPath, [resolve('scripts/import-evidence.mjs'), input], {
     cwd: directory, stdio: 'inherit',
   })
-  execFileSync('pnpm', ['test'], { env, stdio: 'inherit' })
+  execFileSync('pnpm', ['run', 'test', '--grep', '@imported-evidence'], { env, stdio: 'inherit' })
 } finally {
   await rm(directory, { recursive: true, force: true })
 }

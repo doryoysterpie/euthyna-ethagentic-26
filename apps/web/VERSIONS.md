@@ -51,4 +51,11 @@ $ node -p "require('./node_modules/@stryker-mutator/vitest-runner/package.json')
 10.1.1
 ~~~
 
-Prettier 3.7.4 formats the browser tests.
+macOS arm64. The WebKit launcher stayed open for 10 seconds with empty stdout and stderr when run with `--version`.
+
+~~~text
+$ pnpm exec playwright install --dry-run webkit | sed -n '1p'
+WebKit 27.2 (playwright webkit v2388)
+$ node --input-type=module -e 'import { webkit } from "playwright"; const browser = await webkit.launch(); console.log("Runtime version:", browser.version()); await browser.close()'
+Runtime version: 27.2
+~~~

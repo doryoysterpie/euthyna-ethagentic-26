@@ -17,7 +17,7 @@ import {
 import { startAnvil } from './anvil.mjs'
 
 const testDirectory = process.env.AUDITOR_TEST_SEPOLIA_DIR
-const root = testDirectory ? testDirectory + '/' : 'test/fixtures/anvil/'
+const root = (testDirectory || process.env.AUDITOR_TEST_ANVIL_DIR || 'test/fixtures/anvil') + '/'
 const fixture = parse(readFileSync('../../packages/shared/fixtures/order-fixture.json', 'utf8'), null, BigInt)
 const { accounts: a, records, openings, domain, decisionRationale } = fixture
 const first = parseBundle({ records, openings, domain, decisionRationale })

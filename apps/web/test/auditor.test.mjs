@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
-import { prefix, serveExport } from './static-export.mjs'
+import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -13,9 +13,6 @@ const evidenceDir = process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'test/fixtures/anvi
 const evidence = (name) => readFile(evidenceDir + '/' + name, 'utf8')
 let site, origin, browser, context, node, manifest, settlements, urls, localRpc
 const requests = []
-function logRequests(ctx, log) {
-  ctx.on('request', (req) => log.push({ url: req.url(), method: req.method(), data: req.postData() }))
-}
 async function open() {
   const page = await context.newPage()
   await page.goto(origin + prefix + '/auditor/')
@@ -68,6 +65,12 @@ test('independent Anvils use distinct ports and rpc.json serves this run', async
   const second = await startAnvil(manifest)
   try {
     assert.notEqual(second.url, node.url)
+    if (process.env.AUDITOR_TEST_EVIDENCE_DIR) {
+      const response = await fetch(origin + prefix + '/evidence/manifest.json')
+      const servedManifest = await response.json()
+      assert.equal(servedManifest.chainId, 11155111, 'served imported manifest chainId')
+      assert.deepEqual(servedManifest, manifest, 'served manifest matches the imported set')
+    }
     const served = await fetch(origin + prefix + '/evidence/rpc.json')
     assert.deepEqual(await served.json(), [node.url], 'served RPC belongs to this run')
   } finally {
@@ -308,7 +311,7 @@ test('both orders reach the second RPC when the first accepts a request and neve
     }
     await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
     assert.ok(stalledPosts > 0, 'First endpoint received a POST')
-    await assertRequests(log, [first, localRpc])
+    await assertRequests(site, log, [first, localRpc])
     const posts = log
       .filter((req) => req.method === 'POST')
       .map((req) => ({ url: req.url, rpc: JSON.parse(req.data) }))
@@ -380,17 +383,6 @@ test('both orders show local verification and unsigned cached confirmation durin
     await page.close()
   }
 })
-async function assertRequests(log, endpoints) {
-  const outside = []
-  for (const req of log) {
-    const url = new URL(req.url)
-    if (endpoints.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
-    if (url.origin === origin && req.method === 'GET' && (await site.asset(url.pathname).catch(() => null)))
-      continue
-    outside.push(req.method + ' ' + url.pathname)
-  }
-  assert.deepEqual([...new Set(outside)], [], 'Requests outside the static files and RPC URLs')
-}
 for (const scheme of ['light', 'dark']) {
   test('accessible pending and offline auditor in ' + scheme + ' scheme', async () => {
     if (node) {
@@ -431,7 +423,7 @@ for (const scheme of ['light', 'dark']) {
 }
 
 test('the browser requests only exported files and configured RPC URLs', async () => {
-  await assertRequests(requests, urls)
+  await assertRequests(site, requests, urls)
   assert.deepEqual(site.missing, [], 'Missing static files')
   assert.ok(
     requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),

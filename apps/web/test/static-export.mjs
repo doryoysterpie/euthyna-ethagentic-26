@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -54,4 +55,20 @@ export async function serveExport({ evidenceDir, rpcUrls } = {}) {
     close: () =>
       new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   }
+}
+
+export function logRequests(ctx, log) {
+  ctx.on('request', (req) => log.push({ url: req.url(), method: req.method(), data: req.postData() }))
+}
+
+export async function assertRequests(site, log, endpoints) {
+  const outside = []
+  for (const req of log) {
+    const url = new URL(req.url)
+    if (endpoints.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
+    if (url.origin === site.origin && req.method === 'GET' && (await site.asset(url.pathname).catch(() => null)))
+      continue
+    outside.push(req.method + ' ' + url.pathname)
+  }
+  assert.deepEqual([...new Set(outside)], [], 'Requests outside the static files and RPC URLs')
 }
