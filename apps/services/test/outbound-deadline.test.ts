@@ -1,7 +1,7 @@
 // The outbound client's two deadlines, asserted at the transport itself.
 //
-// The mandate deadline: the clock is read after the log row is written and immediately before the
-// transport call. A store whose log write takes a second (simulated by advancing the clock inside
+// The mandate deadline: the clock is read after the log row is written, in the same transaction,
+// and the transport is called once it commits. A store whose log write takes a second (simulated by advancing the clock inside
 // the INSERT) cannot carry a send past the deadline, and a refused send leaves the counter as it was.
 //
 // The exchange deadline: one abort deadline covers the response and its body. A body that never
@@ -32,7 +32,10 @@ function store(): DatabaseSync {
 function slowLogStore(db: DatabaseSync, clock: ReturnType<typeof manualClock>, seconds: bigint): DatabaseSync {
   return new Proxy(db, {
     get(target, prop, receiver) {
-      if (prop !== 'prepare') return Reflect.get(target, prop, receiver);
+      if (prop !== 'prepare') {
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === 'function' ? v.bind(target) : v;
+      }
       return (sql: string) => {
         const stmt = target.prepare(sql);
         if (!/^\s*INSERT INTO outbound_requests/i.test(sql)) return stmt;

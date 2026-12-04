@@ -1,12 +1,14 @@
 // Every numeric field of a quote policy is checked at save time against the signed type it is
 // written into: fee is the QuoteEnvelope's uint256, and quoteTtlSeconds is a positive safe integer
-// whose quoteExpiry = now + quoteTtlSeconds fits the QuoteEnvelope's uint64. A refused update throws
-// and keeps the previous policy; every accepted policy yields a signed quote from /quote.
+// whose quoteExpiry = now + quoteTtlSeconds fits the QuoteEnvelope's uint64. The save time and the
+// quote time must lie in 0..2^63 - 1. A refused update throws and keeps the previous policy; every
+// accepted policy yields a signed quote from /quote.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { handleQuote, setQuotePolicy, type ProviderServiceDeps } from '../src/provider/service.ts';
 import { readQuotePolicy } from '../src/provider/store.ts';
+import { MAX_SECONDS } from '../src/clock.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { startWorld } from './world.ts';
 
@@ -19,7 +21,6 @@ before(async () => {
 });
 after(() => w.close());
 
-const MAX_UINT64 = (1n << 64n) - 1n;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const FIELDS = ['vendor_id', 'payee_account_ref'];
 const policy = (fee: string, quoteTtlSeconds: unknown) => ({ fee, requiredFields: FIELDS, quoteTtlSeconds });
@@ -48,7 +49,9 @@ test('a refused numeric policy throws, keeps the previous policy, and /quote sti
     ['TTL negative', policy('1', -1)],
     ['TTL fractional', policy('1', 1.5)],
     ['TTL as a string', policy('1', '600')],
-    ['expiry past uint64 at the save time', policy('1', 11), MAX_UINT64 - 10n],
+    ['save time -10 with TTL 1, an expiry of -9', policy('1', 1), -10n],
+    ['save time -1', policy('1', 600), -1n],
+    ['save time 2^63', policy('1', 600), MAX_SECONDS + 1n],
     ['policy not an object', null],
   ];
   for (const [name, raw, at] of refused) {
@@ -113,17 +116,29 @@ function quoteDirect(deps: ProviderServiceDeps) {
   return handleQuote(deps, { mandate: directMandate });
 }
 
-test('/quote at a time when the stored policy would put quoteExpiry past uint64 answers 503 INVALID_QUOTE_POLICY and saves no quote', () => {
-  setQuotePolicy(db(), policy('7', 11), w.clock.nowSeconds());
+test('a save at time 0 and at time 2^63 - 1 is accepted', () => {
+  for (const at of [0n, MAX_SECONDS]) {
+    setQuotePolicy(db(), policy('3', Number.MAX_SAFE_INTEGER), at);
+    assert.deepEqual(readQuotePolicy(db()), policy('3', Number.MAX_SAFE_INTEGER), `save at ${at}`);
+  }
+});
+
+test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and saves no quote; at 0 and 2^63 - 1 it signs a quote', () => {
+  setQuotePolicy(db(), policy('7', Number.MAX_SAFE_INTEGER), w.clock.nowSeconds());
   const quotes = () => Number((db().prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n);
-  const before = quotes();
-  const late: ProviderServiceDeps = {
-    db: db(), clock: { nowSeconds: () => MAX_UINT64 - 10n } as ProviderServiceDeps['clock'], domain: w.domain, pinned: w.pinned,
-    identity: w.pinned.providers.alpha, signerKey: w.keys.alpha,
-  };
-  const r = quoteDirect(late);
-  assert.deepEqual({ status: r.status, body: JSON.parse(r.body) }, { status: 503, body: { code: 'INVALID_QUOTE_POLICY' } });
-  assert.equal(quotes(), before);
-  const onTime = quoteDirect({ ...late, clock: { nowSeconds: () => MAX_UINT64 - 11n } as ProviderServiceDeps['clock'] });
-  assert.equal(onTime.status, 200, 'the last second at which the expiry fits');
+  const at = (t: bigint): ProviderServiceDeps => ({
+    db: db(), clock: { nowSeconds: () => t }, domain: w.domain, pinned: w.pinned, identity: w.pinned.providers.alpha, signerKey: w.keys.alpha,
+  });
+  for (const t of [-10n, -1n, MAX_SECONDS + 1n]) {
+    const before = quotes();
+    const r = quoteDirect(at(t));
+    assert.deepEqual({ status: r.status, body: JSON.parse(r.body) }, { status: 503, body: { code: 'CLOCK_OUT_OF_RANGE' } }, `clock ${t}`);
+    assert.equal(quotes(), before, `clock ${t}: a quote was saved`);
+  }
+  for (const t of [0n, MAX_SECONDS]) {
+    const r = quoteDirect(at(t));
+    assert.equal(r.status, 200, `clock ${t}: ${r.body}`);
+    const q = parseSigned('QuoteEnvelope', JSON.parse(r.body).quote).message;
+    assert.deepEqual([q.quotedAt, q.quoteExpiry], [t, t + BigInt(Number.MAX_SAFE_INTEGER)], `clock ${t}`);
+  }
 });

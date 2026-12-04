@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { invoiceFields, type DeliveryAck, type RecordDomain, type ReleaseReceipt } from '@euthyna/shared';
 import type { Hex } from 'viem';
-import type { Clock } from '../clock.ts';
+import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
@@ -100,7 +100,8 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
       return once(deps.db, outcome.row.orderId, async () => {
         const lookup = await deps.outbound
           .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
-          .catch(() => undefined);
+          .catch((err: unknown) => (err instanceof ClockOutOfRange ? err : undefined));
+        if (lookup instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
         if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
         if (lookup?.status === 404 && codeOf(lookup.body) === 'NO_DELIVERY') return deliver(deps, checked, outcome.row);
         return json(503, { code: 'ACK_LOOKUP_FAILED' });
@@ -134,6 +135,7 @@ async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: Reservat
     res = await deps.outbound.send(row.providerSigner, 'POST', '/deliver', payload, { notAfter: mandate.expiry });
   } catch (err) {
     if (err instanceof DeadlinePassed) return json(403, { code: 'MANDATE_EXPIRED' });
+    if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
     return json(502, { code: 'PROVIDER_UNREACHABLE' });
   }
   if (res.status !== 200) return json(502, { code: 'PROVIDER_REFUSED', providerStatus: res.status });
@@ -161,7 +163,13 @@ function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow,
     return json(502, { code: 'BAD_ACK' });
   }
 
-  const now = deps.clock.nowSeconds();
+  let now: bigint;
+  try {
+    now = readClock(deps.clock);
+  } catch (err) {
+    if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
+    throw err;
+  }
   const receipt: ReleaseReceipt = {
     orderId: row.orderId,
     acceptanceHash: row.acceptanceHash,

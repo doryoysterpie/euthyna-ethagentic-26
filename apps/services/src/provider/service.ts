@@ -14,10 +14,10 @@ import {
   type VerificationResult,
 } from '@euthyna/shared';
 import { bytesToHex, type Hex } from 'viem';
-import type { Clock } from '../clock.ts';
+import { ClockOutOfRange, MAX_SECONDS, MIN_SECONDS, readClock, type Clock } from '../clock.ts';
 import type { Pinned, ProviderIdentity } from '../config.ts';
 import { commitmentFromLeaves, isFieldName, leafFor, type FieldValue } from '../records/leaves.ts';
-import { digestOf, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
+import { digestOf, fitsUint, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
 import { pairMatches } from './directory.ts';
 import {
   findOrCreateDelivery,
@@ -63,24 +63,33 @@ class Refused extends Error {
 }
 
 const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
+
+/** Reads the clock inside a write transaction; out of range, the transaction rolls back with 503 CLOCK_OUT_OF_RANGE. */
+function clockOrRefuse(clock: Clock): bigint {
+  try {
+    return readClock(clock);
+  } catch (err) {
+    if (err instanceof ClockOutOfRange) throw new Refused(503, 'CLOCK_OUT_OF_RANGE');
+    throw err;
+  }
+}
 const random32 = (): Hex => bytesToHex(randomBytes(32));
 
-const MAX_UINT64 = (1n << 64n) - 1n;
-const MAX_UINT256 = (1n << 256n) - 1n;
 
 /** The fields the provider's check reads; a quote policy must require every one of them. */
 export const CHECK_INPUTS: readonly FieldName[] = ['vendor_id', 'payee_account_ref'];
 
 /**
  * Parses a quote policy and checks every numeric field against the signed type it is written into:
- * fee is the QuoteEnvelope's uint256 fee; quoteTtlSeconds is a positive safe integer, and with `now`
- * given, quoteExpiry = now + quoteTtlSeconds must fit the QuoteEnvelope's uint64.
+ * fee is the QuoteEnvelope's uint256 fee; quoteTtlSeconds is a positive safe integer. With `now`
+ * given, now (the quotedAt) must lie in MIN_SECONDS..MAX_SECONDS and quoteExpiry = now +
+ * quoteTtlSeconds must fit the QuoteEnvelope's uint64.
  */
 export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
   const p = raw as { fee?: unknown; requiredFields?: unknown; quoteTtlSeconds?: unknown };
   if (typeof p.fee !== 'string' || !/^[0-9]+$/.test(p.fee)) throw new Error('policy.fee must be a decimal string');
-  if (BigInt(p.fee) > MAX_UINT256) throw new Error('policy.fee must fit uint256');
+  if (!fitsUint('uint256', BigInt(p.fee))) throw new Error('policy.fee must fit uint256');
   if (!Array.isArray(p.requiredFields) || p.requiredFields.length === 0 || !p.requiredFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.requiredFields must be a non-empty list of invoice field names');
   }
@@ -90,7 +99,10 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
   if (typeof p.quoteTtlSeconds !== 'number' || !Number.isSafeInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
   }
-  if (now !== undefined && now + BigInt(p.quoteTtlSeconds) > MAX_UINT64) {
+  if (now !== undefined && (now < MIN_SECONDS || now > MAX_SECONDS)) {
+    throw new Error(`the clock reads ${now}, outside ${MIN_SECONDS}..${MAX_SECONDS}`);
+  }
+  if (now !== undefined && !fitsUint('uint64', now + BigInt(p.quoteTtlSeconds))) {
     throw new Error('policy.quoteTtlSeconds must keep quoteExpiry within uint64');
   }
   return {
@@ -124,7 +136,13 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
   const stored = readQuotePolicy<unknown>(deps.db);
   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
-  const now = deps.clock.nowSeconds();
+  let now: bigint;
+  try {
+    now = readClock(deps.clock);
+  } catch (err) {
+    if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
+    throw err;
+  }
   let policy: QuotePolicy;
   try {
     policy = parseQuotePolicy(stored, now);
@@ -252,7 +270,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
         releaseRequestHash,
         releasedFieldsCommit: released,
         recordCommitment: mandate.recordCommitment,
-        ackedAt: deps.clock.nowSeconds(),
+        ackedAt: clockOrRefuse(deps.clock),
       };
       const signed = signRecord(domain, 'DeliveryAck', ack, deps.signerKey);
       return {
@@ -302,7 +320,7 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
 
       const verdictCode = pairMatches(vendor, account) ? MATCH : MISMATCH;
       const resultOutcomeSalt = random32();
-      const now = deps.clock.nowSeconds();
+      const now = clockOrRefuse(deps.clock);
       const message: VerificationResult = {
         orderId: r.orderId,
         releaseReceiptHash: digestOf(domain, 'ReleaseReceipt', r),

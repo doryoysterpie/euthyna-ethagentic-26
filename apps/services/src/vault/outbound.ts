@@ -1,15 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Clock } from '../clock.ts';
+import { readClock, type Clock } from '../clock.ts';
+import { writeTransaction } from '../store.ts';
 import { lookupRoute } from './routes.ts';
 
 // The release service's one outbound client. Every call to a provider goes through `send`,
 // which takes a provider signer (never a URL), resolves the destination from the route table,
 // and logs the request in outbound_requests before it leaves. The log is the request counter.
 //
-// Order of a send: the payload is serialized, the log row is written, then the clock is read, and
-// the transport is called straight after that read with nothing that can block in between. With
-// `notAfter`, a read later than `notAfter` deletes the log row and throws DeadlinePassed, so a
-// refused send is not counted and nothing leaves. The row's sent_at is the time read.
+// Order of a send: the payload is serialized; inside one write transaction the log row is written,
+// then the clock is read; the transaction commits and the transport is called. With `notAfter`, a
+// read later than `notAfter` rolls the transaction back and throws DeadlinePassed; a read outside
+// 0..2^63 - 1 rolls it back and throws ClockOutOfRange. A refused send writes nothing, is not
+// counted, and nothing leaves. The row's sent_at is the time read.
 //
 // One abort deadline, `timeoutMs` of wall time from the transport call, covers the whole exchange:
 // the response and the reading of its body. When it passes the send throws ExchangeTimeout.
@@ -51,7 +53,6 @@ export function createOutboundClient(
   const insert = db.prepare(
     'INSERT INTO outbound_requests (provider_signer, method, path, body_bytes, sent_at) VALUES (?, ?, ?, ?, -1)',
   );
-  const remove = db.prepare('DELETE FROM outbound_requests WHERE id = ?');
   const stamp = db.prepare('UPDATE outbound_requests SET sent_at = ? WHERE id = ?');
   return {
     async send(providerSigner, method, path, body, options = {}) {
@@ -69,15 +70,16 @@ export function createOutboundClient(
         init.body = payload;
         init.headers = { 'content-type': 'application/json' };
       }
-      const logged = insert.run(route.providerSigner, method, url.pathname, payload === undefined ? 0 : Buffer.byteLength(payload));
-      const id = Number(logged.lastInsertRowid);
-
-      // The deadline read, then the transport call: nothing between them can block.
-      const now = clock.nowSeconds();
-      if (options.notAfter !== undefined && now > options.notAfter) {
-        remove.run(id);
-        throw new DeadlinePassed(`deadline ${options.notAfter} passed at ${now}`);
-      }
+      // The log row, then the deadline read, in one transaction; then the transport call.
+      const now = writeTransaction(db, () => {
+        const logged = insert.run(route.providerSigner, method, url.pathname, payload === undefined ? 0 : Buffer.byteLength(payload));
+        const read = readClock(clock);
+        if (options.notAfter !== undefined && read > options.notAfter) {
+          throw new DeadlinePassed(`deadline ${options.notAfter} passed at ${read}`);
+        }
+        stamp.run(read, Number(logged.lastInsertRowid));
+        return read;
+      });
       const exchange = Promise.resolve(fetchImpl(url, init)).then(async (res) => ({ status: res.status, body: await res.text() }));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const expired = new Promise<never>((_, reject) => {
@@ -89,7 +91,6 @@ export function createOutboundClient(
       });
 
       try {
-        stamp.run(now, id);
         return await Promise.race([exchange, expired]);
       } finally {
         clearTimeout(timer);
