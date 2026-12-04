@@ -529,6 +529,10 @@ const rows: Row[] = [
     setup: async () => { const o = await w.freshOrder(); return post(B('/quote'), { mandate: signedToWire('Mandate', signRecord(w.domain, 'Mandate', o.mandate.message, stranger)) }); },
   },
   {
+    handler: 'POST /quote', name: 'a mandate issued after the provider\'s clock', ...refusal(403, 'TIMESTAMP_ORDER'),
+    setup: async () => { const o = await w.freshOrder(); return post(B('/quote'), { mandate: signedToWire('Mandate', w.signMandate({ ...o.mandate.message, issuedAt: w.clock.nowSeconds() + 1n })) }); },
+  },
+  {
     handler: 'POST /quote', name: 'no quote policy stored', ...refusal(503, 'NO_QUOTE_POLICY'),
     setup: async () => {
       const o = await w.freshOrder();
@@ -586,6 +590,15 @@ const rows: Row[] = [
     handler: 'POST /deliver', name: 'acceptance selecting this provider\'s quote for another order', ...refusal(403, 'NOT_OUR_QUOTE'),
     setup: async () => { const o = await w.freshOrder(); const other = await w.freshOrder(); return post(B('/deliver'), deliverBody(o, { winner: other.qb.quote })); },
   },
+  {
+    handler: 'POST /deliver', name: 'a second bank-signed mandate for the same order, which this provider\'s quote does not name', ...refusal(403, 'BINDING_MISMATCH'),
+    setup: async () => { const o = await w.freshOrder(); const second = w.signMandate({ ...o.mandate.message, maxFee: o.mandate.message.maxFee + 1n }); return post(B('/deliver'), deliverBody(o, { mandate: second })); },
+  },
+  { handler: 'POST /deliver', name: 'an acceptance agreeing a fee other than the quote\'s', ...refusal(403, 'FEE_MISMATCH'), setup: async () => { const o = await w.freshOrder(); return post(B('/deliver'), deliverBody(o, { acceptance: { agreedFee: o.qb.quote.message.fee - 1n } })); } },
+  { handler: 'POST /deliver', name: 'an acceptance paying another address', ...refusal(403, 'RECIPIENT_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { acceptance: { payoutRecipient: '0x0000000000000000000000000000000000000009' } })) },
+  { handler: 'POST /deliver', name: 'an acceptance dated before the quote', ...refusal(403, 'TIMESTAMP_ORDER'), setup: async () => { const o = await w.freshOrder(); return post(B('/deliver'), deliverBody(o, { acceptance: { acceptedAt: o.qb.quote.message.quotedAt - 1n } })); } },
+  { handler: 'POST /deliver', name: 'a release request dated before the acceptance', ...refusal(403, 'TIMESTAMP_ORDER'), setup: async () => { const o = await w.freshOrder(); const t = w.clock.nowSeconds(); return post(B('/deliver'), deliverBody(o, { acceptance: { acceptedAt: t }, request: { requestedAt: t - 1n } })); } },
+  { handler: 'POST /deliver', name: 'an acceptance dated after the quote expired', ...refusal(403, 'QUOTE_EXPIRED'), setup: async () => { const o = await w.freshOrder(); const t = o.qb.quote.message.quoteExpiry + 1n; return post(B('/deliver'), deliverBody(o, { acceptance: { acceptedAt: t }, request: { requestedAt: t } })); } },
   { handler: 'POST /deliver', name: 'a field index with no field', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], index: 99 }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'a field name not at its index', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], name: f[1]!.name }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'a field value that does not reproduce its leaf', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], value: 'other' }, f[1]] }); } },
@@ -620,6 +633,9 @@ const rows: Row[] = [
     handler: 'POST /verify', name: `receipt for ${name}`, ...refusal(403, 'BINDING_MISMATCH'),
     setup: async () => { const v = await verifiedOrder(); return post(B('/verify'), { receipt: resignReceipt(v.receipt, ch) }); },
   })),
+  { handler: 'POST /verify', name: 'receipt for another release request', ...refusal(403, 'BINDING_MISMATCH'), setup: async () => { const v = await verifiedOrder(); return post(B('/verify'), { receipt: resignReceipt(v.receipt, { releaseRequestHash: OTHER }) }); } },
+  { handler: 'POST /verify', name: 'receipt authorized after the acknowledgement', ...refusal(403, 'TIMESTAMP_ORDER'), setup: async () => { const v = await verifiedOrder(); return post(B('/verify'), { receipt: resignReceipt(v.receipt, { authorizedAt: v.receipt.message.releasedAt + 1n, releasedAt: v.receipt.message.releasedAt + 1n }) }); } },
+  { handler: 'POST /verify', name: 'receipt released before the acknowledgement', ...refusal(403, 'TIMESTAMP_ORDER'), setup: async () => { const v = await verifiedOrder(); return post(B('/verify'), { receipt: resignReceipt(v.receipt, { authorizedAt: v.receipt.message.authorizedAt - 2n, releasedAt: v.receipt.message.authorizedAt - 1n }) }); } },
   ...(['vendor_id', 'payee_account_ref'] as const).map((dropped): Row => ({
     handler: 'POST /verify', name: `a stored delivery without ${dropped}`, ...refusal(422, 'CHECK_FIELDS_MISSING'),
     setup: async () => {

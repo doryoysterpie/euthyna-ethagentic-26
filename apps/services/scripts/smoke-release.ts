@@ -6,18 +6,25 @@
 // a field value or a value salt.
 //
 // Every step runs inside a named stage. A stage that gets a status other than 200, a body it cannot
-// read, a transport error, or no eligible provider ends the run with exit 1 and prints that stage.
+// read, a transport error, a record that fails a check, or no eligible provider ends the run with
+// exit 1 and prints that stage, with the check's code and subject when a check failed.
+// The checks (src/buyer/checks.ts) are the repository verifier's, applied as each record arrives:
+// the mandate and its allowed-field opening before any quote is requested; each quote and its
+// opening, chosen or not, before one is chosen; the acknowledgement and the receipt, and every link
+// between them and what the buyer signed, before the release stage passes; the verification
+// result and its outcome opening before it is forwarded.
 // The run exits 0 only when the bank status is terminal: CHECK_MATCHED or HOLD_FOR_MANUAL_CALLBACK.
 // The signed release body is written to the buyer's store before the first POST /release. If a
 // body is already stored for the order, as after a restart, those exact bytes are sent again and
 // nothing is signed.
 
-import { commitFieldSet, consideredQuotesRoot, type FieldName, type OrderAcceptance, type ReleaseRequest } from '@euthyna/shared';
+import { commitFieldSet, consideredQuotesRoot, type OrderAcceptance, type ReleaseRequest } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { CheckFailure, checkMandate, checkQuote, checkRelease, checkResult, eligible, releaseContext, type MandateView, type Quoted } from '../src/buyer/checks.ts';
 import { migrateBuyerStore, readStoredRelease, storeRelease } from '../src/buyer/release-store.ts';
 import { clockFromEnv, readClock } from '../src/clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../src/config.ts';
-import { digestOf, parseSigned, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
+import { digestOf, signedToWire, signRecord } from '../src/records/wire.ts';
 import { storePath } from '../src/roles.ts';
 import { openStore } from '../src/store.ts';
 
@@ -63,7 +70,12 @@ async function stage<T>(name: string, work: () => Promise<T> | T): Promise<T> {
   try {
     return await work();
   } catch (err) {
-    const detail = err instanceof StageFailure ? err.detail : { error: err instanceof Error ? `${err.name}: ${err.message}${err.cause instanceof Error ? ` (${err.cause.message})` : ''}` : String(err) };
+    const detail =
+      err instanceof StageFailure
+        ? err.detail
+        : err instanceof CheckFailure
+          ? { code: err.code, subject: err.subject }
+          : { error: err instanceof Error ? `${err.name}: ${err.message}${err.cause instanceof Error ? ` (${err.cause.message})` : ''}` : String(err) };
     console.log(JSON.stringify({ orderId, failedStage: name, ...detail }));
     process.exit(1);
   }
@@ -71,9 +83,9 @@ async function stage<T>(name: string, work: () => Promise<T> | T): Promise<T> {
 
 const TERMINAL = ['CHECK_MATCHED', 'HOLD_FOR_MANUAL_CALLBACK'];
 
-const { domain, clock, buyerKey } = await stage('configuration', () => {
+const { domain, clock, pinned, buyerKey } = await stage('configuration', () => {
   const pinned = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json');
-  return { domain: domainFromEnv(), clock: clockFromEnv(), buyerKey: keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent) };
+  return { domain: domainFromEnv(), clock: clockFromEnv(), pinned, buyerKey: keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent) };
 });
 
 const store = await stage('open the buyer store', () => {
@@ -84,37 +96,26 @@ const store = await stage('open the buyer store', () => {
 
 /** Takes quotes, chooses, and signs the acceptance and the release request; returns the body to send. */
 async function signRelease(): Promise<{ provider: 'alpha' | 'beta'; body: string }> {
-  const { view, mandate } = await stage('mandate', async () => {
-    const v = JSON.parse(expectOk(await call(`${VAULT}/orders/${orderId}/mandate`)).text) as { mandate: unknown; allowedFields: FieldName[] };
-    return { view: v, mandate: parseSigned('Mandate', v.mandate) };
-  });
-
-  const quotes: Array<{ name: 'alpha' | 'beta'; quote: Signed<'QuoteEnvelope'>; requiredFields: FieldName[]; quoteFieldsSalt: Hex }> = [];
+  const m = await stage('mandate', async () => checkMandate(domain, pinned, orderId, JSON.parse(expectOk(await call(`${VAULT}/orders/${orderId}/mandate`)).text)));
+  const quotes: Quoted[] = [];
   for (const name of ['alpha', 'beta'] as const) {
     quotes.push(
-      await stage(`quote from ${name}`, async () => {
-        const res = expectOk(await call(`${PROVIDERS[name]}/quote`, { mandate: view.mandate }));
-        const body = JSON.parse(res.text) as { quote: unknown; opening: { requiredFields: FieldName[]; quoteFieldsSalt: Hex } };
-        return { name, quote: parseSigned('QuoteEnvelope', body.quote), ...body.opening };
-      }),
+      await stage(`quote from ${name}`, async () => checkQuote(domain, pinned, name, m, JSON.parse(expectOk(await call(`${PROVIDERS[name]}/quote`, { mandate: m.wire })).text))),
     );
   }
-  const compliant = quotes
-    .filter((q) => q.quote.message.fee <= mandate.message.maxFee && q.requiredFields.every((n) => view.allowedFields.includes(n)))
-    .sort((a, b) => (a.quote.message.fee < b.quote.message.fee ? -1 : 1));
   const winner = await stage('choose a provider', () => {
+    const now = readClock(clock);
+    const compliant = quotes.filter((q) => eligible(pinned, m, q, now)).sort((a, b) => (a.quote.message.fee < b.quote.message.fee ? -1 : 1));
     if (compliant[0] === undefined) throw new StageFailure({ outcome: 'NO_ELIGIBLE_PROVIDER' });
     return compliant[0];
   });
-  return stage('sign the release', () => signFor(mandate, view, quotes, winner));
+  return stage('sign the release', () => signFor(m, quotes, winner));
 }
 
-type Quoted = { name: 'alpha' | 'beta'; quote: Signed<'QuoteEnvelope'>; requiredFields: FieldName[]; quoteFieldsSalt: Hex };
-
-function signFor(mandate: Signed<'Mandate'>, view: { mandate: unknown }, quotes: Quoted[], winner: Quoted): { provider: 'alpha' | 'beta'; body: string } {
+function signFor(m: MandateView, quotes: Quoted[], winner: Quoted): { provider: 'alpha' | 'beta'; body: string } {
   const acceptance: OrderAcceptance = {
-    orderId,
-    mandateHash: digestOf(domain, 'Mandate', mandate.message),
+    orderId: m.mandate.message.orderId,
+    mandateHash: m.digest,
     selectedQuoteHash: digestOf(domain, 'QuoteEnvelope', winner.quote.message),
     consideredQuotesRoot: consideredQuotesRoot(quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.quote.message))),
     agreedFee: winner.quote.message.fee,
@@ -123,13 +124,13 @@ function signFor(mandate: Signed<'Mandate'>, view: { mandate: unknown }, quotes:
   };
   const signedAcceptance = signRecord(domain, 'OrderAcceptance', acceptance, buyerKey);
   const request: ReleaseRequest = {
-    orderId,
+    orderId: m.mandate.message.orderId,
     acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
     requestedFieldsCommit: commitFieldSet(winner.quoteFieldsSalt, winner.requiredFields),
     requestedAt: readClock(clock),
   };
   const releaseBody = {
-    mandate: view.mandate,
+    mandate: m.wire,
     quotes: quotes.map((q) => signedToWire('QuoteEnvelope', q.quote)),
     acceptance: signedToWire('OrderAcceptance', signedAcceptance),
     releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, buyerKey)),
@@ -142,22 +143,23 @@ function signFor(mandate: Signed<'Mandate'>, view: { mandate: unknown }, quotes:
 const saved = await stage('read the stored release', () => readStoredRelease(store, orderId));
 const signed = saved ?? (await signRelease());
 const release = saved ?? (await stage('store the release', () => storeRelease(store, orderId, signed)));
-const winnerName = release.provider as 'alpha' | 'beta';
-const fee = await stage('read the stored release', () => parseSigned('OrderAcceptance', (JSON.parse(release.body) as { acceptance: unknown }).acceptance).message.agreedFee);
+const ctx = await stage('check the release body', () => {
+  if (release.provider !== 'alpha' && release.provider !== 'beta') throw new StageFailure({ provider: release.provider });
+  return releaseContext(domain, pinned, release.provider, release.body);
+});
 
-const { released, receipt, receiptDigest } = await stage('release', async () => {
+const { released, checked } = await stage('release', async () => {
   const r = expectOk(await send(`${VAULT}/release`, release.body));
-  const rc = (JSON.parse(r.text) as { receipt: unknown }).receipt;
-  return { released: r, receipt: rc, receiptDigest: digestOf(domain, 'ReleaseReceipt', parseSigned('ReleaseReceipt', rc).message) };
+  return { released: r, checked: checkRelease(domain, pinned, ctx, JSON.parse(r.text)) };
 });
 const retried = await stage('release retry', async () => expectOk(await send(`${VAULT}/release`, release.body)));
 await stage('release retry with the same bytes', () => {
   if (retried.text !== released.text) throw new StageFailure({ body: retried.text });
 });
 const verified = await stage('verify', async () => {
-  const r = expectOk(await call(`${PROVIDERS[winnerName]}/verify`, { receipt }));
+  const r = expectOk(await call(`${PROVIDERS[ctx.winner]}/verify`, { receipt: signedToWire('ReleaseReceipt', checked.receipt) }));
   const v = JSON.parse(r.text) as { result: unknown; opening: unknown };
-  parseSigned('VerificationResult', v.result);
+  checkResult(domain, pinned, ctx, checked, v);
   return { status: r.status, result: v.result, opening: v.opening };
 });
 const recorded = await stage('result', async () => expectOk(await call(`${VAULT}/orders/${orderId}/result`, { result: verified.result, opening: verified.opening })));
@@ -171,13 +173,13 @@ const bankStatus = await stage('bank status present', () => {
 console.log(
   JSON.stringify({
     orderId,
-    winner: winnerName,
-    fee: fee.toString(),
+    winner: ctx.winner,
+    fee: ctx.acceptance.message.agreedFee.toString(),
     replayed: saved !== undefined,
     release: released.status,
     releaseResponseKeys: Object.keys(JSON.parse(released.text)).sort(),
     retrySameBytes: retried.text === released.text,
-    receiptDigest,
+    receiptDigest: checked.receiptDigest,
     verify: verified.status,
     resultRecorded: recorded.status,
     bankStatus,

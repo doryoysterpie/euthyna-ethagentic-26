@@ -143,6 +143,7 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
     if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
     throw err;
   }
+  if (now < mandate.message.issuedAt) return json(403, { code: 'TIMESTAMP_ORDER' });
   let policy: QuotePolicy;
   try {
     policy = parseQuotePolicy(stored, now);
@@ -243,6 +244,20 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
       const quote = parseSigned('QuoteEnvelope', JSON.parse(own.quoteJson)).message;
       const opening = JSON.parse(own.openingJson) as { quoteFieldsSalt: Hex };
 
+      // The checks the repository verifier makes on the quote, acceptance and request
+      // (packages/verifier/src/local.ts), made before any field is read: the quote names the
+      // presented mandate; the acceptance agrees the quote's fee, within the cap, and pays this
+      // provider's pinned address; the signed times are in order and within the quote's life.
+      if (quote.mandateHash !== mandateHash) throw new Refused(403, 'BINDING_MISMATCH');
+      if (acceptance.agreedFee !== quote.fee || quote.fee > mandate.maxFee) throw new Refused(403, 'FEE_MISMATCH');
+      if (acceptance.payoutRecipient !== deps.identity.payout || quote.payoutRecipient !== deps.identity.payout) {
+        throw new Refused(403, 'RECIPIENT_MISMATCH');
+      }
+      if (!(mandate.issuedAt <= quote.quotedAt && quote.quotedAt <= acceptance.acceptedAt && acceptance.acceptedAt <= request.requestedAt)) {
+        throw new Refused(403, 'TIMESTAMP_ORDER');
+      }
+      if (acceptance.acceptedAt > quote.quoteExpiry) throw new Refused(403, 'QUOTE_EXPIRED');
+
       // Each disclosed value must reproduce its leaf, and the nine leaves the signed root.
       for (const f of parsed.fields) {
         let leaf: Hex;
@@ -302,10 +317,12 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
   if (
     r.deliveryAckHash !== digestOf(domain, 'DeliveryAck', ack) ||
     r.orderId !== delivery.orderId ||
+    r.releaseRequestHash !== ack.releaseRequestHash ||
     r.releasedFieldsCommit !== ack.releasedFieldsCommit
   ) {
     return json(403, { code: 'BINDING_MISMATCH' });
   }
+  if (!(r.authorizedAt <= ack.ackedAt && ack.ackedAt <= r.releasedAt)) return json(403, { code: 'TIMESTAMP_ORDER' });
 
   try {
     const { result } = findOrCreateResult(deps.db, r.deliveryId, (stored) => {
