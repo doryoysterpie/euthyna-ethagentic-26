@@ -43,18 +43,26 @@ async function send(url: string, text?: string): Promise<{ status: number; text:
   return { status: res.status, text: await res.text() };
 }
 
+/** Every response goes through here: a stage whose status is not 200 ends the run with exit 1. */
+function expectOk(stage: string, res: { status: number; text: string }): { status: number; text: string } {
+  if (res.status !== 200) {
+    console.log(JSON.stringify({ orderId, failedStage: stage, status: res.status, body: res.text }));
+    process.exit(1);
+  }
+  return res;
+}
+
 const store = openStore(storePath(process.env.DATA_DIR ?? '/data', 'buyer-agent'));
 migrateBuyerStore(store);
 
 /** Takes quotes, chooses, and signs the acceptance and the release request; returns the body to send. */
 async function signRelease(): Promise<{ provider: 'alpha' | 'beta'; body: string }> {
-  const view = JSON.parse((await call(`${VAULT}/orders/${orderId}/mandate`)).text) as { mandate: unknown; allowedFields: FieldName[] };
+  const view = JSON.parse(expectOk('mandate', await call(`${VAULT}/orders/${orderId}/mandate`)).text) as { mandate: unknown; allowedFields: FieldName[] };
   const mandate = parseSigned('Mandate', view.mandate);
 
   const quotes: Array<{ name: 'alpha' | 'beta'; quote: Signed<'QuoteEnvelope'>; requiredFields: FieldName[]; quoteFieldsSalt: Hex }> = [];
   for (const name of ['alpha', 'beta'] as const) {
-    const res = await call(`${PROVIDERS[name]}/quote`, { mandate: view.mandate });
-    if (res.status !== 200) throw new Error(`quote from ${name}: ${res.status} ${res.text}`);
+    const res = expectOk(`quote from ${name}`, await call(`${PROVIDERS[name]}/quote`, { mandate: view.mandate }));
     const body = JSON.parse(res.text) as { quote: unknown; opening: { requiredFields: FieldName[]; quoteFieldsSalt: Hex } };
     quotes.push({ name, quote: parseSigned('QuoteEnvelope', body.quote), ...body.opening });
   }
@@ -99,17 +107,16 @@ const release = saved ?? storeRelease(store, orderId, await signRelease());
 const winnerName = release.provider as 'alpha' | 'beta';
 const fee = parseSigned('OrderAcceptance', (JSON.parse(release.body) as { acceptance: unknown }).acceptance).message.agreedFee;
 
-const released = await send(`${VAULT}/release`, release.body);
-const retried = await send(`${VAULT}/release`, release.body);
-if (released.status !== 200) {
-  console.log(JSON.stringify({ orderId, winner: winnerName, release: released.status, body: JSON.parse(released.text) }));
-  process.exit(1);
-}
+const released = expectOk('release', await send(`${VAULT}/release`, release.body));
+const retried = expectOk('release retry', await send(`${VAULT}/release`, release.body));
+if (retried.text !== released.text) expectOk('release retry with the same bytes', { status: 0, text: retried.text });
 const { receipt } = JSON.parse(released.text) as { receipt: unknown; ack: unknown };
-const verified = await call(`${PROVIDERS[winnerName]}/verify`, { receipt });
+const verified = expectOk('verify', await call(`${PROVIDERS[winnerName]}/verify`, { receipt }));
 const { result, opening } = JSON.parse(verified.text) as { result: unknown; opening: unknown };
-const recorded = await call(`${VAULT}/orders/${orderId}/result`, { result, opening });
-const status = JSON.parse((await call(`${VAULT}/orders/${orderId}/status`)).text) as { status: string };
+const recorded = expectOk('result', await call(`${VAULT}/orders/${orderId}/result`, { result, opening }));
+const statusRes = expectOk('status', await call(`${VAULT}/orders/${orderId}/status`));
+const status = JSON.parse(statusRes.text) as { status?: unknown };
+if (typeof status.status !== 'string' || status.status === '') expectOk('bank status present', { status: 0, text: statusRes.text });
 
 console.log(
   JSON.stringify({
