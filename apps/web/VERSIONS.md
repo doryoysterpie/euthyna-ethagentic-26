@@ -1,0 +1,29 @@
+# Tool versions
+
+~~~text
+$ node --version
+v26.14.0
+$ pnpm --version
+11.10.0
+$ pnpm exec next --version
+Next.js v16.5.0
+$ pnpm exec tsc --version
+Version 7.0.2
+$ pnpm exec playwright --version
+Version 1.65.2
+$ forge --version
+forge Version: 1.7.1
+Commit SHA: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8
+Build Timestamp: 2026-05-08T07:54:31.470926000Z (1778226871)
+Build Profile: dist
+$ anvil --version
+anvil Version: 1.7.1
+Commit SHA: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8
+Build Timestamp: 2026-05-08T07:54:31.470926000Z (1778226871)
+Build Profile: dist
+~~~
+
+~~~text
+$ node -p 'require("axe-core").version'
+4.14.1
+~~~
