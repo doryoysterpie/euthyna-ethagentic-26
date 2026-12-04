@@ -65,20 +65,33 @@ class Refused extends Error {
 const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
 const random32 = (): Hex => bytesToHex(randomBytes(32));
 
+const MAX_UINT64 = (1n << 64n) - 1n;
+const MAX_UINT256 = (1n << 256n) - 1n;
+
 /** The fields the provider's check reads; a quote policy must require every one of them. */
 export const CHECK_INPUTS: readonly FieldName[] = ['vendor_id', 'payee_account_ref'];
 
-export function parseQuotePolicy(raw: unknown): QuotePolicy {
+/**
+ * Parses a quote policy and checks every numeric field against the signed type it is written into:
+ * fee is the QuoteEnvelope's uint256 fee; quoteTtlSeconds is a positive safe integer, and with `now`
+ * given, quoteExpiry = now + quoteTtlSeconds must fit the QuoteEnvelope's uint64.
+ */
+export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
   const p = raw as { fee?: unknown; requiredFields?: unknown; quoteTtlSeconds?: unknown };
   if (typeof p.fee !== 'string' || !/^[0-9]+$/.test(p.fee)) throw new Error('policy.fee must be a decimal string');
+  if (BigInt(p.fee) > MAX_UINT256) throw new Error('policy.fee must fit uint256');
   if (!Array.isArray(p.requiredFields) || p.requiredFields.length === 0 || !p.requiredFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.requiredFields must be a non-empty list of invoice field names');
   }
   if (!CHECK_INPUTS.every((n) => (p.requiredFields as string[]).includes(n))) {
     throw new Error(`policy.requiredFields must include every check input: ${CHECK_INPUTS.join(', ')}`);
   }
-  if (typeof p.quoteTtlSeconds !== 'number' || !Number.isInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
-    throw new Error('policy.quoteTtlSeconds must be a positive integer');
+  if (typeof p.quoteTtlSeconds !== 'number' || !Number.isSafeInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
+    throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
+  }
+  if (now !== undefined && now + BigInt(p.quoteTtlSeconds) > MAX_UINT64) {
+    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry within uint64');
   }
   return {
     fee: BigInt(p.fee),
@@ -87,9 +100,12 @@ export function parseQuotePolicy(raw: unknown): QuotePolicy {
   };
 }
 
-/** Replaces the runtime quote policy after validating it; the next /quote uses it. */
-export function setQuotePolicy(db: DatabaseSync, raw: unknown): void {
-  parseQuotePolicy(raw);
+/**
+ * Replaces the runtime quote policy after validating it at `now` (default: the wall clock); the next
+ * /quote uses it. A refused policy throws and leaves the stored policy as it was.
+ */
+export function setQuotePolicy(db: DatabaseSync, raw: unknown, now: bigint = BigInt(Math.floor(Date.now() / 1000))): void {
+  parseQuotePolicy(raw, now);
   writeQuotePolicy(db, raw);
 }
 
@@ -108,15 +124,15 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
   const stored = readQuotePolicy<unknown>(deps.db);
   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
+  const now = deps.clock.nowSeconds();
   let policy: QuotePolicy;
   try {
-    policy = parseQuotePolicy(stored);
+    policy = parseQuotePolicy(stored, now);
   } catch {
     return json(503, { code: 'INVALID_QUOTE_POLICY' });
   }
 
   const quoteFieldsSalt = random32();
-  const now = deps.clock.nowSeconds();
   const message: QuoteEnvelope = {
     orderId: mandate.message.orderId,
     mandateHash: digestOf(deps.domain, 'Mandate', mandate.message),
