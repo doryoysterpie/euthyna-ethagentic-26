@@ -145,9 +145,9 @@ try {
   };
   const manifestOut = join(contractsDir, 'deployment-manifest.sepolia.json');
   rmSync(manifestOut, { force: true });
-  const deploy = run('forge', ['script', 'script/DeploySepolia.s.sol:DeploySepolia', '--rpc-url', rpc, '--broadcast', '--slow'], { cwd: contractsDir, env: deployEnv });
+  const deploy = run('forge', ['script', 'script/DeploySepolia.s.sol:DeploySepolia', '--rpc-url', rpc, '--broadcast', '--slow', '--skip-simulation'], { cwd: contractsDir, env: deployEnv });
   const deployed = deploy.status === 0 && existsSync(manifestOut);
-  note('deploy', deployed, deployed ? 'forge script script/DeploySepolia.s.sol:DeploySepolia --rpc-url <rpc> --broadcast --slow' : deploy.stderr.trim().split('\n').slice(-3).join(' | '));
+  note('deploy', deployed, deployed ? 'forge script script/DeploySepolia.s.sol:DeploySepolia --rpc-url <rpc> --broadcast --slow --skip-simulation' : deploy.stderr.trim().split('\n').slice(-3).join(' | '));
   if (!deployed) throw new Error('deployment failed');
   const manifestName = mode === 'fork' ? 'deployment-manifest.sepolia-fork.json' : 'deployment-manifest.sepolia.json';
   const manifestPath = join(outDir, manifestName);
