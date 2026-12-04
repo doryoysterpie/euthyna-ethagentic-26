@@ -4,8 +4,13 @@
 // The payout keys go to a host-only file that no container mounts.
 // Public addresses are written to docker/addresses.json, which is committed.
 // Private keys are never printed. Existing secrets files are kept unless --force is given.
+// Runs are serialized by an exclusive lock file in docker/secrets/; the existence check is made
+// again under the lock, and without --force each secrets file is created exclusively, so two runs
+// on a fresh clone give one complete set and one refusal. addresses.json is written last, through
+// a temporary file renamed into place. KEYS_GENERATE_HOLD_MS pauses after the first check, for the
+// overlapping-runs test.
 
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import type { Hex } from 'viem';
@@ -42,17 +47,54 @@ const files: ReadonlyArray<{ name: string; keys: readonly Key[] }> = [
   { name: 'payout-keys.host.env', keys: [alphaPayout, betaPayout] },
 ];
 
-const existing = files.map((f) => join(secretsDir, f.name)).filter((p) => existsSync(p));
-if (existing.length > 0 && !force) {
-  console.error('Refusing to overwrite existing key material; pass --force to replace it:');
-  for (const p of existing) console.error(`  ${p}`);
-  process.exit(1);
+const paths = files.map((f) => join(secretsDir, f.name));
+function refuseIfExisting(): void {
+  const existing = paths.filter((p) => existsSync(p));
+  if (existing.length > 0 && !force) {
+    console.error('Refusing to overwrite existing key material; pass --force to replace it:');
+    for (const p of existing) console.error(`  ${p}`);
+    process.exit(1);
+  }
 }
 
+refuseIfExisting();
+const hold = Number(process.env.KEYS_GENERATE_HOLD_MS ?? 0);
+if (hold > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, hold);
+
 mkdirSync(secretsDir, { recursive: true });
+const lockPath = join(secretsDir, '.keys-generate.lock');
+
+/** Takes the lock, waiting up to 30 s for another run; a lock whose process has exited is taken over. */
+function lock(): void {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      const fd = openSync(lockPath, 'wx', 0o600);
+      writeFileSync(fd, String(process.pid));
+      closeSync(fd);
+      return;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    const holder = Number(readFileSync(lockPath, 'utf8') || 0);
+    let alive = holder > 0;
+    try {
+      if (alive) process.kill(holder, 0);
+    } catch {
+      alive = false;
+    }
+    if (!alive && holder > 0) rmSync(lockPath, { force: true });
+    else if (Date.now() > deadline) throw new Error(`another keys:generate holds ${lockPath}`);
+    else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  }
+}
+
+lock();
+process.on('exit', () => rmSync(lockPath, { force: true }));
+refuseIfExisting();
 for (const { name, keys } of files) {
   const path = join(secretsDir, name);
-  writeFileSync(path, keys.map((k) => `${k.variable}=${k.privateKey}\n`).join(''), { mode: 0o600 });
+  writeFileSync(path, keys.map((k) => `${k.variable}=${k.privateKey}\n`).join(''), { mode: 0o600, flag: force ? 'w' : 'wx' });
   chmodSync(path, 0o600);
 }
 
@@ -65,7 +107,8 @@ const addresses = {
     beta: { signer: betaSigner.address, payout: betaPayout.address },
   },
 };
-writeFileSync(addressesFile, `${JSON.stringify(addresses, null, 2)}\n`);
+writeFileSync(`${addressesFile}.tmp`, `${JSON.stringify(addresses, null, 2)}\n`);
+renameSync(`${addressesFile}.tmp`, addressesFile);
 
 console.log(`Wrote ${files.length} secrets files to ${secretsDir} (mode 0600).`);
 console.log(`Wrote public addresses to ${addressesFile}:`);
