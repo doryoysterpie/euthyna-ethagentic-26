@@ -11,6 +11,7 @@ if (process.env.SEPOLIA_LIVE === '1') {
 }
 
 export default defineConfig({
+  tag: process.env.AUDITOR_TEST_EVIDENCE_DIR ? '@imported-evidence' : undefined,
   testDir: './test',
   outputDir: '.local/browser-results',
   workers: 1,

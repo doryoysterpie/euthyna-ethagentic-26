@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, stat, rm, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, resolve } from 'node:path'
@@ -136,3 +136,29 @@ test('a stopped import restores the previous set before reporting the lock', () 
     await rm(lock, { recursive: true })
     await invoke('--local')
   }))
+
+test('an active import keeps previous under its lock until the owner installs the new set', () =>
+  withSet(async ({ dest, invoke }) => {
+    const lock = join(dest, '../.evidence-import')
+    const previous = join(lock, 'previous')
+    const prior = await tree(dest)
+    await mkdir(lock)
+    await writeFile(join(lock, 'owner'), String(process.pid))
+    await rename(dest, previous)
+    await assert.rejects(invoke('--local'), /Import lock held/)
+    await assert.rejects(stat(dest), { code: 'ENOENT' }, 'destination must stay absent while owner is alive')
+    assert.deepEqual(await tree(previous), prior)
+  }))
+
+test('generated Anvil evidence contains the fixed RPC placeholder', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'anvil-evidence-'))
+  try {
+    await run(process.execPath, ['scripts/evidence.mjs'], {
+      env: { ...process.env, AUDITOR_TEST_SEPOLIA_DIR: '', AUDITOR_TEST_ANVIL_DIR: dir },
+    })
+    const urls = JSON.parse(await readFile(join(dir, 'rpc.json'), 'utf8'))
+    assert.deepEqual(urls, ['http://127.0.0.1:18549'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
