@@ -135,8 +135,3 @@ export function recordDelivery(db: DatabaseSync, orderId: Hex, ackJson: string, 
     return row;
   });
 }
-
-/** The mandate deadline applied immediately before any value is sent, first attempt or resend. */
-export function mandateStillLive(clock: Clock, mandateExpiry: bigint): boolean {
-  return clock.nowSeconds() <= mandateExpiry;
-}
