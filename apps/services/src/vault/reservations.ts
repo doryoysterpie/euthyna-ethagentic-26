@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Clock } from '../clock.ts';
+import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
 import { writeTransaction } from '../store.ts';
 
 // One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
@@ -37,9 +37,9 @@ export type ReservationOutcome =
   | { readonly kind: 'reserved'; readonly row: ReservationRow }
   | { readonly kind: 'retry'; readonly row: ReservationRow }
   | { readonly kind: 'delivered'; readonly row: ReservationRow }
-  | { readonly kind: 'refused'; readonly status: 403 | 409; readonly code: RefusalCode };
+  | { readonly kind: 'refused'; readonly status: 403 | 409 | 503; readonly code: RefusalCode };
 
-export type RefusalCode = 'QUOTE_EXPIRED' | 'MANDATE_EXPIRED' | 'TIMESTAMP_ORDER' | 'ORDER_RESERVED';
+export type RefusalCode = 'QUOTE_EXPIRED' | 'MANDATE_EXPIRED' | 'TIMESTAMP_ORDER' | 'ORDER_RESERVED' | 'CLOCK_OUT_OF_RANGE';
 
 interface RawRow {
   order_id: string;
@@ -95,7 +95,13 @@ export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest)
       return existing.state === 'DELIVERED' ? { kind: 'delivered', row: existing } : { kind: 'retry', row: existing };
     }
 
-    const now = clock.nowSeconds();
+    let now: bigint;
+    try {
+      now = readClock(clock);
+    } catch (err) {
+      if (err instanceof ClockOutOfRange) return { kind: 'refused', status: 503, code: 'CLOCK_OUT_OF_RANGE' };
+      throw err;
+    }
     if (now > req.quoteExpiry) return { kind: 'refused', status: 403, code: 'QUOTE_EXPIRED' };
     if (now > req.mandateExpiry) return { kind: 'refused', status: 403, code: 'MANDATE_EXPIRED' };
     if (req.requestedAt > now) return { kind: 'refused', status: 403, code: 'TIMESTAMP_ORDER' };

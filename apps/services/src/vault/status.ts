@@ -1,5 +1,6 @@
 import { MATCH, MISMATCH, outcomeCommit } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { ClockOutOfRange, readClock } from '../clock.ts';
 import { digestOf, parseSigned, signedBy } from '../records/wire.ts';
 import { writeTransaction } from '../store.ts';
 import type { HttpResult, ReleaseDeps } from './release.ts';
@@ -50,10 +51,17 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
   }
 
   const status = STATUS_FOR_VERDICT[verdictCode as typeof MATCH | typeof MISMATCH];
+  let now: bigint;
+  try {
+    now = readClock(deps.clock);
+  } catch (err) {
+    if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
+    throw err;
+  }
   const storedStatus = writeTransaction(deps.db, () => {
     deps.db
       .prepare('INSERT OR IGNORE INTO payables_status (order_id, status, result_json, updated_at) VALUES (?, ?, ?, ?)')
-      .run(orderId, status, JSON.stringify(raw), deps.clock.nowSeconds());
+      .run(orderId, status, JSON.stringify(raw), now);
     return (deps.db.prepare('SELECT status FROM payables_status WHERE order_id = ?').get(orderId) as { status: string }).status;
   });
   return json(200, { orderId, status: storedStatus });

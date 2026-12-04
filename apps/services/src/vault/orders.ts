@@ -10,9 +10,9 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import { bytesToHex, type Address, type Hex } from 'viem';
-import type { Clock } from '../clock.ts';
+import { readClock, type Clock } from '../clock.ts';
 import { isFieldName } from '../records/leaves.ts';
-import { digestOf, parseSigned, signedToWire, signRecord, type Signed } from '../records/wire.ts';
+import { digestOf, fitsUint, IntegerRangeError, parseSigned, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { writeTransaction } from '../store.ts';
 
 // Order creation (run by bankctl inside vault-release only) and the stored order it leaves.
@@ -36,14 +36,20 @@ export interface StoredOrder {
 
 const random32 = (): Hex => bytesToHex(randomBytes(32));
 
+/**
+ * Parses the bank policy and checks each number against the signed type it is written into: maxFee
+ * is the Mandate's uint256 maxFee; mandateTtlSeconds is a positive safe integer.
+ */
 export function parseBankPolicy(raw: unknown): BankPolicy {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
   const p = raw as { allowedFields?: unknown; maxFee?: unknown; mandateTtlSeconds?: unknown };
   if (!Array.isArray(p.allowedFields) || p.allowedFields.length === 0 || !p.allowedFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.allowedFields must be a non-empty list of invoice field names');
   }
   if (typeof p.maxFee !== 'string' || !/^[0-9]+$/.test(p.maxFee)) throw new Error('policy.maxFee must be a decimal string');
-  if (typeof p.mandateTtlSeconds !== 'number' || !Number.isInteger(p.mandateTtlSeconds) || p.mandateTtlSeconds <= 0) {
-    throw new Error('policy.mandateTtlSeconds must be a positive integer');
+  if (!fitsUint('uint256', BigInt(p.maxFee))) throw new Error('policy.maxFee must fit uint256');
+  if (typeof p.mandateTtlSeconds !== 'number' || !Number.isSafeInteger(p.mandateTtlSeconds) || p.mandateTtlSeconds <= 0) {
+    throw new Error('policy.mandateTtlSeconds must be a positive safe integer');
   }
   return {
     allowedFields: [...new Set(p.allowedFields as FieldName[])],
@@ -78,12 +84,16 @@ export interface CreateOrderDeps {
   readonly bankKey: Hex;
 }
 
-/** Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. */
+/**
+ * Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. The
+ * clock read must lie in 0..2^63 - 1 and the expiry must fit uint64; otherwise it throws and stores nothing.
+ */
 export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: Invoice): { orderId: Hex; mandateHash: Hex } {
   const orderId = random32();
   const salts = Object.fromEntries(invoiceFields.map((n) => [n, random32()])) as Record<FieldName, Hex>;
   const mandatePolicySalt = random32();
-  const issuedAt = deps.clock.nowSeconds();
+  const issuedAt = readClock(deps.clock);
+  if (!fitsUint('uint64', issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is outside uint64');
   const message: Mandate = {
     orderId,
     buyerAgent: deps.buyerAgent,

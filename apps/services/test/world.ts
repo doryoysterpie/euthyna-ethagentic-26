@@ -2,6 +2,7 @@
 // stores, fresh keys, one shared manual clock, and a buyer that signs with its own test key.
 
 import { mkdtempSync, readFileSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,6 +45,40 @@ function listen(app: Hono): Promise<{ server: ServerType; url: string }> {
       resolve({ server, url: `http://127.0.0.1:${info.port}` }),
     );
   });
+}
+
+/** One request the outbound client handed to its transport: what actually left the release service. */
+export interface Transported {
+  readonly origin: string;
+  readonly method: string;
+  readonly path: string;
+  readonly bodyBytes: number;
+}
+
+/** Every column of every row of every table in `stores`, rows as JSON with integers as decimal strings, sorted. */
+export function snapshotStores(stores: Record<string, DatabaseSync>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [label, db] of Object.entries(stores)) {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>;
+    for (const { name } of tables) {
+      const stmt = db.prepare(`SELECT * FROM "${name}"`);
+      stmt.setReadBigInts(true);
+      out[`${label}.${name}`] = (stmt.all() as object[]).map((r) => JSON.stringify(r, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).sort();
+    }
+  }
+  return out;
+}
+
+/** The rows added (+) and removed (-) between two snapshots, by table, each row in full. */
+export function storeChange(a: Record<string, string[]>, b: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const A = new Set(a[t] ?? []);
+    const B = new Set(b[t] ?? []);
+    const rows = [...(b[t] ?? []).filter((r) => !A.has(r)).map((r) => `+ ${r}`), ...(a[t] ?? []).filter((r) => !B.has(r)).map((r) => `- ${r}`)];
+    if (rows.length > 0) out[t] = rows.sort();
+  }
+  return out;
 }
 
 export interface QuoteResponse {
@@ -95,7 +130,14 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
     { providerSigner: pinned.providers.alpha.signer, baseUrl: alpha.url, payoutAddress: pinned.providers.alpha.payout },
     { providerSigner: pinned.providers.beta.signer, baseUrl: beta.url, payoutAddress: pinned.providers.beta.payout },
   ]);
-  const outbound = createOutboundClient(vaultDb, clock);
+  const transported: Transported[] = [];
+  const recordingFetch: typeof fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const body = init?.body;
+    transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
+    return fetch(input, init);
+  };
+  const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
   const vault = await listen(vaultApp({ db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release }));
 
   const bankPolicy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 });
@@ -208,6 +250,9 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
     betaDeliveries: Number((providerDb.beta.prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number }).n),
   });
 
+  /** Every row of every table in the vault store and both provider stores. */
+  const snapshot = () => snapshotStores({ vault: vaultDb, alpha: providerDb.alpha, beta: providerDb.beta });
+
   function close() {
     vault.server.close();
     alpha.server.close();
@@ -217,5 +262,6 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
   return {
     keys, pinned, domain, clock, vaultDb, providerDb, outbound, urls: { vault: vault.url, alpha: alpha.url, beta: beta.url },
     call, newOrder, fetchMandate, quoteFrom, accept, requestFor, releaseBody, freshOrder, forgeQuote, signMandate, counts, close,
+    transported, snapshot,
   };
 }

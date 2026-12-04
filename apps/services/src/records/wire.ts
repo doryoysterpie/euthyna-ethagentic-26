@@ -13,12 +13,35 @@ export interface Signed<N extends RecordName> {
 
 export class WireError extends Error {}
 
+/** A record field holds an integer outside its signed type's interval; nothing was signed. */
+export class IntegerRangeError extends Error {}
+
 type Field = { readonly name: string; readonly type: string };
 const fieldsOf = (name: RecordName): readonly Field[] => recordTypes[name] as unknown as readonly Field[];
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 const MAX: Record<string, bigint> = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n };
+
+/** True when `value` lies in the closed interval of the unsigned integer type `type`. */
+export function fitsUint(type: 'uint64' | 'uint256', value: bigint): boolean {
+  return value >= 0n && value <= (MAX[type] ?? -1n);
+}
+
+/** Throws IntegerRangeError unless every integer field of `message` lies in its type's interval. */
+export function checkIntegerFields<N extends RecordName>(name: N, message: RecordMessage<N>): void {
+  const msg = message as Record<string, unknown>;
+  for (const field of fieldsOf(name)) {
+    const v = msg[field.name];
+    const ok =
+      field.type === 'uint64' || field.type === 'uint256'
+        ? typeof v === 'bigint' && fitsUint(field.type, v)
+        : field.type === 'uint8'
+          ? typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255
+          : true;
+    if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type}: ${String(v)}`);
+  }
+}
 
 function parseField(record: string, field: Field, value: unknown): unknown {
   const where = `${record}.${field.name}`;
@@ -117,6 +140,7 @@ export function signRecord<N extends RecordName>(
   message: RecordMessage<N>,
   privateKey: Hex,
 ): Signed<N> {
+  checkIntegerFields(name, message);
   return { message, signature: signDigest(privateKey, digestOf(domain, name, message)) };
 }
 
