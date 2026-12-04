@@ -9,9 +9,11 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
+import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { localDevAccount } from '../src/chain/contracts.ts';
 import { settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
+import { openStore } from '../src/store.ts';
 import { runMode, type OutageInput, type OutageResult } from '../scripts/outage.ts';
 import { startRpcSwitch, type RpcSwitch } from '../scripts/rpc-switch.ts';
 import { startAnvil, vaultAbi, type Chain } from './anvil.ts';
@@ -19,6 +21,9 @@ import { ALLOWED, startWorld } from './world.ts';
 
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
 const verifierDir = join(repoRoot, 'packages', 'verifier');
+
+const buyerStore = openStore(':memory:');
+migrateBuyerStore(buyerStore);
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
@@ -43,7 +48,7 @@ before(async () => {
   setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 });
   const { orderId } = w.newOrder();
   const out = await runOrder(
-    { domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta } },
+    { domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store: buyerStore },
     orderId as Hex,
   );
   if (out.outcome !== 'SETTLEABLE') throw new Error(`expected a settleable order, got ${out.outcome}`);
