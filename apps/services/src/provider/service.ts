@@ -335,9 +335,10 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
       if (own === undefined) throw new Refused(500, 'QUOTE_MISSING');
       const quote = parseSigned('QuoteEnvelope', JSON.parse(own.quoteJson)).message;
 
+      // Every refusal comes before the check runs: a refused attempt runs no check.
+      const now = clockOrRefuse(deps.clock);
       const verdictCode = pairMatches(vendor, account) ? MATCH : MISMATCH;
       const resultOutcomeSalt = random32();
-      const now = clockOrRefuse(deps.clock);
       const message: VerificationResult = {
         orderId: r.orderId,
         releaseReceiptHash: digestOf(domain, 'ReleaseReceipt', r),

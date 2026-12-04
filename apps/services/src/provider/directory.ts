@@ -12,6 +12,14 @@ export const DIRECTORY: ReadonlyMap<string, string> = new Map([
   ...generated,
 ]);
 
+let invocations = 0n;
+
 export function pairMatches(vendorId: string, payeeAccountRef: string): boolean {
+  invocations += 1n;
   return DIRECTORY.get(vendorId) === payeeAccountRef;
+}
+
+/** How many times this process has run the directory check. */
+export function matcherInvocations(): bigint {
+  return invocations;
 }
