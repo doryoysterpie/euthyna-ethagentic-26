@@ -23,9 +23,10 @@
 // generation, or a current that names neither the recorded generation nor the next one (a run
 // stopped after renaming its link and before committing) is refused before anything is written.
 //
-// Test hooks: KEYS_GENERATE_HOLD_MS pauses before the lock is requested; KEYS_GENERATE_HOLD_LOCKED_MS
-// pauses once it is held; KEYS_GENERATE_STOP_AT=<step> stops the process with SIGKILL at that step
-// (locked, written-one, written-all, linked, swapped).
+// Test hooks: KEYS_GENERATE_PAUSE_AT=<step> with KEYS_GENERATE_PAUSE_DIR=<dir> makes the run create
+// <dir>/ready at that step (before-lock or locked) and wait until <dir>/go exists;
+// KEYS_GENERATE_STOP_AT=<step> stops the process with SIGKILL at that step (locked, written-one,
+// written-all, linked, swapped).
 
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readlinkSync, renameSync, symlinkSync, writeSync } from 'node:fs';
@@ -56,9 +57,11 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 function stopAt(step: string): void {
   if (process.env.KEYS_GENERATE_STOP_AT === step) process.kill(process.pid, 'SIGKILL');
 }
-function hold(variable: string): void {
-  const ms = Number(process.env[variable] ?? 0);
-  if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function pauseAt(step: string): void {
+  const dir = process.env.KEYS_GENERATE_PAUSE_DIR;
+  if (process.env.KEYS_GENERATE_PAUSE_AT !== step || dir === undefined) return;
+  closeSync(openSync(join(dir, 'ready'), 'w'));
+  while (!existsSync(join(dir, 'go'))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 }
 
 /** The generation number a directory name carries. */
@@ -198,7 +201,7 @@ try {
     },
   };
 
-  hold('KEYS_GENERATE_HOLD_MS');
+  pauseAt('before-lock');
   try {
     db.exec('BEGIN IMMEDIATE');
   } catch (err) {
@@ -206,7 +209,7 @@ try {
   }
   try {
     stopAt('locked');
-    hold('KEYS_GENERATE_HOLD_LOCKED_MS');
+    pauseAt('locked');
     const now = published(db);
     if (now !== observed) refuse(`another run published ${describe(now)} after this run started at ${describe(observed)}`);
     const generation = (now ?? 0) + 1;

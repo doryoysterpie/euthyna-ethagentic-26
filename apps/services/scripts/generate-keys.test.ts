@@ -80,6 +80,28 @@ function runRoot(root: string, args: string[] = []): Run {
 
 const secrets = (root: string) => join(root, 'docker', 'secrets');
 
+/** A run started to pause at `step` (before-lock or locked) until it is released. */
+interface Paused {
+  readonly dir: string;
+  readonly done: Promise<Run>;
+  settled: boolean;
+}
+/** Every paused run of the current test; each is released when the test ends, passed or failed. */
+const live: Paused[] = [];
+function paused(root: string, args: string[], step: 'before-lock' | 'locked'): Paused {
+  const dir = mkdtempSync(join(tmpdir(), 'pause-'));
+  const p: Paused = { dir, done: runAsync(root, args, { KEYS_GENERATE_PAUSE_AT: step, KEYS_GENERATE_PAUSE_DIR: dir }), settled: false };
+  void p.done.then(() => (p.settled = true));
+  live.push(p);
+  return p;
+}
+const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Resolves once the run has reached its pause point, or has ended without reaching it. */
+async function reached(p: Paused): Promise<void> {
+  while (!existsSync(join(p.dir, 'ready')) && !p.settled) await sleep(20);
+}
+const release = (p: Paused) => writeFileSync(join(p.dir, 'go'), '');
+
 /** Every entry under docker/secrets: a file by its SHA-256 digest, a link by its target. */
 function tree(root: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -150,6 +172,9 @@ const withRoot = (body: (root: string) => void | Promise<void>) => async () => {
   try {
     await body(root);
   } finally {
+    const left = live.splice(0);
+    left.forEach(release);
+    await Promise.all(left.map((p) => p.done));
     rmSync(root, { recursive: true, force: true });
   }
 };
@@ -192,10 +217,13 @@ test(
 
 for (const writers of [3, 4]) {
   test(
-    `${writers} overlapping --force runs over generation 1: one success, ${writers - 1} refusals, the winner's printed set published as generation 2`,
+    `${writers} overlapping --force runs over generation 1, all past their start before any takes the lock: one success, ${writers - 1} refusals, the winner's printed set published as generation 2`,
     withRoot(async (root) => {
       assert.equal(run(root).status, 0);
-      const out = await Promise.all(Array.from({ length: writers }, () => runAsync(root, ['--force'], { KEYS_GENERATE_HOLD_MS: '1500' })));
+      const runs = Array.from({ length: writers }, () => paused(root, ['--force'], 'before-lock'));
+      for (const p of runs) await reached(p);
+      runs.forEach(release);
+      const out = await Promise.all(runs.map((p) => p.done));
       const report = out.map((o) => `${o.status} ${o.stderr}`).join('\n');
       assert.deepEqual(out.map((o) => o.status).sort(), [0, ...Array(writers - 1).fill(1)], report);
       for (const o of out.filter((o) => o.status === 1)) assert.match(o.stderr, /another run published generation 2 after this run started at generation 1/);
@@ -213,7 +241,10 @@ for (const existing of [false, true]) {
     `a --force run and a plain run overlapping ${existing ? 'over generation 1' : 'on a fresh clone'}: one success, one refusal, the printed set published`,
     withRoot(async (root) => {
       if (existing) assert.equal(run(root).status, 0);
-      const out = await Promise.all([runAsync(root, ['--force'], { KEYS_GENERATE_HOLD_MS: '1000' }), runAsync(root, [], { KEYS_GENERATE_HOLD_MS: '1000' })]);
+      const runs = [paused(root, ['--force'], 'before-lock'), paused(root, [], 'before-lock')];
+      for (const p of runs) await reached(p);
+      runs.forEach(release);
+      const out = await Promise.all(runs.map((p) => p.done));
       assert.deepEqual(out.map((o) => o.status).sort(), [0, 1], out.map((o) => o.stderr).join('\n'));
       if (existing) assert.equal(out[0]!.status, 0, 'the --force run should win over generation 1');
       assert.deepEqual(assertComplete(root), printed(out.find((o) => o.status === 0)!.stdout));
@@ -222,13 +253,19 @@ for (const existing of [false, true]) {
 }
 
 test(
-  'a --force run that starts while another holds the writer lock refuses after the holder commits; the holder\'s set is published',
+  'a --force run that starts while another holds the writer lock waits for it, then refuses; the holder\'s set is published',
   withRoot(async (root) => {
     assert.equal(run(root).status, 0);
-    const holder = runAsync(root, ['--force'], { KEYS_GENERATE_HOLD_LOCKED_MS: '1500' });
-    await new Promise((ok) => setTimeout(ok, 400));
-    const late = runAsync(root, ['--force']);
-    const [h, l] = await Promise.all([holder, late]);
+    const holder = paused(root, ['--force'], 'locked');
+    await reached(holder);
+    const late = paused(root, ['--force'], 'before-lock');
+    await reached(late);
+    release(late);
+    // The late run now asks for the lock the holder has; it may not finish while the holder holds it.
+    await Promise.race([late.done, sleep(1000)]);
+    assert.equal(late.settled, false, 'the late run finished while another run held the writer lock');
+    release(holder);
+    const [h, l] = await Promise.all([holder.done, late.done]);
     assert.equal(h.status, 0, h.stderr);
     assert.equal(l.status, 1, l.stderr);
     assert.match(l.stderr, /another run published generation 2 after this run started at generation 1/);
