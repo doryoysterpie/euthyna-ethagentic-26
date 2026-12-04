@@ -19,6 +19,8 @@ docker/.secrets-*.tmp
 docker/chain.env
 deployment-manifest.anvil.json
 .deployments/
+# The manifest frozen with the evidence is committed with it.
+!artifacts/evidence/deployment-manifest.anvil.json
 
 # Local stores
 *.sqlite
