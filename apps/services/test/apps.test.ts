@@ -32,7 +32,7 @@ test('the status route reports a stored status, 404 for an unknown order, and th
     const res = await w.call(`${w.urls.vault}/orders/0xAB/status`, 'GET');
     assert.deepEqual(JSON.parse(res.text), { orderId: '0xab', status: 'HOLD_FOR_MANUAL_CALLBACK', updatedAt: 5 });
     assert.equal((await w.call(`${w.urls.vault}/orders/0xcd/status`, 'GET')).status, 404);
-    assert.deepEqual(JSON.parse((await w.call(`${w.urls.vault}/ops/outbound-count`, 'GET')).text), { count: 0, pending: 0 });
+    assert.deepEqual(JSON.parse((await w.call(`${w.urls.vault}/ops/outbound-count`, 'GET')).text), { count: 0, pending: 0, indeterminate: 0 });
   } finally {
     w.close();
   }

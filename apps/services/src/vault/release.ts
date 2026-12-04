@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { invoiceFields, type DeliveryAck, type RecordDomain, type ReleaseReceipt } from '@euthyna/shared';
 import type { Hex } from 'viem';
-import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
+import { ClockOutOfRange, type Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
@@ -11,6 +11,8 @@ import { readReservation, recordDelivery, reserve, type ReservationRow } from '.
 
 // POST /release: request checks, then the reservation state, then (only after the reservation
 // commits) the stored-acknowledgement lookup or the delivery, then the receipt, written once.
+// No clock is read after a request leaves: the receipt's releasedAt is the later of the time the
+// outbound client read just before the transport call and the acknowledgement's ackedAt.
 
 export interface ReleaseDeps {
   readonly db: DatabaseSync;
@@ -103,7 +105,7 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
           .send(outcome.row.providerSigner, 'GET', `/deliveries/${outcome.row.deliveryId}/ack`)
           .catch((err: unknown) => (err instanceof ClockOutOfRange ? err : undefined));
         if (lookup instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
-        if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body);
+        if (lookup?.status === 200) return finish(deps, checked, outcome.row, lookup.body, lookup.sentAt);
         if (lookup?.status === 404 && codeOf(lookup.body) === 'NO_DELIVERY') return deliver(deps, checked, outcome.row);
         return json(503, { code: 'ACK_LOOKUP_FAILED' });
       });
@@ -140,10 +142,10 @@ async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: Reservat
     return json(502, { code: 'PROVIDER_UNREACHABLE' });
   }
   if (res.status !== 200) return json(502, { code: 'PROVIDER_REFUSED', providerStatus: res.status });
-  return finish(deps, checked, row, res.body);
+  return finish(deps, checked, row, res.body, res.sentAt);
 }
 
-function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow, ackText: string): HttpResult {
+function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow, ackText: string, sentAt: bigint): HttpResult {
   let ack: Signed<'DeliveryAck'>;
   try {
     ack = parseSigned('DeliveryAck', JSON.parse(ackText));
@@ -164,13 +166,6 @@ function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow,
     return json(502, { code: 'BAD_ACK' });
   }
 
-  let now: bigint;
-  try {
-    now = readClock(deps.clock);
-  } catch (err) {
-    if (err instanceof ClockOutOfRange) return json(503, { code: 'CLOCK_OUT_OF_RANGE' });
-    throw err;
-  }
   const receipt: ReleaseReceipt = {
     orderId: row.orderId,
     acceptanceHash: row.acceptanceHash,
@@ -179,7 +174,7 @@ function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow,
     deliveryAckHash: digestOf(deps.domain, 'DeliveryAck', a),
     releasedFieldsCommit: a.releasedFieldsCommit,
     authorizedAt: row.authorizedAt,
-    releasedAt: now > a.ackedAt ? now : a.ackedAt,
+    releasedAt: sentAt > a.ackedAt ? sentAt : a.ackedAt,
   };
   const signed = signRecord(deps.domain, 'ReleaseReceipt', receipt, deps.releaseKey);
   const final = recordDelivery(

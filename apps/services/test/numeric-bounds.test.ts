@@ -1,7 +1,9 @@
 // Every integer the services sign or store is checked against its type's interval, lower bound
 // included, before it is saved or signed. Times: a clock read outside 0..2^63 - 1 (the overlap of
 // uint64 and a SQLite INTEGER) is refused on every route that reads the clock, with 503
-// CLOCK_OUT_OF_RANGE and no change to any column of any row of any store. Bank policy: maxFee must
+// CLOCK_OUT_OF_RANGE and no change to any column of any row of any store, except that a refused
+// outbound request leaves its log row REFUSED with sent_at -1. No clock is read after a request
+// leaves, so a clock that leaves the range while a provider answers is never read. Bank policy: maxFee must
 // fit uint256 and mandateTtlSeconds must be a positive safe integer; a refused update keeps the
 // previous policy file. Each case runs through the real HTTP routes or the real bankctl process.
 
@@ -62,13 +64,23 @@ async function at<T>(t: bigint, send: () => Promise<T>): Promise<T> {
 }
 
 /** Sends with the clock at each out-of-range time: 503 CLOCK_OUT_OF_RANGE and no change to any store. */
-async function assertClockRefused(label: string, send: () => Promise<{ status: number; text: string }>) {
+async function assertClockRefused(
+  label: string,
+  send: () => Promise<{ status: number; text: string }>,
+  expected: (before: Record<string, string[]>) => Record<string, string[]> = () => ({}),
+) {
   for (const t of OUT_OF_RANGE) {
     const before = w.snapshot();
     const r = await at(t, send);
     assert.deepEqual({ status: r.status, body: JSON.parse(r.text) }, { status: 503, body: { code: 'CLOCK_OUT_OF_RANGE' } }, `${label} at ${t}`);
-    assert.deepEqual(storeChange(before, w.snapshot()), {}, `${label} at ${t}: storage changed`);
+    assert.deepEqual(storeChange(before, w.snapshot()), expected(before), `${label} at ${t}: storage changed other than as stated`);
   }
+}
+
+/** The outbound sequence value in a snapshot. */
+function outboundSeq(snap: Record<string, string[]>): bigint {
+  const row = (snap['vault.sqlite_sequence'] ?? []).map((r) => JSON.parse(r) as { name: string; seq: string }).find((r) => r.name === 'outbound_requests');
+  return row === undefined ? 0n : BigInt(row.seq);
 }
 
 function releaseBody(o: Awaited<ReturnType<World['freshOrder']>>) {
@@ -150,9 +162,9 @@ test('POST /release with the clock out of range at the reservation: 503 CLOCK_OU
   assert.equal(w.transported.length, sent, 'a request left the release service');
 });
 
-test('POST /release retry with the clock out of range at the acknowledgement lookup: 503 CLOCK_OUT_OF_RANGE, nothing stored or sent', async () => {
+test('POST /release retry with the clock out of range at the acknowledgement lookup: 503 CLOCK_OUT_OF_RANGE, one REFUSED lookup row, nothing else stored, nothing sent', async () => {
   const o = await w.freshOrder();
-  const { body } = releaseBody(o);
+  const { body, request } = releaseBody(o);
   const restore = viaStub(() => ({ status: 500, body: '{}' }));
   try {
     const first = await w.call(V('/release'), 'POST', body);
@@ -161,11 +173,19 @@ test('POST /release retry with the clock out of range at the acknowledgement loo
     restore();
   }
   const sent = w.transported.length;
-  await assertClockRefused('/release retry', () => w.call(V('/release'), 'POST', body));
+  const beta = w.pinned.providers.beta.signer.toLowerCase();
+  const path = `/deliveries/${deliveryIdOf(o.orderId, digestOf(w.domain, 'ReleaseRequest', request.message))}/ack`;
+  await assertClockRefused('/release retry', () => w.call(V('/release'), 'POST', body), (before) => {
+    const seq = outboundSeq(before);
+    return {
+      'vault.outbound_requests': [`+ ${JSON.stringify({ id: `${seq + 1n}`, provider_signer: beta, method: 'GET', path, body_bytes: '0', sent_at: '-1', state: 'REFUSED' })}`],
+      'vault.sqlite_sequence': [`+ {"name":"outbound_requests","seq":"${seq + 1n}"}`, `- {"name":"outbound_requests","seq":"${seq}"}`],
+    };
+  });
   assert.equal(w.transported.length, sent, 'a request left the release service');
 });
 
-test('POST /release with the clock out of range when the receipt is signed: 503 CLOCK_OUT_OF_RANGE, the row stays RESERVED with no receipt', async () => {
+test('POST /release with the clock moved out of range while the provider answers: the clock is not read again; 200, the receipt carries the time read before the send', async () => {
   for (const t of OUT_OF_RANGE) {
     const o = await w.freshOrder();
     const { body } = releaseBody(o);
@@ -185,6 +205,7 @@ test('POST /release with the clock out of range when the receipt is signed: 503 
       setClock(t);
       return { status: 200, body: JSON.stringify(signedToWire('DeliveryAck', signRecord(w.domain, 'DeliveryAck', ack, w.keys.beta))) };
     });
+    const seqBefore = outboundSeq(w.snapshot());
     let r;
     try {
       r = await w.call(V('/release'), 'POST', body);
@@ -192,9 +213,13 @@ test('POST /release with the clock out of range when the receipt is signed: 503 
       restore();
       setClock(saved);
     }
-    assert.deepEqual({ status: r.status, body: JSON.parse(r.text) }, { status: 503, body: { code: 'CLOCK_OUT_OF_RANGE' } }, `receipt at ${t}`);
-    const row = w.vaultDb.prepare('SELECT state, ack_json, receipt_json FROM reservations WHERE order_id = ?').get(o.orderId);
-    assert.deepEqual({ ...row }, { state: 'RESERVED', ack_json: null, receipt_json: null }, `receipt at ${t}`);
+    assert.equal(r.status, 200, `receipt at ${t}: ${r.text}`);
+    assert.equal(JSON.parse(r.text).receipt.message.releasedAt, `${saved}`, `receipt at ${t}`);
+    const row = w.vaultDb.prepare('SELECT state FROM reservations WHERE order_id = ?').get(o.orderId);
+    assert.deepEqual({ ...row }, { state: 'DELIVERED' }, `receipt at ${t}`);
+    const sends = w.vaultDb.prepare('SELECT method, path, sent_at, state FROM outbound_requests WHERE id > ? ORDER BY id');
+    sends.setReadBigInts(true);
+    assert.deepEqual(sends.all(seqBefore).map((x) => ({ ...x })), [{ method: 'POST', path: '/deliver', sent_at: saved, state: 'DISPATCHED' }], `receipt at ${t}`);
   }
 });
 

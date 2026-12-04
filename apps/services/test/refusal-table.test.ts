@@ -107,37 +107,54 @@ function reservationRow(body: Record<string, unknown>, now: bigint): string {
 
 /**
  * The exact change a refusal after a reservation makes: the reservation row (when the order had
- * none), one outbound row per request the transport received, and the sqlite_sequence step.
+ * none), one DISPATCHED outbound row per request the transport received, one REFUSED outbound row
+ * per resend of /deliver refused at its deadline (the same payload as the order's last /deliver,
+ * logged at `now`), and the sqlite_sequence step.
  */
-function expectedChange(before: Record<string, string[]>, reserved: boolean, body: Record<string, unknown>, sends: Transported[], now: bigint): Record<string, string[]> {
+function expectedChange(before: Record<string, string[]>, effect: Effect, body: Record<string, unknown>, sends: Transported[], now: bigint): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  if (reserved) out['vault.reservations'] = [`+ ${reservationRow(body, now)}`];
-  if (sends.length === 0) return out;
+  if (effect.reserves) out['vault.reservations'] = [`+ ${reservationRow(body, now)}`];
+  const refused = (effect.refuses ?? []).map((k) => {
+    if (k !== 'POST /deliver') throw new Error(`no expected row for a refused ${k}`);
+    const last = (before['vault.outbound_requests'] ?? [])
+      .map((r) => JSON.parse(r) as { id: string; provider_signer: string; method: string; path: string; body_bytes: string })
+      .filter((r) => r.method === 'POST' && r.path === '/deliver')
+      .sort((a, b) => Number(BigInt(a.id) - BigInt(b.id)))
+      .at(-1)!;
+    return { provider_signer: last.provider_signer, method: 'POST', path: '/deliver', body_bytes: last.body_bytes };
+  });
+  if (sends.length === 0 && refused.length === 0) return out;
   const routes = new Map(
     (w.vaultDb.prepare('SELECT provider_signer, base_url FROM routes').all() as Array<{ provider_signer: string; base_url: string }>).map((r) => [new URL(r.base_url).origin, r.provider_signer]),
   );
   const seqRow = (before['vault.sqlite_sequence'] ?? []).find((r) => JSON.parse(r).name === 'outbound_requests');
   const last = seqRow === undefined ? 0 : Number(JSON.parse(seqRow).seq);
-  out['vault.outbound_requests'] = sends
-    .map((s, i) => `+ ${JSON.stringify({ id: String(last + 1 + i), provider_signer: routes.get(s.origin), method: s.method, path: s.path, body_bytes: String(s.bodyBytes), sent_at: now.toString(), state: 'DISPATCHED' })}`)
-    .sort();
+  out['vault.outbound_requests'] = [
+    ...sends.map((s, i) => `+ ${JSON.stringify({ id: String(last + 1 + i), provider_signer: routes.get(s.origin), method: s.method, path: s.path, body_bytes: String(s.bodyBytes), sent_at: now.toString(), state: 'DISPATCHED' })}`),
+    ...refused.map((r, i) => `+ ${JSON.stringify({ id: String(last + sends.length + 1 + i), ...r, sent_at: now.toString(), state: 'REFUSED' })}`),
+  ].sort();
   out['vault.sqlite_sequence'] = [
-    `+ ${JSON.stringify({ name: 'outbound_requests', seq: String(last + sends.length) })}`,
+    `+ ${JSON.stringify({ name: 'outbound_requests', seq: String(last + sends.length + refused.length) })}`,
     ...(seqRow === undefined ? [] : [`- ${seqRow}`]),
   ].sort();
   return out;
 }
 
-/** What a row declares: whether it reserves, and the requests it sends, as `METHOD /path` with ids as :id. */
+/**
+ * What a row declares: whether it reserves, the requests it sends, and the requests it logs and
+ * refuses at their deadline without sending, each as `METHOD /path` with ids as :id.
+ */
 interface Effect {
   readonly reserves: boolean;
   readonly sends: readonly string[];
+  readonly refuses?: readonly string[];
 }
 const kind = (s: Transported) => `${s.method} ${s.path.replace(/0x[0-9a-f]{64}/, ':id')}`;
 
 const RESERVED_AND_SENT: Effect = { reserves: true, sends: ['POST /deliver'] };
 const LOOKED_UP: Effect = { reserves: false, sends: ['GET /deliveries/:id/ack'] };
 const LOOKED_UP_AND_SENT: Effect = { reserves: false, sends: ['GET /deliveries/:id/ack', 'POST /deliver'] };
+const LOOKED_UP_AND_REFUSED: Effect = { reserves: false, sends: ['GET /deliveries/:id/ack'], refuses: ['POST /deliver'] };
 
 // ---------------------------------------------------------------------------------------------
 // Builders
@@ -454,7 +471,7 @@ const rows: Row[] = [
     setup: async () => { const { body } = await reservedOrder(); return rel(body, viaStub((m) => (m === 'GET' ? { status: 404, body: '{"code":"NO_DELIVERY"}' } : 'drop'))); },
   },
   {
-    handler: 'POST /release', name: 'retry: no delivery, mandate expired before the resend', ...refusal(403, 'MANDATE_EXPIRED'), effect: LOOKED_UP,
+    handler: 'POST /release', name: 'retry: no delivery, mandate expired before the resend', ...refusal(403, 'MANDATE_EXPIRED'), effect: LOOKED_UP_AND_REFUSED,
     setup: async () => {
       const { o, body } = await reservedOrder();
       toEnd(o.mandate.message.expiry + 1n);
@@ -664,7 +681,7 @@ for (const row of rows) {
       assert.match(res.type ?? '', /^application\/json\b/, 'the refusal is not sent as JSON');
       const effect = row.effect ?? { reserves: false, sends: [] };
       assert.deepEqual(sends.map(kind), effect.sends, 'the requests sent differ from those stated');
-      assert.deepEqual(change(before, snapshot()), expectedChange(before, effect.reserves, req.body as Record<string, unknown>, sends, now), 'storage changed other than as stated');
+      assert.deepEqual(change(before, snapshot()), expectedChange(before, effect, req.body as Record<string, unknown>, sends, now), 'storage changed other than as stated');
     } finally {
       req.cleanup?.();
     }

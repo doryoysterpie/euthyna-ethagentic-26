@@ -112,9 +112,15 @@ test('after the mandate has expired, an identical retry of a RESERVED order whos
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED', 'starting state');
   w.clock.advance(o.mandate.message.expiry - w.clock.nowSeconds() + 60n);
   const before = { sent: sent().length, deliveries: betaDeliveries() };
-  const again = await release(body);
+  const transported: string[] = [];
+  const again = await release(body, ((url: URL, init?: RequestInit) => {
+    transported.push(init?.method ?? 'GET');
+    return fetch(url, init);
+  }) as Fetch);
   assert.deepEqual({ status: again.status, body: JSON.parse(again.body) }, { status: 403, body: { code: 'MANDATE_EXPIRED' } });
-  assert.deepEqual(sent().slice(before.sent).map((c) => c.method), ['GET'], 'only the lookup left');
+  assert.deepEqual(transported, ['GET'], 'only the lookup left');
+  const states = w.vaultDb.prepare('SELECT method, state FROM outbound_requests ORDER BY id').all().slice(before.sent).map((r) => ({ ...r }));
+  assert.deepEqual(states, [{ method: 'GET', state: 'DISPATCHED' }, { method: 'POST', state: 'REFUSED' }], 'the lookup left; the resend was logged and refused');
   assert.deepEqual(betaDeliveries(), before.deliveries);
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
 });
