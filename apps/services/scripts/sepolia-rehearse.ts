@@ -71,7 +71,8 @@ async function rpcCall(url: string, method: string, params: unknown[]): Promise<
 
 async function startFork(forkUrl: string): Promise<{ rpc: string; proc: ChildProcess }> {
   const port = await freePort();
-  const proc = spawn('anvil', ['--fork-url', forkUrl, '--chain-id', String(SEPOLIA), '--port', String(port), '--silent'], { stdio: 'ignore' });
+  // One block a second, as on Sepolia: the relayer sends a result only once the latest block has reached its completedAt.
+  const proc = spawn('anvil', ['--fork-url', forkUrl, '--chain-id', String(SEPOLIA), '--port', String(port), '--silent', '--block-time', '1'], { stdio: 'ignore' });
   const rpc = `http://127.0.0.1:${port}`;
   for (let i = 0; ; i++) {
     try {
