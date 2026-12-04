@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 import { lookupRoute, recipientMatches, routesFromAddressesFile, seedRoutes } from '../src/vault/routes.ts';
 
@@ -37,8 +40,10 @@ test('the pinned payout address passes; the other provider or an outside address
   assert.equal(recipientMatches(db, ALPHA.signer), false);
 });
 
-test('the committed addresses file yields one route per provider', () => {
-  const path = fileURLToPath(new URL('../../../docker/addresses.json', import.meta.url));
+test('an addresses file in the layout keys:generate writes yields one route per provider', () => {
+  const a = () => privateKeyToAddress(generatePrivateKey());
+  const path = join(mkdtempSync(join(tmpdir(), 'routes-')), 'addresses.json');
+  writeFileSync(path, JSON.stringify({ bankAuthority: a(), releaseAuthority: a(), buyerAgent: a(), providers: { alpha: { signer: a(), payout: a() }, beta: { signer: a(), payout: a() } } }));
   const routes = routesFromAddressesFile(path, { alpha: 'http://provider-alpha:8080', beta: 'http://provider-beta:8080' });
   assert.deepEqual(routes.map((r) => r.baseUrl).sort(), ['http://provider-alpha:8080', 'http://provider-beta:8080']);
 });
