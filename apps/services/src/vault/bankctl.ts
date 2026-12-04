@@ -1,13 +1,14 @@
 // bankctl: order administration, run only inside the vault-release container as vaultsvc.
 //
-//   bankctl set-policy   < policy.json    writes the bank policy file (mode 0600)
+//   bankctl set-policy   < policy.json    replaces the bank policy file (mode 0600) atomically
 //   bankctl create-order < invoice.json   signs a Mandate for the invoice and stores the order
 //
 // Output carries the order id and the Mandate digest only.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { clockFromEnv } from '../clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
+import { writeFileAtomic } from '../files.ts';
 import { storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
 import { createOrder, parseBankPolicy, parseInvoice } from './orders.ts';
@@ -26,7 +27,7 @@ function main(command: string | undefined): void {
     case 'set-policy': {
       const raw = stdinJson();
       parseBankPolicy(raw);
-      writeFileSync(policyFile, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
+      writeFileAtomic(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
       console.log(JSON.stringify({ policyFile }));
       return;
     }
