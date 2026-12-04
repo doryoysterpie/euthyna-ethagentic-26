@@ -23,3 +23,11 @@ remappings_generate = false
 [dependencies]
 openzeppelin-contracts = { version = "5.7.0", url = "https://codeload.github.com/OpenZeppelin/openzeppelin-contracts/zip/cab19933c33c2ad1d4c7a84864a3601dddfd16f3" }
 forge-std = { version = "1.17.0", url = "https://codeload.github.com/foundry-rs/forge-std/zip/f3dae6e6ee381f25eb6a246f7da9b85c91a68219" }
+
+[profile.hardening.fuzz]
+runs = 10000
+
+[profile.hardening.invariant]
+runs = 256
+depth = 32
+fail_on_revert = true

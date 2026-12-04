@@ -21,6 +21,7 @@ contract SettlementVault is EIP712 {
 
     error OrderAlreadySettled();
     error BadSignature();
+    error ZeroAddress();
     error OrderBindingMismatch();
     error FeeMismatch();
     error FeeAboveCap();
@@ -32,6 +33,7 @@ contract SettlementVault is EIP712 {
     error MandateExpired();
 
     constructor(address bank, address release, IERC20 token) EIP712("SettlementVault", "1") {
+        if (bank == address(0) || release == address(0) || address(token) == address(0)) revert ZeroAddress();
         bankAuthority = bank;
         releaseAuthority = release;
         paymentToken = token;
