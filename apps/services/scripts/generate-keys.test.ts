@@ -437,8 +437,11 @@ test('rendered Compose maps each service to its distinct required key file', wit
   const services = JSON.parse(r.stdout).services;
   for (const role of ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']) {
     const files = services[role].env_file;
-    assert.deepEqual(files.map((file: {path: string}) => file.path), [join(realpathSync(root), 'docker', 'secrets', role + '.env')]);
-    assert.equal(files[0].required ?? true, true);
+    const docker = join(realpathSync(root), 'docker');
+    assert.deepEqual(files.map((file: {path: string}) => file.path), [
+      join(docker, 'domain.env'), join(docker, 'secrets', role + '.env'),
+    ]);
+    for (const file of files) assert.equal(file.required ?? true, true);
   }
 }));
 

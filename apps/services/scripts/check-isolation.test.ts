@@ -52,6 +52,7 @@ case "$*" in
   *) exit 2 ;;
 esac
 if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
+  export PATH="$STUB_DIR/container-bin:$PATH"
   if [ "$1" = node ]; then
     export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
   fi
@@ -196,7 +197,8 @@ for (const [kind, upstream, answer] of [
 ] as const) {
   test(`the real ${kind} command reporting an answer before exit 7 fails isolation`, withFixture((root, stub) => {
     writeFileSync(join(stub, 'provider-beta.' + kind + '.real'), '');
-    writeFileSync(join(stub, upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
+    mkdirSync(join(stub, 'container-bin'));
+    writeFileSync(join(stub, 'container-bin', upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
     const expected = kind === 'cap' ? '0000000000000000' : 'PROVIDER_SIGNER_PRIVATE_KEY';
     writeFileSync(join(stub, 'fault.cjs'), `process.on('exit', () => {process.exitCode = 7}); process.stdout.write(${JSON.stringify(expected)} + '\\n'); process.exit(7);`);
     const result = check(root, stub);
