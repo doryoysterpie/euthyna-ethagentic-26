@@ -123,7 +123,7 @@ test('a save at time 0 and at time 2^63 - 1 is accepted', () => {
   }
 });
 
-test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and saves no quote; at 0 and 2^63 - 1 it signs a quote', () => {
+test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and saves no quote; at 0, before the mandate was issued, 403 TIMESTAMP_ORDER and no quote; at the mandate time and 2^63 - 1 it signs a quote', () => {
   setQuotePolicy(db(), policy('7', Number.MAX_SAFE_INTEGER), w.clock.nowSeconds());
   const quotes = () => Number((db().prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n);
   const at = (t: bigint): ProviderServiceDeps => ({
@@ -135,7 +135,13 @@ test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and sav
     assert.deepEqual({ status: r.status, body: JSON.parse(r.body) }, { status: 503, body: { code: 'CLOCK_OUT_OF_RANGE' } }, `clock ${t}`);
     assert.equal(quotes(), before, `clock ${t}: a quote was saved`);
   }
-  for (const t of [0n, MAX_SECONDS]) {
+  const issuedAt = parseSigned('Mandate', directMandate).message.issuedAt;
+  assert.ok(issuedAt > 0n, `mandate issued at ${issuedAt}`);
+  const beforeZero = quotes();
+  const early = quoteDirect(at(0n));
+  assert.deepEqual({ status: early.status, body: JSON.parse(early.body) }, { status: 403, body: { code: 'TIMESTAMP_ORDER' } }, 'clock 0');
+  assert.equal(quotes(), beforeZero, 'clock 0: a quote was saved');
+  for (const t of [issuedAt, MAX_SECONDS]) {
     const r = quoteDirect(at(t));
     assert.equal(r.status, 200, `clock ${t}: ${r.body}`);
     const q = parseSigned('QuoteEnvelope', JSON.parse(r.body).quote).message;

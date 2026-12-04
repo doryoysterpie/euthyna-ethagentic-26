@@ -1,0 +1,218 @@
+import {
+  commitFieldSet,
+  deliveryId,
+  invoiceFields,
+  orderedTimestampPairs,
+  outcomeCommit,
+  type FieldName,
+  type OrderTimestamps,
+  type RecordDomain,
+} from '@euthyna/shared';
+import type { Hex } from 'viem';
+import type { Pinned } from '../config.ts';
+import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts';
+
+// What the buyer checks in each answer before it signs anything that relies on it, or reports a
+// stage as passed. Each check is one the repository verifier makes on the finished order
+// (packages/verifier/src/local.ts), applied as soon as the buyer holds the records it needs:
+//   the mandate: the bank's signature, the order, the buyer it names, and the allowed-field opening;
+//   each quote, chosen or not: its pinned provider's signature and signer, the order, the mandate
+//     digest, the required-field opening and count, and issuedAt <= quotedAt;
+//   the release: the selected provider's acknowledgement and the release service's receipt, every
+//     digest link between them and the signed acceptance and request, and their time order;
+//   the result: the selected provider's signature, the receipt link, the outcome opening, a
+//     completed check, the fee, the pinned payout address and the time order.
+// A failed check throws CheckFailure with the verifier's failure code and the subject.
+
+export class CheckFailure extends Error {
+  readonly code: string;
+  readonly subject: string;
+  constructor(code: string, subject: string) {
+    super(`${code} ${subject}`);
+    this.code = code;
+    this.subject = subject;
+  }
+}
+
+function check(ok: boolean, code: string, subject: string): void {
+  if (!ok) throw new CheckFailure(code, subject);
+}
+
+function object(value: unknown, subject: string): Record<string, unknown> {
+  check(typeof value === 'object' && value !== null && !Array.isArray(value), 'MALFORMED', subject);
+  return value as Record<string, unknown>;
+}
+
+function names(value: unknown, subject: string): FieldName[] {
+  check(
+    Array.isArray(value) && value.every((n) => (invoiceFields as readonly unknown[]).includes(n)) && new Set(value).size === value.length,
+    'MALFORMED',
+    subject,
+  );
+  return value as FieldName[];
+}
+
+function salt(value: unknown, subject: string): Hex {
+  check(typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value), 'MALFORMED', subject);
+  return (value as string).toLowerCase() as Hex;
+}
+
+function signed<N extends Parameters<typeof parseSigned>[0]>(name: N, value: unknown, subject: string): Signed<N> {
+  try {
+    return parseSigned(name, value) as Signed<N>;
+  } catch {
+    throw new CheckFailure('MALFORMED', subject);
+  }
+}
+
+function times(t: Partial<OrderTimestamps>): void {
+  for (const [a, b] of orderedTimestampPairs) {
+    const left = t[a];
+    const right = t[b];
+    check(left === undefined || right === undefined || left <= right, 'TIME_ORDER', `${a} <= ${b}`);
+  }
+}
+
+export interface MandateView {
+  readonly wire: unknown;
+  readonly mandate: Signed<'Mandate'>;
+  readonly allowedFields: FieldName[];
+  readonly digest: Hex;
+}
+
+export function checkMandate(domain: RecordDomain, pinned: Pinned, orderId: Hex, view: unknown): MandateView {
+  const v = object(view, 'mandate view');
+  const mandate = signed('Mandate', v.mandate, 'mandate');
+  const allowedFields = names(v.allowedFields, 'mandate.allowedFields');
+  const policySalt = salt(v.mandatePolicySalt, 'mandate.mandatePolicySalt');
+  check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
+  check(mandate.message.orderId === orderId.toLowerCase(), 'LINK_MISMATCH', 'mandate.orderId');
+  check(mandate.message.buyerAgent === pinned.buyerAgent, 'UNTRUSTED_AUTHORITY', 'mandate.buyerAgent');
+  check(commitFieldSet(policySalt, allowedFields) === mandate.message.allowedFieldsCommit, 'OPENING_MISMATCH', 'mandate.allowedFieldsCommit');
+  return { wire: v.mandate, mandate, allowedFields, digest: digestOf(domain, 'Mandate', mandate.message) };
+}
+
+export interface Quoted {
+  readonly name: 'alpha' | 'beta';
+  readonly quote: Signed<'QuoteEnvelope'>;
+  readonly requiredFields: FieldName[];
+  readonly quoteFieldsSalt: Hex;
+}
+
+export function checkQuote(domain: RecordDomain, pinned: Pinned, name: 'alpha' | 'beta', m: MandateView, answer: unknown): Quoted {
+  const body = object(answer, `${name} answer`);
+  const quote = signed('QuoteEnvelope', body.quote, name);
+  const opening = object(body.opening, `${name} opening`);
+  const requiredFields = names(opening.requiredFields, `${name}.requiredFields`);
+  const quoteFieldsSalt = salt(opening.quoteFieldsSalt, `${name}.quoteFieldsSalt`);
+  const q = quote.message;
+  check(signedBy(domain, 'QuoteEnvelope', quote, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', name);
+  check(q.providerSigner === pinned.providers[name].signer, 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
+  check(q.orderId === m.mandate.message.orderId, 'LINK_MISMATCH', `${name}.orderId`);
+  check(q.mandateHash === m.digest, 'LINK_MISMATCH', `${name}.mandateHash`);
+  check(commitFieldSet(quoteFieldsSalt, requiredFields) === q.requiredFieldsCommit, 'OPENING_MISMATCH', `${name}.requiredFieldsCommit`);
+  check(requiredFields.length === q.requiredFieldCount, 'OPENING_MISMATCH', `${name}.requiredFieldCount`);
+  times({ issuedAt: m.mandate.message.issuedAt, quotedAt: q.quotedAt });
+  return { name, quote, requiredFields, quoteFieldsSalt };
+}
+
+/** A checked quote the buyer may accept at `now`: within the cap, asking only allowed fields, paying the pinned address, not expired. */
+export function eligible(pinned: Pinned, m: MandateView, q: Quoted, now: bigint): boolean {
+  return (
+    q.quote.message.fee <= m.mandate.message.maxFee &&
+    q.requiredFields.every((n) => m.allowedFields.includes(n)) &&
+    q.quote.message.payoutRecipient === pinned.providers[q.name].payout &&
+    now <= q.quote.message.quoteExpiry
+  );
+}
+
+/** The signed records a release relies on, as the buyer sent them. */
+export interface ReleaseContext {
+  readonly winner: 'alpha' | 'beta';
+  readonly mandate: Signed<'Mandate'>;
+  readonly quote: Signed<'QuoteEnvelope'>;
+  readonly acceptance: Signed<'OrderAcceptance'>;
+  readonly request: Signed<'ReleaseRequest'>;
+}
+
+/** Reads a stored or freshly signed release body back into its context, checking the signatures it carries. */
+export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'alpha' | 'beta', bodyText: string): ReleaseContext {
+  const body = object(JSON.parse(bodyText), 'release body');
+  const mandate = signed('Mandate', body.mandate, 'mandate');
+  const acceptance = signed('OrderAcceptance', body.acceptance, 'acceptance');
+  const request = signed('ReleaseRequest', body.releaseRequest, 'releaseRequest');
+  check(Array.isArray(body.quotes), 'MALFORMED', 'quotes');
+  const quote = (body.quotes as unknown[])
+    .map((q, i) => signed('QuoteEnvelope', q, `quotes[${i}]`))
+    .find((q) => digestOf(domain, 'QuoteEnvelope', q.message) === acceptance.message.selectedQuoteHash);
+  check(quote !== undefined, 'NO_SELECTED_QUOTE', 'acceptance.selectedQuoteHash');
+  check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
+  check(signedBy(domain, 'QuoteEnvelope', quote!, pinned.providers[winner].signer), 'UNTRUSTED_AUTHORITY', winner);
+  check(signedBy(domain, 'OrderAcceptance', acceptance, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'acceptance');
+  check(signedBy(domain, 'ReleaseRequest', request, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'releaseRequest');
+  return { winner, mandate, quote: quote!, acceptance, request };
+}
+
+export interface CheckedRelease {
+  readonly receipt: Signed<'ReleaseReceipt'>;
+  readonly ack: Signed<'DeliveryAck'>;
+  readonly receiptDigest: Hex;
+}
+
+export function checkRelease(domain: RecordDomain, pinned: Pinned, c: ReleaseContext, answer: unknown): CheckedRelease {
+  const body = object(answer, 'release answer');
+  const receipt = signed('ReleaseReceipt', body.receipt, 'releaseReceipt');
+  const ack = signed('DeliveryAck', body.ack, 'deliveryAck');
+  const orderId = c.mandate.message.orderId;
+  const requestDigest = digestOf(domain, 'ReleaseRequest', c.request.message);
+  const ackDigest = digestOf(domain, 'DeliveryAck', ack.message);
+  const delivery = deliveryId(orderId, requestDigest);
+  const fields = c.quote.message.requiredFieldsCommit;
+  check(signedBy(domain, 'DeliveryAck', ack, pinned.providers[c.winner].signer), 'UNTRUSTED_AUTHORITY', 'deliveryAck');
+  check(signedBy(domain, 'ReleaseReceipt', receipt, pinned.releaseAuthority), 'UNTRUSTED_AUTHORITY', 'releaseReceipt');
+  const a = ack.message;
+  const r = receipt.message;
+  check(a.orderId === orderId, 'LINK_MISMATCH', 'deliveryAck.orderId');
+  check(a.deliveryId === delivery, 'LINK_MISMATCH', 'deliveryAck.deliveryId');
+  check(a.releaseRequestHash === requestDigest, 'LINK_MISMATCH', 'deliveryAck.releaseRequestHash');
+  check(a.releasedFieldsCommit === fields, 'LINK_MISMATCH', 'deliveryAck.releasedFieldsCommit');
+  check(a.recordCommitment === c.mandate.message.recordCommitment, 'LINK_MISMATCH', 'deliveryAck.recordCommitment');
+  check(r.orderId === orderId, 'LINK_MISMATCH', 'receipt.orderId');
+  check(r.acceptanceHash === digestOf(domain, 'OrderAcceptance', c.acceptance.message), 'LINK_MISMATCH', 'receipt.acceptanceHash');
+  check(r.releaseRequestHash === requestDigest, 'LINK_MISMATCH', 'receipt.releaseRequestHash');
+  check(r.deliveryId === delivery, 'LINK_MISMATCH', 'receipt.deliveryId');
+  check(r.deliveryAckHash === ackDigest, 'LINK_MISMATCH', 'receipt.deliveryAckHash');
+  check(r.releasedFieldsCommit === fields, 'LINK_MISMATCH', 'receipt.releasedFieldsCommit');
+  times({
+    issuedAt: c.mandate.message.issuedAt,
+    expiry: c.mandate.message.expiry,
+    quotedAt: c.quote.message.quotedAt,
+    quoteExpiry: c.quote.message.quoteExpiry,
+    acceptedAt: c.acceptance.message.acceptedAt,
+    requestedAt: c.request.message.requestedAt,
+    authorizedAt: r.authorizedAt,
+    ackedAt: a.ackedAt,
+    releasedAt: r.releasedAt,
+  });
+  return { receipt, ack, receiptDigest: digestOf(domain, 'ReleaseReceipt', r) };
+}
+
+export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseContext, released: CheckedRelease, answer: unknown): void {
+  const body = object(answer, 'verify answer');
+  const result = signed('VerificationResult', body.result, 'result');
+  const opening = object(body.opening, 'result opening');
+  const outcomeSalt = salt(opening.resultOutcomeSalt, 'openings.result.resultOutcomeSalt');
+  const verdict = opening.verdictCode;
+  const m = result.message;
+  const orderId = c.mandate.message.orderId;
+  check(signedBy(domain, 'VerificationResult', result, pinned.providers[c.winner].signer), 'UNTRUSTED_AUTHORITY', 'result');
+  check(m.orderId === orderId, 'LINK_MISMATCH', 'result.orderId');
+  check(m.releaseReceiptHash === released.receiptDigest, 'LINK_MISMATCH', 'result.releaseReceiptHash');
+  check(verdict === 1 || verdict === 2, 'BAD_VERDICT', 'openings.result.verdictCode');
+  check(outcomeCommit(orderId, outcomeSalt, verdict as 1 | 2) === m.outcomeCommit, 'OPENING_MISMATCH', 'result.outcomeCommit');
+  check(m.checkCompleted, 'CHECK_INCOMPLETE', 'result.checkCompleted');
+  check(m.invoicedFee === c.acceptance.message.agreedFee, 'FEE_MISMATCH', 'result.invoicedFee');
+  check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
+  check(m.payoutRecipient === pinned.providers[c.winner].payout, 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
+  times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
+}
