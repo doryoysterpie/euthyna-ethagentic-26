@@ -21,6 +21,7 @@ export function migrateVaultStore(db: DatabaseSync): void {
       provider_signer       TEXT NOT NULL,
       delivery_id           TEXT NOT NULL,
       names_json            TEXT NOT NULL,
+      agreed_fee            TEXT NOT NULL,
       authorized_at         INTEGER NOT NULL,
       state                 TEXT NOT NULL CHECK (state IN ('RESERVED', 'DELIVERED')),
       ack_json              TEXT,

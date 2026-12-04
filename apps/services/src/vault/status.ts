@@ -9,6 +9,7 @@ import { lookupRoute } from './routes.ts';
 
 // POST /orders/{orderId}/result: the buyer forwards the provider's VerificationResult and its
 // verdict opening. The release service verifies both against the order's stored receipt and
+// reservation, making each check that packages/verifier/src/local.ts makes on the result, and
 // records the bank-side payables status once: HOLD_FOR_MANUAL_CALLBACK on MISMATCH.
 
 export const STATUS_FOR_VERDICT = { [MATCH]: 'CHECK_MATCHED', [MISMATCH]: 'HOLD_FOR_MANUAL_CALLBACK' } as const;
@@ -46,9 +47,11 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
     return json(403, { code: 'OPENING_MISMATCH' });
   }
   if (!r.checkCompleted) return json(403, { code: 'CHECK_INCOMPLETE' });
+  if (r.invoicedFee !== row.agreedFee) return json(403, { code: 'FEE_MISMATCH' });
   if (lookupRoute(deps.db, row.providerSigner)?.payoutAddress !== r.payoutRecipient.toLowerCase()) {
     return json(403, { code: 'RECIPIENT_MISMATCH' });
   }
+  if (r.completedAt < receipt.message.releasedAt) return json(403, { code: 'TIMESTAMP_ORDER' });
 
   const status = STATUS_FOR_VERDICT[verdictCode as typeof MATCH | typeof MISMATCH];
   let now: bigint;

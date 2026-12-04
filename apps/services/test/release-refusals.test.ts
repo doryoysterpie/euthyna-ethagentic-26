@@ -121,8 +121,8 @@ test('FIELD_SET_MISMATCH on /release: a permitted field set of the same size tha
   await assertRefusedWithoutEffect(w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, quote], acceptance, request, names: ALLOWED, quoteFieldsSalt: salt }), 403, 'FIELD_SET_MISMATCH');
 });
 
-test('FIELD_SET_MISMATCH on /release: duplicate names whose commitment matches the quote but whose count differs', async () => {
-  await assertRefusedWithoutEffect(await withNames(['vendor_id', 'payee_account_ref', 'vendor_id']), 403, 'FIELD_SET_MISMATCH');
+test('OPENING_MISMATCH on /release: duplicate names whose commitment matches the quote', async () => {
+  await assertRefusedWithoutEffect(await withNames(['vendor_id', 'payee_account_ref', 'vendor_id']), 403, 'OPENING_MISMATCH');
 });
 
 // ---------------------------------------------------------------------------------------------

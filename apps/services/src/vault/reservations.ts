@@ -14,6 +14,8 @@ export interface ReservationRequest {
   readonly providerSigner: Hex;
   readonly deliveryId: Hex;
   readonly names: readonly string[];
+  /** The fee the acceptance agreed, which the provider's result must invoice. */
+  readonly agreedFee: bigint;
   /** Signed times from the authenticated request, in Unix seconds. */
   readonly requestedAt: bigint;
   readonly quoteExpiry: bigint;
@@ -27,6 +29,7 @@ export interface ReservationRow {
   readonly providerSigner: Hex;
   readonly deliveryId: Hex;
   readonly names: readonly string[];
+  readonly agreedFee: bigint;
   readonly authorizedAt: bigint;
   readonly state: 'RESERVED' | 'DELIVERED';
   readonly ackJson: string | null;
@@ -48,6 +51,7 @@ interface RawRow {
   provider_signer: string;
   delivery_id: string;
   names_json: string;
+  agreed_fee: string;
   authorized_at: number | bigint;
   state: string;
   ack_json: string | null;
@@ -62,6 +66,7 @@ function toRow(raw: RawRow): ReservationRow {
     providerSigner: raw.provider_signer as Hex,
     deliveryId: raw.delivery_id as Hex,
     names: JSON.parse(raw.names_json) as string[],
+    agreedFee: BigInt(raw.agreed_fee),
     authorizedAt: BigInt(raw.authorized_at),
     state: raw.state === 'DELIVERED' ? 'DELIVERED' : 'RESERVED',
     ackJson: raw.ack_json,
@@ -109,8 +114,8 @@ export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest)
     db.prepare(
       `INSERT INTO reservations
          (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id,
-          names_json, authorized_at, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'RESERVED')`,
+          names_json, agreed_fee, authorized_at, state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RESERVED')`,
     ).run(
       req.orderId,
       req.acceptanceHash,
@@ -118,6 +123,7 @@ export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest)
       req.providerSigner,
       req.deliveryId,
       JSON.stringify(req.names),
+      req.agreedFee.toString(),
       now,
     );
     const row = readReservation(db, req.orderId);

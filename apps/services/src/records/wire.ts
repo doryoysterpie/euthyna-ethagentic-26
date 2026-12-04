@@ -120,13 +120,20 @@ export function signDigest(privateKey: Hex, digest: Hex): Hex {
   return `0x${sig.toCompactHex()}${(27 + sig.recovery).toString(16)}` as Hex;
 }
 
-/** Recovers the signing address of a digest; throws on a malformed signature. */
+/** Half the secp256k1 group order: a canonical signature's s is at most this. */
+const HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
+
+/**
+ * Recovers the signing address of a digest; throws on a signature that is not canonical: 65 bytes,
+ * s at most half the group order, and v 27 or 28. The repository verifier accepts only these.
+ */
 export function recoverSigner(digest: Hex, signature: Hex): Address {
   const bytes = hexToBytes(signature);
   if (bytes.length !== 65) throw new WireError('signature must be 65 bytes');
+  if (BigInt(bytesToHex(bytes.subarray(32, 64))) > HALF_N) throw new WireError('s is above half the group order');
   const v = bytes[64] ?? 0;
-  const recovery = v >= 27 ? v - 27 : v;
-  if (recovery !== 0 && recovery !== 1) throw new WireError('bad recovery byte');
+  if (v !== 27 && v !== 28) throw new WireError('v must be 27 or 28');
+  const recovery = v - 27;
   const point = secp256k1.Signature.fromCompact(bytes.subarray(0, 64))
     .addRecoveryBit(recovery)
     .recoverPublicKey(hexToBytes(digest));
