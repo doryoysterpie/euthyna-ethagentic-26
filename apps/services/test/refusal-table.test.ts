@@ -667,6 +667,14 @@ test('control: an acceptance and request dated at the quote expiry, with the clo
   assert.equal(r.status, 200, r.text);
 });
 
+test('control: a release with the clock at the mandate expiry is reserved and delivered', async () => {
+  const o = await orderWithBetaTtl(7200);
+  const b = releaseBody(o);
+  toEnd(o.mandate.message.expiry);
+  const r = await w.call(V('/release'), 'POST', b);
+  assert.equal(r.status, 200, r.text);
+});
+
 test('control: each builder with nothing changed is accepted by its route', async () => {
   const o = await w.freshOrder();
   const d = await w.call(B('/deliver'), 'POST', deliverBody(o));
