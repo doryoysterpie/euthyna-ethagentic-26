@@ -1,0 +1,198 @@
+// docker/check-isolation.sh against a stub docker command: each check passes only when every
+// command it runs succeeds and prints a non-empty result. The stub answers each container command
+// from files in its own directory; a command can be made to fail or to print nothing. The
+// expected addresses come from docker/secrets/addresses.json in a fixture directory.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+
+const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
+const SERVICES = ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta'] as const;
+type Service = (typeof SERVICES)[number];
+const UID: Record<Service, string> = { 'vault-release': '1001', 'buyer-agent': '1002', 'provider-alpha': '1003', 'provider-beta': '1004' };
+const NAMES: Record<Service, string[]> = {
+  'vault-release': ['BANK_AUTHORITY_PRIVATE_KEY', 'RELEASE_AUTHORITY_PRIVATE_KEY'],
+  'buyer-agent': ['BUYER_AGENT_PRIVATE_KEY'],
+  'provider-alpha': ['PROVIDER_SIGNER_PRIVATE_KEY'],
+  'provider-beta': ['PROVIDER_SIGNER_PRIVATE_KEY'],
+};
+const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
+const ADDRESSES = {
+  bankAuthority: addr(1),
+  releaseAuthority: addr(2),
+  buyerAgent: addr(3),
+  providers: { alpha: { signer: addr(4), payout: addr(6) }, beta: { signer: addr(5), payout: addr(7) } },
+};
+const HELD: Record<Service, string> = {
+  'vault-release': `BANK_AUTHORITY_PRIVATE_KEY=${addr(1)} RELEASE_AUTHORITY_PRIVATE_KEY=${addr(2)}`,
+  'buyer-agent': `BUYER_AGENT_PRIVATE_KEY=${addr(3)}`,
+  'provider-alpha': `PROVIDER_SIGNER_PRIVATE_KEY=${addr(4)}`,
+  'provider-beta': `PROVIDER_SIGNER_PRIVATE_KEY=${addr(5)}`,
+};
+
+// The stub: `docker compose exec -T <service> <command...>`. The kind of command is read from its
+// text; the answer is <dir>/<service>.<kind>.out, and the exit status <dir>/<service>.<kind>.status.
+const STUB = `#!/bin/sh
+[ "$1" = compose ] && [ "$2" = exec ] && [ "$3" = -T ] || exit 2
+svc=$4; shift 4
+case "$*" in
+  *openSync*) kind=open ;;
+  "id -u") kind=uid ;;
+  *CapBnd*) kind=cap ;;
+  *privateKeyToAddress*) kind=held ;;
+  *_PRIVATE_KEY*sort*) kind=names ;;
+  *) exit 2 ;;
+esac
+if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
+  if [ "$1" = node ]; then
+    export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
+  fi
+  exec "$@"
+fi
+f="$STUB_DIR/$svc.$kind"
+[ -f "$f.out" ] && printf '%s\\r\\n' "$(cat "$f.out")"
+exit "$(cat "$f.status" 2>/dev/null || echo 0)"
+`;
+
+type Kind = 'open' | 'uid' | 'cap' | 'names' | 'held';
+interface Fault {
+  readonly service: Service;
+  readonly kind: Kind;
+  readonly fault: 'fails' | 'prints nothing' | 'fails after printing its usual answer';
+}
+
+function fixture(): { root: string; stub: string } {
+  const root = mkdtempSync(join(tmpdir(), 'isolation-'));
+  const stub = join(root, 'stub');
+  mkdirSync(stub);
+  writeFileSync(join(stub, 'docker'), STUB);
+  chmodSync(join(stub, 'docker'), 0o755);
+  for (const s of SERVICES) {
+    writeFileSync(join(stub, `${s}.open.out`), s === 'vault-release' ? 'OPENED' : 'EACCES');
+    writeFileSync(join(stub, `${s}.uid.out`), UID[s]);
+    writeFileSync(join(stub, `${s}.cap.out`), '0000000000000000');
+    writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')}`);
+    writeFileSync(join(stub, `${s}.held.out`), HELD[s]);
+  }
+  mkdirSync(join(root, 'docker', 'secrets'), { recursive: true });
+  writeFileSync(join(root, 'docker', 'secrets', 'addresses.json'), JSON.stringify(ADDRESSES));
+  return { root, stub };
+}
+function apply(stub: string, f: Fault): void {
+  const base = join(stub, `${f.service}.${f.kind}`);
+  if (f.fault !== 'fails after printing its usual answer') rmSync(`${base}.out`);
+  if (f.fault !== 'prints nothing') writeFileSync(`${base}.status`, '1');
+}
+function check(root: string, stub: string) {
+  const r = spawnSync('sh', [join(repoRoot, 'docker', 'check-isolation.sh')], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${stub}:${process.env.PATH}`, STUB_DIR: stub },
+  });
+  const exposed = (r.stdout + r.stderr).match(/[a-fA-F0-9]{64}/g)?.length ?? 0;
+  assert.equal(exposed, 0, '64-hex runs in checker output');
+  assert.equal(r.stderr, '', 'checker stderr must be empty');
+  const lines = r.stdout.trim().split('\n');
+  return { status: r.status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
+}
+
+const withFixture = (body: (root: string, stub: string) => void) => () => {
+  const { root, stub } = fixture();
+  try {
+    body(root, stub);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+test(
+  'every command succeeds with the expected answer: exit 0, 18 PASS lines, no FAIL line',
+  withFixture((root, stub) => {
+    assert.deepEqual(check(root, stub), { status: 0, pass: 18, fail: [], last: 'isolation check: all passed' });
+  }),
+);
+
+const FAULTS: Array<[Fault, RegExp]> = [];
+for (const fault of ['fails', 'prints nothing', 'fails after printing its usual answer'] as const) {
+  FAULTS.push(
+    [{ service: 'vault-release', kind: 'open', fault }, /^FAIL {2}vault-release opening its own store/],
+    [{ service: 'buyer-agent', kind: 'open', fault }, /^FAIL {2}buyer-agent opening \/data\/vault\/vault\.sqlite/],
+    [{ service: 'provider-alpha', kind: 'uid', fault }, /^FAIL {2}provider-alpha runs as UID/],
+    [{ service: 'provider-beta', kind: 'cap', fault }, /^FAIL {2}provider-beta capability bounding set/],
+    [{ service: 'buyer-agent', kind: 'names', fault }, /^FAIL {2}buyer-agent: listing its key names failed or printed nothing$/],
+    [{ service: 'provider-beta', kind: 'held', fault }, /^FAIL {2}provider-beta: reading the addresses of its keys failed or printed nothing$/],
+  );
+}
+for (const [f, line] of FAULTS) {
+  test(
+    `${f.service}'s ${f.kind} command ${f.fault}: exit 1 with exactly that check failing`,
+    withFixture((root, stub) => {
+      apply(stub, f);
+      const r = check(root, stub);
+      assert.equal(r.status, 1);
+      assert.equal(r.fail.length, 1, r.fail.join('\n'));
+      assert.match(r.fail[0]!, line);
+      assert.equal(r.last, 'isolation check: FAILED');
+    }),
+  );
+}
+
+test(
+  'docker/secrets/addresses.json missing: exit 1, each service fails reading its expected addresses',
+  withFixture((root, stub) => {
+    rmSync(join(root, 'docker', 'secrets', 'addresses.json'));
+    const r = check(root, stub);
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.fail, SERVICES.map((s) => `FAIL  ${s}: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing`));
+  }),
+);
+
+test(
+  'the expected addresses and the held addresses both unavailable: exit 1, not an equal pair of empty results',
+  withFixture((root, stub) => {
+    writeFileSync(join(root, 'docker', 'secrets', 'addresses.json'), '{}');
+    for (const s of SERVICES) apply(stub, { service: s, kind: 'held', fault: 'prints nothing' });
+    const r = check(root, stub);
+    assert.equal(r.status, 1);
+    assert.equal(r.fail.length, 4, r.fail.join('\n'));
+    assert.equal(r.pass, 14);
+  }),
+);
+
+test(
+  'a container holding another address: exit 1 naming that service',
+  withFixture((root, stub) => {
+    writeFileSync(join(stub, 'provider-alpha.held.out'), `PROVIDER_SIGNER_PRIVATE_KEY=${addr(9)}`);
+    const r = check(root, stub);
+    assert.equal(r.status, 1);
+    assert.equal(r.fail.length, 1);
+    assert.match(r.fail[0]!, /^FAIL {2}provider-alpha key addresses differ/);
+  }),
+);
+
+test('malformed public manifest produces four fixed failures and clean output', withFixture((root, stub) => {
+  writeFileSync(join(root, 'docker', 'secrets', 'addresses.json'), 'x'.repeat(2) + 'd'.repeat(64));
+  const result = check(root, stub);
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.fail, SERVICES.map((s) => `FAIL  ${s}: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing`));
+}));
+
+for (const [kind, upstream, answer] of [
+  ['cap', 'grep', 'CapBnd: 0000000000000000'],
+  ['names', 'env', 'PROVIDER_SIGNER_PRIVATE_KEY=test'],
+] as const) {
+  test(`the real ${kind} command reporting an answer before exit 7 fails isolation`, withFixture((root, stub) => {
+    writeFileSync(join(stub, 'provider-beta.' + kind + '.real'), '');
+    writeFileSync(join(stub, upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
+    const expected = kind === 'cap' ? '0000000000000000' : 'PROVIDER_SIGNER_PRIVATE_KEY';
+    writeFileSync(join(stub, 'fault.cjs'), `process.on('exit', () => {process.exitCode = 7}); process.stdout.write(${JSON.stringify(expected)} + '\\n'); process.exit(7);`);
+    const result = check(root, stub);
+    assert.equal(result.status, 1);
+    assert.equal(result.fail.length, 1);
+    assert.match(result.fail[0]!, /provider-beta/);
+  }));
+}

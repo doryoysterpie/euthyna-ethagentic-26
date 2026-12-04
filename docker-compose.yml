@@ -1,6 +1,6 @@
 # Four services from one image. Each runs as its own non-root UID with every capability dropped,
 # and owns one 0700 directory on the shared named volume at /data.
-# Generate keys first: pnpm keys:generate
+# Generate keys first: pnpm keys:generate. Each service reads its own env file from docker/secrets.
 
 name: euthyna
 

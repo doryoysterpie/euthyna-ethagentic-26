@@ -1,44 +1,93 @@
 #!/bin/sh
 # Checks the running compose stack:
-#   1. the vault store exists and its owner can open it (so the denial below is not vacuous);
+#   1. the vault store exists and its owner can open it;
 #   2. the buyer's user opening /data/vault/vault.sqlite fails in the kernel with EACCES;
 #   3. each service runs as its own UID with an empty capability bounding set;
-#   4. each container carries only its own key variable names (names are printed, never values).
-# Run after: docker compose up -d --wait
+#   4. each container carries only its own key variable names (names are printed, never values);
+#   5. every key in every container belongs to the key set in docker/secrets: each key is compared
+#      by its address with docker/secrets/addresses.json, and no key value leaves its container.
+# A check passes only when every command it runs succeeds and prints a non-empty result.
+# Run after: pnpm stack:up
 set -u
 
 fail=0
+cr=$(printf '\r')
 pass() { echo "PASS  $1"; }
 flunk() { echo "FAIL  $1"; fail=1; }
 
+# capture <command...>: runs the command; OUT holds its output without a trailing carriage return. Fails when
+# the command fails or prints nothing.
+capture() {
+  OUT=""
+  raw=$("$@" 2>/dev/null) || return 1
+  OUT=${raw%"$cr"}
+  [ -n "$OUT" ]
+}
+
 OPEN_VAULT="try { require('node:fs').openSync('/data/vault/vault.sqlite', 'r'); console.log('OPENED') } catch (e) { console.log(e.code) }"
 
-owner=$(docker compose exec -T vault-release node -e "$OPEN_VAULT" | tr -d '\r')
-[ "$owner" = "OPENED" ] && pass "vault-release opens its own store" || flunk "vault-release opening its own store gave: $owner"
+if capture docker compose exec -T vault-release node -e "$OPEN_VAULT" && [ "$OUT" = "OPENED" ]; then
+  pass "vault-release opens its own store"
+else
+  flunk "vault-release opening its own store failed"
+fi
 
-buyer=$(docker compose exec -T buyer-agent node -e "$OPEN_VAULT" | tr -d '\r')
-[ "$buyer" = "EACCES" ] && pass "buyer-agent opening /data/vault/vault.sqlite fails with EACCES" \
-  || flunk "buyer-agent opening /data/vault/vault.sqlite gave: $buyer (expected EACCES)"
+if capture docker compose exec -T buyer-agent node -e "$OPEN_VAULT" && [ "$OUT" = "EACCES" ]; then
+  pass "buyer-agent opening /data/vault/vault.sqlite fails with EACCES"
+else
+  flunk "buyer-agent opening /data/vault/vault.sqlite did not return EACCES"
+fi
 
 for pair in vault-release:1001 buyer-agent:1002 provider-alpha:1003 provider-beta:1004; do
   svc="${pair%%:*}"; want="${pair##*:}"
-  got=$(docker compose exec -T "$svc" id -u | tr -d '\r')
-  caps=$(docker compose exec -T "$svc" sh -c "grep CapBnd /proc/self/status | tr -s '\t ' ' ' | cut -d' ' -f2" | tr -d '\r')
-  [ "$got" = "$want" ] && pass "$svc runs as UID $got" || flunk "$svc runs as UID $got (expected $want)"
-  [ "$caps" = "0000000000000000" ] && pass "$svc has an empty capability bounding set" || flunk "$svc CapBnd=$caps"
+  if capture docker compose exec -T "$svc" id -u && [ "$OUT" = "$want" ]; then
+    pass "$svc runs as UID $OUT"
+  else
+    flunk "$svc runs as UID other than $want or could not be checked"
+  fi
+  if capture docker compose exec -T "$svc" node -e 'const text = require("node:fs").readFileSync("/proc/self/status", "utf8");
+    const cap = /^CapBnd:[ \t]*([0-9a-fA-F]+)$/m.exec(text);
+    if (!cap) process.exit(1);
+    console.log(cap[1])' && [ "$OUT" = "0000000000000000" ]; then
+    pass "$svc has an empty capability bounding set"
+  else
+    flunk "$svc capability bounding set is unavailable or nonempty"
+  fi
 done
 
-key_names() {
-  docker compose exec -T "$1" sh -c "env | cut -d= -f1 | grep _PRIVATE_KEY | sort | tr '\n' ' '" | tr -d '\r' | sed 's/ $//'
-}
 expect_keys() {
-  got=$(key_names "$1")
-  [ "$got" = "$2" ] && pass "$1 holds only: $got" || flunk "$1 holds key names [$got] (expected [$2])"
+  if capture docker compose exec -T "$1" node -e 'console.log(Object.keys(process.env).filter(k => k.includes("_PRIVATE_KEY")).sort().join(" "))'; then
+    [ "$OUT" = "$2" ] && pass "$1 holds only: $2" || flunk "$1 holds unexpected key names"
+  else
+    flunk "$1: listing its key names failed or printed nothing"
+  fi
 }
 expect_keys vault-release "BANK_AUTHORITY_PRIVATE_KEY RELEASE_AUTHORITY_PRIVATE_KEY"
 expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
+
+EXPECTED='const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+  const want = { "vault-release": [["BANK_AUTHORITY_PRIVATE_KEY", a.bankAuthority], ["RELEASE_AUTHORITY_PRIVATE_KEY", a.releaseAuthority]],
+    "buyer-agent": [["BUYER_AGENT_PRIVATE_KEY", a.buyerAgent]],
+    "provider-alpha": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.alpha.signer]],
+    "provider-beta": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.beta.signer]] }[process.argv[2]];
+  if (want.some(([, v]) => typeof v !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(v))) process.exit(1);
+  console.log(want.map(([k, v]) => `${k}=${v}`).join(" "))'
+HELD='import { privateKeyToAddress } from "viem/accounts";
+  console.log(Object.keys(process.env).filter((k) => k.endsWith("_PRIVATE_KEY")).sort().map((k) => `${k}=${privateKeyToAddress(process.env[k])}`).join(" "))'
+for svc in vault-release buyer-agent provider-alpha provider-beta; do
+  if ! capture node -e "$EXPECTED" docker/secrets/addresses.json "$svc"; then
+    flunk "$svc: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing"
+    continue
+  fi
+  want=$OUT
+  if ! capture docker compose exec -T "$svc" node --input-type=module -e "$HELD"; then
+    flunk "$svc: reading the addresses of its keys failed or printed nothing"
+    continue
+  fi
+  [ "$OUT" = "$want" ] && pass "$svc holds the keys in docker/secrets" || flunk "$svc key addresses differ from docker/secrets"
+done
 
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
 exit "$fail"
