@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -35,8 +35,8 @@ const WROTE = 'keys:generate wrote docker/secrets: 5 secrets files (mode 0400) a
  * dependencies linked in and no docker/secrets.
  */
 function freshClone(): string {
-  const root = mkdtempSync(join(tmpdir(), 'keys-'));
-  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'package.json', 'pnpm-workspace.yaml', 'docker', 'apps/services/package.json', 'apps/services/scripts/generate-keys.ts'], {
+  const root = mkdtempSync(join(tmpdir(), 'checkout-marker-'));
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'docker', 'docker-compose.yml', 'apps/services/package.json', 'apps/services/scripts/generate-keys.ts'], {
     cwd: repoRoot,
     encoding: 'utf8',
   })
@@ -65,29 +65,24 @@ const outputs: string[] = [];
 const keep = (r: Run): Run => (outputs.push(r.stdout, r.stderr), r);
 const run = (root: string, args: string[] = [], env: NodeJS.ProcessEnv = {}): Run =>
   keep(spawnSync(process.execPath, [script(root), ...args], { encoding: 'utf8', env: { ...process.env, ...env } }) as Run);
-const runAsync = (root: string, env: NodeJS.ProcessEnv) =>
-  new Promise<Run>((ok) => {
-    const child = spawn(process.execPath, [script(root)], { env: { ...process.env, ...env } });
+function runAsync(root: string, env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, [script(root)], { env: { ...process.env, ...env } });
+  assert.ok(child.pid);
+  const done = new Promise<Run>((ok) => {
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     child.on('close', (status, signal) => ok(keep({ status, signal, stdout, stderr })));
   });
+  return { pid: child.pid, done };
+}
 
-/**
- * The root command, followed through the copied package files: the root keys:generate filters to
- * the services package, whose keys:generate is run in its own directory. pnpm itself is not run
- * here, because an install inside the fixture would follow the linked dependencies.
- */
-function runRoot(root: string): Run {
-  const rootScript = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['keys:generate'];
-  assert.equal(rootScript, 'pnpm --filter @euthyna/services keys:generate');
-  const services = JSON.parse(readFileSync(join(root, 'apps', 'services', 'package.json'), 'utf8'));
-  assert.equal(services.name, '@euthyna/services');
-  const [command, ...rest] = (services.scripts['keys:generate'] as string).split(' ');
-  assert.equal(command, 'node');
-  return keep(spawnSync(process.execPath, rest, { cwd: join(root, 'apps', 'services'), encoding: 'utf8' }) as Run);
+// The fixture links installed packages. It exercises pnpm without re-installing those links.
+function runRoot(root: string, args: string[] = [], silent = true): Run {
+  return keep(spawnSync('pnpm', [...(silent ? ['--silent'] : []), 'keys:generate', ...args], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
+  }) as Run);
 }
 
 const secrets = (root: string) => join(root, 'docker', 'secrets');
@@ -115,8 +110,7 @@ const changed = (a: Record<string, string>, b: Record<string, string>) =>
 const assertUnchanged = (before: Record<string, string>, root: string, what: string) => assert.deepEqual(changed(before, tree(root)), [], `${what} changed these entries`);
 
 /** docker/secrets is the complete set: six files, the directory 0700, env files 0400, addresses.json 0644, and every address is its key's. Returns the addresses. */
-function assertComplete(root: string): unknown {
-  const dir = secrets(root);
+function assertComplete(root: string, dir = secrets(root)): unknown {
   assert.ok(lstatSync(dir).isDirectory(), 'docker/secrets is not a directory');
   assert.equal(statSync(dir).mode & 0o777, 0o700, 'docker/secrets mode');
   assert.deepEqual(readdirSync(dir).sort(), SET);
@@ -144,6 +138,7 @@ function assertComplete(root: string): unknown {
     const value = keys[k]!;
     assert.ok(KEY.test(value) && privateKeyToAddress(value as Hex) === address, `${k} is not a key of its listed address`);
   }
+  assert.equal(new Set(pairs.map(([, address]) => address.toLowerCase())).size, 7, 'seven distinct addresses');
   return a;
 }
 
@@ -158,14 +153,16 @@ function printed(stdout: string): unknown {
 interface Paused {
   readonly dir: string;
   readonly done: Promise<Run>;
+  readonly pid: number;
   settled: boolean;
 }
 let live: Paused[] = [];
 const pauseDirs: string[] = [];
 function paused(root: string, step: 'checked' | 'written'): Paused {
-  const dir = mkdtempSync(join(tmpdir(), 'keys-pause-'));
+  const dir = mkdtempSync(join(root + '-pauses', 'writer-'));
   pauseDirs.push(dir);
-  const p: Paused = { dir, done: runAsync(root, { KEYS_GENERATE_PAUSE_AT: step, KEYS_GENERATE_PAUSE_DIR: dir }), settled: false };
+  const writer = runAsync(root, { KEYS_GENERATE_PAUSE_AT: step, KEYS_GENERATE_PAUSE_DIR: dir });
+  const p: Paused = { dir, ...writer, settled: false };
   void p.done.then(() => (p.settled = true));
   live.push(p);
   return p;
@@ -187,6 +184,7 @@ const release = (p: Paused) => writeFileSync(join(p.dir, 'go'), '');
 
 const withRoot = (body: (root: string) => void | Promise<void>) => async () => {
   const root = freshClone();
+  mkdirSync(root + '-pauses');
   try {
     await body(root);
   } finally {
@@ -195,7 +193,12 @@ const withRoot = (body: (root: string) => void | Promise<void>) => async () => {
     left.forEach(release);
     await Promise.all(left.map((p) => p.done));
     for (const d of pauseDirs.splice(0)) rmSync(d, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
+    try {
+      assert.deepEqual(readdirSync(root + '-pauses'), [], 'pause directory teardown');
+    } finally {
+      rmSync(root + '-pauses', { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 };
 
@@ -244,6 +247,13 @@ for (const step of ['checked', 'written'] as const) {
         const runs = Array.from({ length: writers }, () => paused(root, step));
         await allReady(runs);
         assert.ok(!existsSync(secrets(root)), 'docker/secrets exists while every writer is paused');
+        const staged = temps(root);
+        assert.equal(staged.length, step === 'written' ? writers : 0, 'staged writers at barrier');
+        if (step === 'written') for (const writer of runs) {
+          const own = staged.find((name) => name.startsWith(`.secrets-${writer.pid}-`));
+          assert.ok(own, 'writer acknowledged without its staged set');
+          assertComplete(root, join(root, 'docker', own));
+        }
         runs.forEach(release);
         const out = await Promise.all(runs.map((p) => p.done));
         assert.deepEqual(out.map((o) => o.status).sort(), [0, ...Array(writers - 1).fill(1)]);
@@ -279,7 +289,7 @@ const AT_STOP: Record<string, { temp: string[] | undefined; secrets: boolean }> 
 };
 for (const [step, want] of Object.entries(AT_STOP)) {
   test(
-    `a run killed at ${step}: ${want.temp === undefined ? 'no temporary directory' : `a temporary directory holding ${want.temp.length} files`} and docker/secrets ${want.secrets ? 'present and complete' : 'absent'}; then ${want.secrets ? 'a run refuses and changes nothing' : 'a run writes the complete set beside the killed run\'s directory'}`,
+    `a run killed at ${step}: ${want.temp === undefined ? 'no temporary directory' : `a temporary directory holding ${want.temp.length} files`} and docker/secrets ${want.secrets ? 'present and complete' : 'absent'}; then ${want.secrets ? 'a run refuses and changes nothing' : 'a run writes the complete set and removes abandoned staging'}`,
     withRoot((root) => {
       const killed = run(root, [], { KEYS_GENERATE_STOP_AT: step });
       assert.equal(killed.signal, 'SIGKILL');
@@ -300,7 +310,7 @@ for (const [step, want] of Object.entries(AT_STOP)) {
         const r = run(root);
         assert.equal(r.status, 0);
         assert.deepEqual(assertComplete(root), printed(r.stdout));
-        assert.deepEqual(temps(root), left, 'the run after the stop left or removed a temporary directory');
+        assert.deepEqual(temps(root), [], 'abandoned staging after recovery');
       }
     }),
   );
@@ -325,6 +335,126 @@ test(
     assertUnchanged(before, root, 'the failed run');
   }),
 );
+
+test('a killed writer is reaped while another live writer keeps its complete staging directory', withRoot(async (root) => {
+  const writers = Array.from({ length: 4 }, () => paused(root, 'written'));
+  await allReady(writers);
+  const [killed, winner, ...remaining] = writers;
+  process.kill(killed!.pid, 'SIGKILL');
+  assert.equal((await killed!.done).signal, 'SIGKILL');
+  release(winner!);
+  assert.equal((await winner!.done).status, 0);
+  assertComplete(root);
+  assert.equal(temps(root).length, remaining.length, 'only live staging may remain');
+  for (const writer of remaining) release(writer);
+  for (const writer of remaining) assert.equal((await writer.done).status, 1);
+  assert.deepEqual(temps(root), []);
+}));
+
+test('an empty destination created at the written barrier keeps its inode and mode', withRoot(async (root) => {
+  const writer = paused(root, 'written');
+  await allReady([writer]);
+  mkdirSync(secrets(root), {mode: 0o750});
+  const before = statSync(secrets(root));
+  release(writer);
+  const result = await writer.done;
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, MESSAGES.lost + '\n');
+  assert.equal(statSync(secrets(root)).ino, before.ino);
+  assert.equal(statSync(secrets(root)).mode, before.mode);
+  assert.deepEqual(readdirSync(secrets(root)), []);
+  assert.deepEqual(temps(root), []);
+}));
+
+function preload(root: string, source: string): NodeJS.ProcessEnv {
+  const path = join(root, 'fault.cjs');
+  writeFileSync(path, "const fs = require('node:fs');\n" + source + "\nrequire('node:module').syncBuiltinESMExports();\n");
+  return { NODE_OPTIONS: '--require=' + path };
+}
+
+test('a parent flush failure reports the published set and its unconfirmed durability', withRoot((root) => {
+  const env = preload(root, `
+    const sync = fs.fsyncSync;
+    const parent = fs.statSync(${JSON.stringify(join(root, 'docker'))});
+    fs.fsyncSync = fd => {
+      const file = fs.fstatSync(fd);
+      if (file.ino === parent.ino && file.dev === parent.dev) throw Error('injected');
+      return sync(fd);
+    };`);
+  const result = run(root, [], env);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, 'keys:generate published docker/secrets, but its durability could not be confirmed.\n');
+  assertComplete(root);
+  assert.deepEqual(temps(root), []);
+}));
+
+test('cleanup failure prints a fixed diagnostic and the next writer recovers', withRoot((root) => {
+  const result = run(root, [], { ...preload(root, "fs.rmSync = () => { throw Error('scratch-private-marker'); };"), KEYS_GENERATE_WRITE_LIMIT: '0' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, 'keys:generate failed: temporary key files could not be removed.\n');
+  assert.equal(run(root).status, 0);
+  assertComplete(root);
+  assert.deepEqual(temps(root), []);
+}));
+
+test('existing destination refusal makes no mutating filesystem calls', withRoot((root) => {
+  mkdirSync(secrets(root));
+  const env = preload(root, `
+    const reject = () => { process.stderr.write('mutation attempted\\n'); process.exit(90); };
+    for (const name of ['mkdirSync','mkdtempSync','unlinkSync','rmSync','rmdirSync','renameSync','writeSync','writeFileSync','appendFileSync','linkSync','symlinkSync','chmodSync','truncateSync','copyFileSync']) fs[name] = reject;
+    const open = fs.openSync;
+    fs.openSync = (path, flags, ...rest) => {
+      if (typeof flags === 'number' ? flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC) : flags !== 'r' && flags !== 'rs') reject();
+      return open(path, flags, ...rest);
+    };`);
+  const before = tree(root);
+  const result = run(root, [], env);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, MESSAGES.exists + '\n');
+  assertUnchanged(before, root, 'refusal');
+}));
+
+test('the public silent command refuses with fixed output in a marked checkout with a marked argument', withRoot((root) => {
+  mkdirSync(secrets(root));
+  const plain = runRoot(root, ['argument-marker'], false);
+  assert.equal(plain.status, 1);
+  assert.ok((plain.stdout + plain.stderr).includes(MESSAGES.exists), 'public command reports refusal');
+  const result = runRoot(root, ['argument-marker']);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, MESSAGES.exists + '\n');
+}));
+
+test('umask 077 preserves the documented file modes', withRoot((root) => {
+  const result = run(root, [], preload(root, 'process.umask(0o077);'));
+  assert.equal(result.status, 0);
+  assertComplete(root);
+}));
+
+test('rendered Compose maps each service to its distinct required key file', withRoot((root) => {
+  const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  const services = JSON.parse(r.stdout).services;
+  for (const role of ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']) {
+    const files = services[role].env_file;
+    assert.deepEqual(files.map((file: {path: string}) => file.path), [join(realpathSync(root), 'docker', 'secrets', role + '.env')]);
+    assert.equal(files[0].required ?? true, true);
+  }
+}));
+
+test('a linked secrets directory prevents the launcher invoking Docker', withRoot((root) => {
+  mkdirSync(join(root, 'elsewhere'));
+  symlinkSync('../elsewhere', secrets(root));
+  const invoked = join(root, 'invoked');
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\ntouch "$INVOKED"\n', {mode: 0o755});
+  const result = keep(spawnSync('sh', [join(root, 'docker', 'up.sh')], {
+    encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, INVOKED: invoked },
+  }) as Run);
+  assert.equal(result.status, 1);
+  assert.equal(existsSync(invoked), false);
+}));
 
 test('no output of any run in this file holds a run of 64 hexadecimal digits, with or without 0x', () => {
   assert.ok(outputs.length > 0);

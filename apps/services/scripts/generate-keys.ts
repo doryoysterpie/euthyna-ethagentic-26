@@ -7,12 +7,8 @@
 // The directory is mode 0700. docker/addresses.json is a committed link to secrets/addresses.json.
 // Private keys are never printed.
 //
-// If docker/secrets exists in any form, the run refuses and writes nothing. Otherwise it writes the
-// whole set into a new temporary directory docker/.secrets-<pid>-<random>.tmp, flushes each file and
-// the directory, and renames that directory to docker/secrets. If another run's directory got there
-// first, the rename fails, and this run removes its own temporary directory and exits 1. On every
-// refusal or failure the run removes its temporary directory. Every message is fixed text.
-//
+// A writer refuses an existing destination before staging. Publication uses the host's exclusive
+// directory rename. A writer can reclaim a dead process's staging directory before publication.
 // Test hooks:
 //   KEYS_GENERATE_PAUSE_AT=<step> with KEYS_GENERATE_PAUSE_DIR=<dir>: at that step (checked or written)
 //     the run creates <dir>/ready and waits until <dir>/go exists.
@@ -20,8 +16,10 @@
 //     temp-made, written-one, written-all, renamed).
 //   KEYS_GENERATE_WRITE_LIMIT=<n>: each write call is given at most n bytes.
 
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import type { Hex } from 'viem';
@@ -35,6 +33,8 @@ const MESSAGES = {
   unreadable: 'keys:generate failed: docker/secrets could not be examined. Nothing was written.',
   lost: 'keys:generate refused: another run created docker/secrets first. This run removed its own key set.',
   shortWrite: 'keys:generate failed: a key file was not written in full. Nothing was published.',
+  cleanup: 'keys:generate failed: temporary key files could not be removed.',
+  durability: 'keys:generate published docker/secrets, but its durability could not be confirmed.',
   failed: 'keys:generate failed: the key set could not be written. Nothing was published.',
 } as const;
 class Stop extends Error {
@@ -68,6 +68,7 @@ function writeNew(path: string, text: string, mode: number): void {
       if (!(n > 0)) throw new Stop('shortWrite');
       done += n;
     }
+    fchmodSync(fd, mode);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
@@ -103,12 +104,33 @@ function refuseIfPresent(): void {
   if (present) throw new Stop('exists');
 }
 
+function removeAbandoned(): void {
+  for (const entry of readdirSync(dockerDir, { withFileTypes: true })) {
+    const match = /^\.secrets-([1-9][0-9]*)-[0-9a-f]{16}\.tmp$/.exec(entry.name);
+    if (!entry.isDirectory() || !match) continue;
+    const pid = Number(match[1]);
+    if (!Number.isSafeInteger(pid) || pid > 0x7fffffff) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') {
+        try {
+          rmSync(join(dockerDir, entry.name), { recursive: true, force: true });
+        } catch {
+          throw new Stop('cleanup');
+        }
+      }
+    }
+  }
+}
+
 let temp: string | undefined;
 try {
   refuseIfPresent();
   stopAt('checked');
   pauseAt('checked');
 
+  removeAbandoned();
   const bankAuthority = newKey('BANK_AUTHORITY_PRIVATE_KEY');
   const releaseAuthority = newKey('RELEASE_AUTHORITY_PRIVATE_KEY');
   const buyerAgent = newKey('BUYER_AGENT_PRIVATE_KEY');
@@ -146,20 +168,28 @@ try {
   stopAt('written-all');
   pauseAt('written');
 
-  try {
-    renameSync(dir, secretsDir);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    throw new Stop(code === 'ENOTEMPTY' || code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR' ? 'lost' : 'failed');
-  }
+  removeAbandoned();
+  const publication = spawnSync('python3', [join(dockerDir, 'publish-keys.py'), dir, secretsDir], { stdio: 'ignore' });
+  if (publication.status !== 0) throw new Stop(publication.status === constants.errno.EEXIST ? 'lost' : 'failed');
   temp = undefined;
-  fsyncDir(dockerDir);
+  try {
+    fsyncDir(dockerDir);
+  } catch {
+    throw new Stop('durability');
+  }
   stopAt('renamed');
 
   console.log(`keys:generate wrote docker/secrets: ${secretsFiles.length} secrets files (mode 0400) and addresses.json.`);
   console.log(JSON.stringify(addresses, null, 2));
 } catch (err) {
-  if (temp !== undefined) rmSync(temp, { recursive: true, force: true });
-  console.error(MESSAGES[err instanceof Stop ? err.kind : 'failed']);
+  let message = MESSAGES[err instanceof Stop ? err.kind : 'failed'];
+  if (temp !== undefined) {
+    try {
+      rmSync(temp, { recursive: true, force: true });
+    } catch {
+      message = MESSAGES.cleanup;
+    }
+  }
+  console.error(message);
   process.exitCode = 1;
 }

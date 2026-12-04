@@ -8,6 +8,7 @@ Recorded on 3 December 2026 from each tool's own version command.
 | Node.js (host default, not used by this workspace) | `node --version` | `v24.21.0` |
 | pnpm (host and image) | `pnpm --version` | `11.10.0` |
 | TypeScript | `pnpm exec tsc --version` | `Version 7.0.2` |
+| Python (host, exclusive directory rename) | `python3 --version` | `Python 3.9.6` |
 | Docker CLI | `docker --version` | `Docker version 29.5.2, build 79eb04c7d8` |
 | Docker Engine | `docker version --format '{{.Server.Version}}'` | `29.9.3` |
 | Docker Compose | `docker compose version` | `Docker Compose version v5.7.1` |

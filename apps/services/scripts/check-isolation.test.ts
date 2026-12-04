@@ -47,6 +47,12 @@ case "$*" in
   *_PRIVATE_KEY*sort*) kind=names ;;
   *) exit 2 ;;
 esac
+if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
+  if [ "$1" = node ]; then
+    export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
+  fi
+  exec "$@"
+fi
 f="$STUB_DIR/$svc.$kind"
 [ -f "$f.out" ] && printf '%s\\r\\n' "$(cat "$f.out")"
 exit "$(cat "$f.status" 2>/dev/null || echo 0)"
@@ -69,7 +75,7 @@ function fixture(): { root: string; stub: string } {
     writeFileSync(join(stub, `${s}.open.out`), s === 'vault-release' ? 'OPENED' : 'EACCES');
     writeFileSync(join(stub, `${s}.uid.out`), UID[s]);
     writeFileSync(join(stub, `${s}.cap.out`), '0000000000000000');
-    writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')} `);
+    writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')}`);
     writeFileSync(join(stub, `${s}.held.out`), HELD[s]);
   }
   mkdirSync(join(root, 'docker', 'secrets'), { recursive: true });
@@ -87,6 +93,9 @@ function check(root: string, stub: string) {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${stub}:${process.env.PATH}`, STUB_DIR: stub },
   });
+  const exposed = (r.stdout + r.stderr).match(/[a-fA-F0-9]{64}/g)?.length ?? 0;
+  assert.equal(exposed, 0, '64-hex runs in checker output');
+  assert.equal(r.stderr, '', 'checker stderr must be empty');
   const lines = r.stdout.trim().split('\n');
   return { status: r.status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
 }
@@ -113,7 +122,7 @@ for (const fault of ['fails', 'prints nothing', 'fails after printing its usual 
     [{ service: 'vault-release', kind: 'open', fault }, /^FAIL {2}vault-release opening its own store/],
     [{ service: 'buyer-agent', kind: 'open', fault }, /^FAIL {2}buyer-agent opening \/data\/vault\/vault\.sqlite/],
     [{ service: 'provider-alpha', kind: 'uid', fault }, /^FAIL {2}provider-alpha runs as UID/],
-    [{ service: 'provider-beta', kind: 'cap', fault }, /^FAIL {2}provider-beta CapBnd=/],
+    [{ service: 'provider-beta', kind: 'cap', fault }, /^FAIL {2}provider-beta capability bounding set/],
     [{ service: 'buyer-agent', kind: 'names', fault }, /^FAIL {2}buyer-agent: listing its key names failed or printed nothing$/],
     [{ service: 'provider-beta', kind: 'held', fault }, /^FAIL {2}provider-beta: reading the addresses of its keys failed or printed nothing$/],
   );
@@ -161,6 +170,29 @@ test(
     const r = check(root, stub);
     assert.equal(r.status, 1);
     assert.equal(r.fail.length, 1);
-    assert.match(r.fail[0]!, /^FAIL {2}provider-alpha keys belong to /);
+    assert.match(r.fail[0]!, /^FAIL {2}provider-alpha key addresses differ/);
   }),
 );
+
+test('malformed public manifest produces four fixed failures and clean output', withFixture((root, stub) => {
+  writeFileSync(join(root, 'docker', 'secrets', 'addresses.json'), 'x'.repeat(2) + 'd'.repeat(64));
+  const result = check(root, stub);
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.fail, SERVICES.map((s) => `FAIL  ${s}: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing`));
+}));
+
+for (const [kind, upstream, answer] of [
+  ['cap', 'grep', 'CapBnd: 0000000000000000'],
+  ['names', 'env', 'PROVIDER_SIGNER_PRIVATE_KEY=test'],
+] as const) {
+  test(`the real ${kind} command reporting an answer before exit 7 fails isolation`, withFixture((root, stub) => {
+    writeFileSync(join(stub, 'provider-beta.' + kind + '.real'), '');
+    writeFileSync(join(stub, upstream), `#!/bin/sh\nprintf '%s\\n' '${answer}'\nexit 7\n`, {mode: 0o755});
+    const expected = kind === 'cap' ? '0000000000000000' : 'PROVIDER_SIGNER_PRIVATE_KEY';
+    writeFileSync(join(stub, 'fault.cjs'), `process.on('exit', () => {process.exitCode = 7}); process.stdout.write(${JSON.stringify(expected)} + '\\n'); process.exit(7);`);
+    const result = check(root, stub);
+    assert.equal(result.status, 1);
+    assert.equal(result.fail.length, 1);
+    assert.match(result.fail[0]!, /provider-beta/);
+  }));
+}
