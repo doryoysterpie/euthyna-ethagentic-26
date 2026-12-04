@@ -394,7 +394,7 @@ for (const renamed of [false, true]) {
     const result = run(root);
     assert.ok(existsSync(helper + '.interrupted'), 'helper must reach its interruption point');
     assert.equal(result.status, 1, 'interrupted helper must fail');
-    assert.equal(result.stdout, '');
+    assert.ok(result.stdout === '', 'interrupted helper must leave stdout empty');
     const expected = renamed
       ? 'keys:generate failed: docker/secrets exists after the publication helper failed.\n'
       : 'keys:generate failed: the key set could not be written. Nothing was published.\n';
