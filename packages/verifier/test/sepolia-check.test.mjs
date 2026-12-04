@@ -166,3 +166,16 @@ test('rejects diagnostic output from a successful decode', () => withEvidence(as
     code: 1, stderr: 'order1 decode: unexpected diagnostic output\n',
   })
 }), 120000)
+
+test('rejects a manifest for another chain', () => withEvidence(async dir => {
+  const manifest = JSON.parse(await raw('manifest.json'))
+  manifest.chainId = 31337
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest))
+  await expect(check(dir)).rejects.toMatchObject({ code: 1, stderr: 'expected Sepolia chain 11155111\n' })
+}))
+
+test.each([0, 4])('rejects an RPC list with %i URLs', count => withEvidence(async dir => {
+  const urls = Array(count).fill('http://127.0.0.1:' + server.address().port)
+  await writeFile(join(dir, 'rpc.json'), JSON.stringify(urls))
+  await expect(check(dir)).rejects.toMatchObject({ code: 1, stderr: 'expected one to three RPC URLs\n' })
+}))
