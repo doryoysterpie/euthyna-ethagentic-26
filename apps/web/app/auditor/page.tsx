@@ -102,28 +102,32 @@ function Order({
           {fee && <span className="mono muted">{fee} base units</span>}
         </div>
       )}
-      {!rogue && r && evidence && (
-        <details className="fees">
-          <summary tabIndex={0}>Fee breakdown</summary>
-          <dl>
-            {(
-              [
-                ['Mandate cap', 'maxFee'],
-                ['Alpha quote', 'alphaFee'],
-                ['Beta quote', 'betaFee'],
-                ['Invoiced fee', 'invoicedFee'],
-              ] as const
-            ).map(([label, key]) => (
-              <div key={key}>
-                <dt>{label}</dt>
-                <dd>
-                  {formatFee(r.fees[key].baseUnits, decimals, evidence.manifest.paymentTokenDecimals)} mUSDC{' '}
-                  {feeSource}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </details>
+      {!rogue && (
+        <div className="fees">
+          {r && evidence && (
+            <details>
+              <summary tabIndex={0}>Fee breakdown</summary>
+              <dl>
+                {(
+                  [
+                    ['Mandate cap', 'maxFee'],
+                    ['Alpha quote', 'alphaFee'],
+                    ['Beta quote', 'betaFee'],
+                    ['Invoiced fee', 'invoicedFee'],
+                  ] as const
+                ).map(([label, key]) => (
+                  <div key={key}>
+                    <dt>{label}</dt>
+                    <dd>
+                      {formatFee(r.fees[key].baseUnits, decimals, evidence.manifest.paymentTokenDecimals)} mUSDC{' '}
+                      {feeSource}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          )}
+        </div>
       )}
       {error && <p role="alert">{error}</p>}
       {(!rogue || attempt > 0) && (

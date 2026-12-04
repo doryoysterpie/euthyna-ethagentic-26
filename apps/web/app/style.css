@@ -265,6 +265,7 @@ dd,
   outline-offset: 3px;
 }
 .fees {
+  min-height: 1lh;
   margin: 0 0 14px;
   font-size: 13px;
 }
