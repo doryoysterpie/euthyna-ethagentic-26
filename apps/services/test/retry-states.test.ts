@@ -51,7 +51,9 @@ const loseDeliverAnswer: Fetch = async (url, init) => {
 test('twenty overlapping identical releases while the first /deliver is in flight: one /deliver, one delivery, twenty byte-identical receipts', async () => {
   const { o, body } = await order();
   assert.equal(readReservation(w.vaultDb, o.orderId), undefined, 'starting state: no row');
-  // The first /deliver is held until every other call has made its lookup.
+  // The first /deliver is held until nineteen acknowledgement lookups have completed, or for 3000 ms.
+  // With the in-flight guard the other nineteen calls wait for the first and make no lookup, so the
+  // timer releases it; without the guard each makes a lookup and the nineteenth releases it.
   let lookups = 0;
   let release1!: () => void;
   const allLooked = new Promise<void>((r) => (release1 = r));

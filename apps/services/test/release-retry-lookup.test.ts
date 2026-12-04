@@ -1,7 +1,9 @@
 // An identical retry of a RESERVED release asks the winning provider for its stored
 // acknowledgement and resends the fields only when the provider answers 404 NO_DELIVERY. A lookup
 // that answers any other status, an unreadable 404, or fails in transport keeps the row RESERVED,
-// sends nothing and returns 503 ACK_LOOKUP_FAILED, which the buyer can retry.
+// sends nothing and returns 503 ACK_LOOKUP_FAILED, which the buyer can retry. A lookup that answers
+// 200 with a body that is not an acknowledgement is checked as one and refused 502 BAD_ACK; it too
+// keeps the row RESERVED and sends nothing.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -45,7 +47,7 @@ const loseDeliverAnswer: typeof fetch = async (url, init) => {
 const lookupAnswers = (answer: () => Promise<Response>): typeof fetch => async (url, init) =>
   new URL(String(url)).pathname.endsWith('/ack') ? answer() : fetch(url, init);
 
-test('a RESERVED retry whose lookup fails in transport, answers 503, 500 or 200 with no body, or answers a 404 that is not NO_DELIVERY, sends nothing and returns 503 ACK_LOOKUP_FAILED', async () => {
+test('a RESERVED retry whose lookup fails in transport, answers 503 or 500, or answers a 404 that is not NO_DELIVERY, sends nothing and returns 503 ACK_LOOKUP_FAILED; a 200 that is not an acknowledgement sends nothing and returns 502 BAD_ACK', async () => {
   const { orderId, body: b } = await body();
   const first = await release(b, loseDeliverAnswer);
   assert.deepEqual({ status: first.status, body: JSON.parse(first.body) }, { status: 502, body: { code: 'PROVIDER_UNREACHABLE' } });
