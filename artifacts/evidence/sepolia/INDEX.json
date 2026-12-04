@@ -1,6 +1,10 @@
 {
   "network": "sepolia",
   "chainId": 11155111,
+  "run": {
+    "tag": "sepolia-evidence-run",
+    "commit": "8287ebba020d082dd4da18851f6363b3681db120"
+  },
   "files": [
     {
       "file": "cache/order1.json",
@@ -18,7 +22,7 @@
     },
     {
       "file": "manifest.json",
-      "source": "deployment manifest written by `pnpm sepolia:rehearse --live` at 8287ebb",
+      "source": "deployment manifest written by `pnpm sepolia:rehearse --live` at 8287ebba020d082dd4da18851f6363b3681db120 (tag sepolia-evidence-run)",
       "sha256": "fdd14f9e35f9d0553eff3d5c201ea4f510446cd2b244c71c4fec37ad0a8c0d95",
       "network": "sepolia",
       "chainId": 11155111
