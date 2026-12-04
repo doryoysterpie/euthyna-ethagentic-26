@@ -219,3 +219,14 @@ test('decimals reads receive the active abort signal and skip endpoints after ca
     retryCount: 0, timeout: 4500, fetchOptions: { signal },
   })
 })
+
+test('a rejected decimals read tries the next matching RPC', async () => {
+  const first = vi.fn().mockResolvedValueOnce(manifest.mockUSDC).mockRejectedValueOnce(Error('decimals unavailable'))
+  const second = vi.fn().mockResolvedValueOnce(manifest.mockUSDC).mockResolvedValueOnce(6)
+  for (const readContract of [first, second]) {
+    createPublicClient.mockReturnValueOnce({ getChainId: async () => manifest.chainId, readContract })
+  }
+
+  await expect(tokenDecimals({ ...evidence, urls: ['https://first.test', 'https://second.test'] })).resolves.toBe(6)
+  expect(second).toHaveBeenCalledTimes(2)
+})
