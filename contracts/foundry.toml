@@ -17,6 +17,9 @@ fs_permissions = [
   { access = "read-write", path = "./cache/deployment-manifest.test.json" }
 ]
 
+[profile.default.invariant]
+fail_on_revert = true
+
 [soldeer]
 remappings_generate = false
 

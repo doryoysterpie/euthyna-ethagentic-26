@@ -36,6 +36,7 @@ contract SettlementHandler is Test {
         bool eligible = !alter && successes[id] == 0 && block.timestamp >= earliest && block.timestamp <= latest;
         vm.recordLogs();
         try vault.settleOrder(e) {
+            assertTrue(eligible, "ineligible settlement succeeded");
             successes[id]++;
             fees += e.acceptance.message.agreedFee;
             uint256 transfers;
