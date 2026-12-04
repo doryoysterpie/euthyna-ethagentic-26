@@ -8,3 +8,8 @@ Build Profile: dist
 solc, the solidity compiler commandline interface
 Version: 0.8.33+commit.64118f21.Darwin.appleclang
 ~~~
+
+~~~text
+$ slither --version
+0.11.6
+~~~
