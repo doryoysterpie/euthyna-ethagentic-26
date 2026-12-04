@@ -28,7 +28,7 @@ const requests = [],
 async function asset(pathname) {
   if (!pathname.startsWith(prefix + '/')) return
   const relative = decodeURIComponent(pathname.slice(prefix.length))
-  const isEvidence = relative.startsWith('/evidence/')
+  const isEvidence = process.env.AUDITOR_TEST_EVIDENCE_DIR && relative.startsWith('/evidence/')
   const root = isEvidence ? evidenceDir : out
   let file = resolve(root, '.' + (isEvidence ? relative.slice('/evidence'.length) : relative))
   if (!file.startsWith(root + sep) && file !== root) return
