@@ -1,4 +1,4 @@
-import { createPublicClient, http, parseAbi, type Hex } from 'viem'
+import { createPublicClient, http, type Abi, type Hex } from 'viem'
 import { parseManifest, statusLines, verify, type Report } from '@euthyna/verifier'
 
 const directory = process.env.NEXT_PUBLIC_BASE_PATH + '/evidence/'
@@ -50,10 +50,11 @@ export async function inspect(evidence: Evidence, order: 1 | 4, sample: string):
   }
 }
 
-const tokenAbi = parseAbi([
-  'function paymentToken() view returns (address)',
-  'function decimals() view returns (uint8)',
-])
+const tokenAbi = [
+  { type: 'function', name: 'paymentToken', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+  { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
+] as const satisfies Abi
+
 export async function tokenDecimals({ manifest, urls }: Evidence) {
   for (const url of urls) {
     try {
