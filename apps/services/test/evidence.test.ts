@@ -47,6 +47,47 @@ test('the evidence directory holds the local and the Sepolia sets', () => {
   assert.deepEqual(sets.map((d) => relative(ROOT, d)).sort(), ['', 'sepolia']);
 });
 
+/** The network and chain each set must name. */
+const NETWORKS: Record<string, { network: string; chainId: number }> = {
+  '.': { network: 'local-anvil', chainId: 31337 },
+  sepolia: { network: 'sepolia', chainId: 11155111 },
+};
+
+test('the Sepolia set\'s manifest is the repository\'s deployment-manifest.sepolia.json, byte for byte, on chain 11155111', () => {
+  const root = process.env.REPO_DIR ?? join(import.meta.dirname, '..', '..', '..');
+  const committed = readFileSync(join(root, 'deployment-manifest.sepolia.json'));
+  const frozen = readFileSync(join(ROOT, 'sepolia', 'manifest.json'));
+  assert.ok(committed.equals(frozen), 'the two manifests differ');
+  assert.equal((JSON.parse(frozen.toString('utf8')) as { chainId: number }).chainId, 11155111);
+});
+
+/** Every URL in every evidence file. */
+function urlsIn(dir: string): { file: string; url: string }[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .flatMap((d) => {
+      const path = join(d.parentPath, d.name);
+      return [...readFileSync(path, 'utf8').matchAll(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>|,]+/gi)].map((m) => ({ file: relative(dir, path), url: m[0] }));
+    });
+}
+
+test('every URL in the evidence is a loopback endpoint of the local RPC switch, or a public RPC endpoint in sepolia/rpc.json with no query and no key-shaped path', () => {
+  const found = urlsIn(ROOT);
+  assert.ok(found.some((f) => f.file === join('sepolia', 'rpc.json')), 'sepolia/rpc.json lists no endpoint');
+  for (const { file, url } of found) {
+    const u = new URL(url);
+    if (u.protocol === 'http:' && u.hostname === '127.0.0.1') {
+      assert.ok(u.pathname === '/' && u.search === '' && u.username === '', `${file}: a loopback URL with a path, query or credentials`);
+      continue;
+    }
+    assert.equal(file, join('sepolia', 'rpc.json'), `${file} holds a URL that is not a loopback endpoint`);
+    assert.equal(u.protocol, 'https:', url);
+    assert.equal(u.search, '', `${u.host}: the URL has a query`);
+    assert.ok(u.username === '' && u.password === '', `${u.host}: the URL carries credentials`);
+    for (const part of u.pathname.split('/')) assert.ok(!/^[A-Za-z0-9_-]{16,}$/.test(part), `${u.host}: a path segment has the shape of a key`);
+  }
+});
+
 for (const dir of sets) {
   const name = relative(ROOT, dir) || '.';
   const index = JSON.parse(readFileSync(join(dir, 'INDEX.json'), 'utf8')) as Index;
@@ -72,7 +113,8 @@ for (const dir of sets) {
     }
   });
 
-  test(`${name}: every entry names the network and chain of the index`, () => {
+  test(`${name}: the index names its set's network and chain, and every entry names the same`, () => {
+    assert.deepEqual({ network: index.network, chainId: index.chainId }, NETWORKS[name], 'the index names another network or chain');
     for (const entry of index.files) {
       assert.ok(entry.network === index.network, entry.file + ': network differs');
       assert.ok(entry.chainId === index.chainId, entry.file + ': chain differs');
