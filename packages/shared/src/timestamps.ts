@@ -11,7 +11,7 @@ export interface OrderTimestamps {
   expiry: bigint
 }
 
-const orderedPairs = [
+export const orderedTimestampPairs = [
   ['issuedAt', 'quotedAt'],
   ['quotedAt', 'acceptedAt'],
   ['acceptedAt', 'requestedAt'],
@@ -24,6 +24,6 @@ const orderedPairs = [
   ['authorizedAt', 'expiry'],
 ] as const satisfies readonly (readonly [keyof OrderTimestamps, keyof OrderTimestamps])[]
 
-export function validateTimestamps(times: OrderTimestamps): typeof orderedPairs[number] | null {
-  return orderedPairs.find(([left, right]) => times[left] > times[right]) ?? null
+export function validateTimestamps(times: OrderTimestamps): typeof orderedTimestampPairs[number] | null {
+  return orderedTimestampPairs.find(([left, right]) => times[left] > times[right]) ?? null
 }
