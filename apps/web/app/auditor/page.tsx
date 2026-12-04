@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { formatUnits } from 'viem'
+import { formatFee } from './format'
 import type { Stage } from '@euthyna/verifier'
 import limits from '../../content/claim-limits.md'
 import { inspect, loadEvidence, tokenDecimals, type Evidence, type Verification } from './evidence'
@@ -95,9 +95,7 @@ function Order({
           <div>
             <span className="label">Agreed fee</span>
             <div className="amount">
-              {fee && evidence
-                ? formatUnits(BigInt(fee), decimals ?? evidence.manifest.paymentTokenDecimals)
-                : '…'}{' '}
+              {fee && evidence ? formatFee(fee, decimals, evidence.manifest.paymentTokenDecimals) : '…'}{' '}
               <small>mUSDC {fee && feeSource}</small>
             </div>
           </div>
@@ -119,11 +117,8 @@ function Order({
               <div key={key}>
                 <dt>{label}</dt>
                 <dd>
-                  {formatUnits(
-                    BigInt(r.fees[key].baseUnits),
-                    decimals ?? evidence.manifest.paymentTokenDecimals,
-                  )}{' '}
-                  mUSDC {feeSource}
+                  {formatFee(r.fees[key].baseUnits, decimals, evidence.manifest.paymentTokenDecimals)} mUSDC{' '}
+                  {feeSource}
                 </dd>
               </div>
             ))}
