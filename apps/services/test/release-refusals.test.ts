@@ -4,6 +4,8 @@ import { commitFieldSet, type FieldName } from '@euthyna/shared';
 import { generatePrivateKey } from 'viem/accounts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { signRecord } from '../src/records/wire.ts';
+import { createOutboundClient } from '../src/vault/outbound.ts';
+import { handleRelease } from '../src/vault/release.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
@@ -53,25 +55,48 @@ test('QUOTE_EXPIRED: acceptedAt after quoteExpiry on a fresh request whose reque
   );
 });
 
-test('QUOTE_EXPIRED: acceptedAt after quoteExpiry on an order that is already reserved', async () => {
+test('QUOTE_EXPIRED: acceptedAt after quoteExpiry while the first delivery for the order is held short of acknowledgement', async () => {
   const o = await w.freshOrder();
-  const first = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote]);
+  const quotes = [o.qa.quote, o.qb.quote];
+  const first = w.accept(o.mandate, o.qb.quote, quotes);
   const firstRequest = w.requestFor(first, ALLOWED, o.qb.opening.quoteFieldsSalt);
-  const reserved = await release(
-    w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, o.qb.quote], acceptance: first, request: firstRequest, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }),
+
+  // The first release goes out through a transport that holds /deliver until `let go` is called.
+  let letGo!: () => void;
+  const gate = new Promise<void>((ok) => (letGo = ok));
+  let held = 0;
+  let reachedTransport!: () => void;
+  const atTransport = new Promise<void>((ok) => (reachedTransport = ok));
+  const holding = (async (url: URL | string, init?: RequestInit) => {
+    held++;
+    reachedTransport();
+    await gate;
+    return fetch(url, init);
+  }) as typeof fetch;
+  const pending = handleRelease(
+    { db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, holding), releaseKey: w.keys.release },
+    JSON.parse(JSON.stringify(w.releaseBody({ mandate: o.mandate, quotes, acceptance: first, request: firstRequest, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }))),
   );
-  assert.equal(reserved.status, 200, reserved.text);
-  // Starting state DELIVERED; the competing acceptance against a RESERVED row is in retry-states.test.ts.
-  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
+  await atTransport;
+  const row = () => ({ ...(w.vaultDb.prepare('SELECT * FROM reservations WHERE order_id = ?').get(o.orderId) as object) });
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
+  const rowBefore = row();
+  const countsBefore = w.counts();
 
   const late = o.qb.quote.message.quoteExpiry + 1n;
-  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote], { acceptedAt: late });
+  assert.ok(w.clock.nowSeconds() <= o.qb.quote.message.quoteExpiry);
+  const acceptance = w.accept(o.mandate, o.qb.quote, quotes, { acceptedAt: late });
   const request = w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt, { requestedAt: late });
-  await assertRefusedWithoutEffect(
-    w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, o.qb.quote], acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }),
-    403,
-    'QUOTE_EXPIRED',
-  );
+  const res = await release(w.releaseBody({ mandate: o.mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }));
+  assert.deepEqual({ status: res.status, body: JSON.parse(res.text) }, { status: 403, body: { code: 'QUOTE_EXPIRED' } });
+  assert.deepEqual(row(), rowBefore, 'the late acceptance changed the reservation row');
+  assert.deepEqual(w.counts(), countsBefore, 'the late acceptance reached a provider or the outbound log');
+  assert.equal(held, 1, 'the late acceptance reached the held transport');
+
+  letGo();
+  const done = await pending;
+  assert.equal(done.status, 200, done.body);
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
 });
 
 // ---------------------------------------------------------------------------------------------
