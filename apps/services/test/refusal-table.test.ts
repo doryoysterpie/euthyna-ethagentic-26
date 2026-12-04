@@ -22,6 +22,7 @@ import {
   type ReleaseReceipt,
   type ReleaseRequest,
   type VerificationResult,
+  commitFieldSet,
 } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
@@ -281,6 +282,8 @@ const rows: Row[] = [
   { handler: 'POST /release', name: 'requestedFields not a list', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => rel({ ...releaseBody(await w.freshOrder()), requestedFields: 'vendor_id' }) },
   { handler: 'POST /release', name: 'requestedFields holding a number', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => rel({ ...releaseBody(await w.freshOrder()), requestedFields: ['vendor_id', 7] }) },
   { handler: 'POST /release', name: 'quoteFieldsSalt not bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => rel({ ...releaseBody(await w.freshOrder()), quoteFieldsSalt: '0x1234' }) },
+  { handler: 'POST /release', name: 'quoteFieldsSalt with text before 0x', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); return rel({ ...releaseBody(o), quoteFieldsSalt: `zz${o.qb.opening.quoteFieldsSalt}` }); } },
+  { handler: 'POST /release', name: 'quoteFieldsSalt longer than bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); return rel({ ...releaseBody(o), quoteFieldsSalt: `${o.qb.opening.quoteFieldsSalt}ff` }); } },
   { handler: 'POST /release', name: 'quoteFieldsSalt a number', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => rel({ ...releaseBody(await w.freshOrder()), quoteFieldsSalt: 7 }) },
   { handler: 'POST /release', name: 'mandate not a signed record', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => rel({ ...releaseBody(await w.freshOrder()), mandate: {} }) },
   { handler: 'POST /release', name: 'a quote not a signed record', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const b = releaseBody(await w.freshOrder()); return rel({ ...b, quotes: [(b.quotes as unknown[])[0], {}] }); } },
@@ -333,6 +336,14 @@ const rows: Row[] = [
   // POST /release, check d: field names
   { handler: 'POST /release', name: 'a requested name that is no field', ...refusal(403, 'OPENING_MISMATCH'), setup: async () => rel(releaseBody(await w.freshOrder(), { names: ['vendor_id', 'no_such_field'] })) },
   { handler: 'POST /release', name: 'requested names that do not open the signed commitment', ...refusal(403, 'OPENING_MISMATCH'), setup: async () => rel(releaseBody(await w.freshOrder(), { names: ['vendor_id'] })) },
+  {
+    handler: 'POST /release', name: 'a request signed over a commitment that includes a name that is no field', ...refusal(403, 'OPENING_MISMATCH'),
+    setup: async () => rel(releaseBody(await w.freshOrder(), { requestNames: ['vendor_id', 'no_such_field'] as unknown as FieldName[], names: ['vendor_id', 'no_such_field'] })),
+  },
+  {
+    handler: 'POST /release', name: 'a winning quote over another set of the same size', ...refusal(403, 'FIELD_SET_MISMATCH'),
+    setup: async () => { const o = await w.freshOrder(); return rel(releaseBody(o, { winner: forgeBeta(o, { requiredFieldsCommit: commitFieldSet(o.qb.opening.quoteFieldsSalt, ['vendor_id', 'vendor_name']) }) })); },
+  },
   {
     handler: 'POST /release', name: 'a requested field the order does not permit', ...refusal(403, 'FIELD_NOT_PERMITTED'),
     setup: async () => rel(releaseBody(await w.freshOrder(), { requestNames: ['vendor_id', 'vendor_name'], names: ['vendor_id', 'vendor_name'] })),
@@ -433,6 +444,20 @@ const rows: Row[] = [
   { handler: 'POST /orders/{id}/result', name: 'opening missing', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${v.o.orderId}/result`), { result: v.result }); } },
   { handler: 'POST /orders/{id}/result', name: 'outcome salt not bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${v.o.orderId}/result`), { result: v.result, opening: { ...v.opening, resultOutcomeSalt: '0x12' } }); } },
   { handler: 'POST /orders/{id}/result', name: 'outcome salt a number', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${v.o.orderId}/result`), { result: v.result, opening: { ...v.opening, resultOutcomeSalt: 7 } }); } },
+  { handler: 'POST /orders/{id}/result', name: 'outcome salt with text before 0x', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${v.o.orderId}/result`), { result: v.result, opening: { ...v.opening, resultOutcomeSalt: `zz${v.opening.resultOutcomeSalt}` } }); } },
+  { handler: 'POST /orders/{id}/result', name: 'outcome salt longer than bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${v.o.orderId}/result`), { result: v.result, opening: { ...v.opening, resultOutcomeSalt: `${v.opening.resultOutcomeSalt}ff` } }); } },
+  {
+    handler: 'POST /orders/{id}/result', name: 'a delivered order whose provider route was removed', ...refusal(403, 'RECIPIENT_MISMATCH'),
+    setup: async () => {
+      const v = await verifiedOrder();
+      const signer = w.pinned.providers.beta.signer.toLowerCase();
+      const saved = w.vaultDb.prepare('SELECT * FROM routes WHERE provider_signer = ?').get(signer) as { provider_signer: string; base_url: string; payout_address: string };
+      w.vaultDb.prepare('DELETE FROM routes WHERE provider_signer = ?').run(signer);
+      return post(V(`/orders/${v.o.orderId}/result`), { result: v.result, opening: v.opening }, () =>
+        w.vaultDb.prepare('INSERT INTO routes (provider_signer, base_url, payout_address) VALUES (?, ?, ?)').run(saved.provider_signer, saved.base_url, saved.payout_address),
+      );
+    },
+  },
   { handler: 'POST /orders/{id}/result', name: 'unknown order', ...refusal(404, 'NO_RECEIPT'), setup: async () => { const v = await verifiedOrder(); return post(V(`/orders/${OTHER}/result`), { result: v.result, opening: v.opening }); } },
   {
     handler: 'POST /orders/{id}/result', name: 'an order reserved but not delivered', ...refusal(404, 'NO_RECEIPT'),
@@ -577,10 +602,14 @@ const rows: Row[] = [
   },
 ];
 
-async function send(req: Req): Promise<{ status: number; text: string }> {
-  if (req.raw === undefined) return w.call(req.url, req.method, req.body);
-  const res = await fetch(req.url, { method: req.method, body: req.raw, headers: { 'content-type': 'application/json' } });
-  return { status: res.status, text: await res.text() };
+async function send(req: Req): Promise<{ status: number; text: string; type: string | null }> {
+  const init: RequestInit = { method: req.method };
+  if (req.raw !== undefined || req.body !== undefined) {
+    init.body = req.raw ?? JSON.stringify(req.body);
+    init.headers = { 'content-type': 'application/json' };
+  }
+  const res = await fetch(req.url, init);
+  return { status: res.status, text: await res.text(), type: res.headers.get('content-type') };
 }
 
 for (const row of rows) {
@@ -596,6 +625,7 @@ for (const row of rows) {
         body = res.text;
       }
       assert.deepEqual({ status: res.status, body }, { status: row.status, body: row.body });
+      assert.match(res.type ?? '', /^application\/json\b/, 'the refusal is not sent as JSON');
       assert.deepEqual(change(before, dump()), row.effect ?? {}, 'storage changed other than as stated');
     } finally {
       req.cleanup?.();
@@ -612,6 +642,29 @@ test('control: the stub\'s honest acknowledgement completes a release, so each B
   } finally {
     restore();
   }
+});
+
+test('control: a quote whose fee equals the mandate maximum is released', async () => {
+  const saved = readQuotePolicy<Record<string, unknown>>(w.providerDb.beta)!;
+  let o: Order;
+  writeQuotePolicy(w.providerDb.beta, { ...saved, fee: '5000000' });
+  try {
+    o = await w.freshOrder();
+  } finally {
+    writeQuotePolicy(w.providerDb.beta, saved);
+  }
+  assert.equal(o.qb.quote.message.fee, o.mandate.message.maxFee);
+  const r = await w.call(V('/release'), 'POST', releaseBody(o));
+  assert.equal(r.status, 200, r.text);
+});
+
+test('control: an acceptance and request dated at the quote expiry, with the clock there, are released', async () => {
+  const o = await w.freshOrder();
+  toEnd(o.qb.quote.message.quoteExpiry);
+  const b = releaseBody(o);
+  assert.equal(parseSigned('OrderAcceptance', b.acceptance).message.acceptedAt, o.qb.quote.message.quoteExpiry);
+  const r = await w.call(V('/release'), 'POST', b);
+  assert.equal(r.status, 200, r.text);
 });
 
 test('control: each builder with nothing changed is accepted by its route', async () => {
