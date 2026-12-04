@@ -178,3 +178,14 @@ test('a missing receipt takes precedence over a wrong chain or a transport outag
     expect((await run(endpoints)).stage3).toEqual({ status: 'FAIL', failures: [{ code: 'TX_FAILED', subject: 'receipt' }] })
   }
 })
+
+test('a numeric RPC block timestamp retries the receipt on the next endpoint', async () => {
+  const backup = url + 'backup'
+  const calls = replayRpc(({ endpoint, method }) =>
+    endpoint === url && method === 'eth_getBlockByNumber'
+      ? { result: { ...cache.block, timestamp: 0 } }
+      : undefined,
+  )
+  expect((await run([url, backup])).stage3.status).toBe('PASS')
+  expect(calls.filter(c => c.method === 'eth_getTransactionReceipt').map(c => c.endpoint)).toEqual([url, backup])
+})

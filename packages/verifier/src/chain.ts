@@ -64,7 +64,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   }
   if (!hasAnchor) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: 'OrderSettled' })
   if (!hasTransfer) failures.push({ code: 'TRANSFER_MISMATCH', subject: 'mockUSDC.Transfer' })
-  if (typeof block.timestamp !== 'string' && typeof block.timestamp !== 'bigint') throw Error('Invalid block timestamp')
+  if (typeof block.timestamp !== 'string' && typeof block.timestamp !== 'bigint') throw new TypeError()
   const timestamp = BigInt(block.timestamp)
   if (timestamp < r.result.message.completedAt || timestamp > r.mandate.message.expiry)
     failures.push({ code: 'BLOCK_TIME_OUT_OF_BOUNDS', subject: 'block.timestamp' })
