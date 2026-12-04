@@ -82,6 +82,7 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
     providerSigner: checked.winning.message.providerSigner,
     deliveryId: checked.deliveryId,
     names: checked.names,
+    agreedFee: checked.body.acceptance.message.agreedFee,
     requestedAt: checked.body.releaseRequest.message.requestedAt,
     quoteExpiry: checked.winning.message.quoteExpiry,
     mandateExpiry: mandate.expiry,

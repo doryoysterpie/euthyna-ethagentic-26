@@ -119,7 +119,7 @@ test('a request naming a different acceptance: 403 BINDING_MISMATCH, no effect',
   );
 });
 
-test('an unknown provider signer: 403 RECIPIENT_MISMATCH, no effect', async () => {
+test('a quote from a signer that is not a pinned provider: 403 BINDING_MISMATCH, no effect', async () => {
   const o = await w.freshOrder();
   const rogueKey = generatePrivateKey();
   const rogue = w.forgeQuote({ ...o.qb.quote.message, providerSigner: privateKeyToAddress(rogueKey) }, rogueKey);
@@ -128,7 +128,7 @@ test('an unknown provider signer: 403 RECIPIENT_MISMATCH, no effect', async () =
   await assertRefusedWithoutEffect(
     w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, rogue], acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }),
     403,
-    'RECIPIENT_MISMATCH',
+    'BINDING_MISMATCH',
   );
 });
 

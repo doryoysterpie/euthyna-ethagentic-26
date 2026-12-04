@@ -33,6 +33,7 @@ function request(overrides: Partial<ReservationRequest> = {}): ReservationReques
     providerSigner: '0x00000000000000000000000000000000000000a1',
     deliveryId: h(0xd1),
     names: ['vendor_id', 'payee_account_ref'],
+    agreedFee: 4_000_000n,
     requestedAt: T0 - 10n,
     quoteExpiry: T0 + 600n,
     mandateExpiry: T0 + 3600n,
@@ -112,7 +113,7 @@ test('the primary key alone refuses a second row for the same order', () => {
       db
         .prepare(
           `INSERT INTO reservations (order_id, acceptance_hash, release_request_hash, provider_signer,
-             delivery_id, names_json, authorized_at, state) VALUES (?, ?, ?, ?, ?, '[]', 0, 'RESERVED')`,
+             delivery_id, names_json, agreed_fee, authorized_at, state) VALUES (?, ?, ?, ?, ?, '[]', '0', 0, 'RESERVED')`,
         )
         .run(h(1), h(2), h(3), '0x0', h(4)),
     /UNIQUE constraint failed/,

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { commitFieldSet, deliveryId as deliveryIdOf, type FieldName, type RecordDomain } from '@euthyna/shared';
+import { commitFieldSet, consideredQuotesRoot, deliveryId as deliveryIdOf, type FieldName, type RecordDomain } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import type { Pinned } from '../config.ts';
 import { isFieldName } from '../records/leaves.ts';
@@ -9,7 +9,9 @@ import { recipientMatches } from './routes.ts';
 
 // The request checks for POST /release. They read no clock, write no state and send nothing,
 // and run in this order on every call, first attempt or retry. Fields in the request body other
-// than the ones parsed here (an allowlist, a delivery address) are never read.
+// than the ones parsed here (an allowlist, a delivery address) are never read. Each check that
+// packages/verifier/src/local.ts makes on these records is made here too, so the bank reserves
+// nothing that the repository verifier would reject.
 
 export type CheckCode =
   | 'MALFORMED_REQUEST'
@@ -107,10 +109,16 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
   if (order === undefined || order.mandateHash !== mandateHash) return refuse(403, 'UNKNOWN_MANDATE');
 
   // c. bindings: every submitted quote, the winning one and each losing one, is for this order
-  // and this mandate
+  // and this mandate; the quotes are one from each pinned provider, and they are the quotes the
+  // acceptance says were considered
   const acceptanceHash = digestOf(domain, 'OrderAcceptance', acceptance);
+  const pinnedSigners = Object.values(ctx.pinned.providers).map((p) => p.signer.toLowerCase()).sort();
+  const quoteSigners = body.quotes.map((q) => q.message.providerSigner.toLowerCase()).sort();
+  const quoteHashes = body.quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.message));
   if (
     winning === undefined ||
+    quoteSigners.join() !== pinnedSigners.join() ||
+    consideredQuotesRoot(quoteHashes) !== acceptance.consideredQuotesRoot ||
     ![...body.quotes.map((q) => q.message.orderId), acceptance.orderId, request.orderId].every((id) => id === mandate.orderId) ||
     !body.quotes.every((q) => q.message.mandateHash === mandateHash) ||
     acceptance.mandateHash !== mandateHash ||
@@ -122,7 +130,7 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
 
   // d. field names: the opening, the stored allowlist, the winning quote's field set
   const names = body.requestedFields;
-  if (!names.every(isFieldName) || commitFieldSet(body.quoteFieldsSalt, names) !== request.requestedFieldsCommit) {
+  if (!names.every(isFieldName) || new Set(names).size !== names.length || commitFieldSet(body.quoteFieldsSalt, names) !== request.requestedFieldsCommit) {
     return refuse(403, 'OPENING_MISMATCH');
   }
   if (!names.every((n) => order.allowedFields.includes(n))) return refuse(403, 'FIELD_NOT_PERMITTED');

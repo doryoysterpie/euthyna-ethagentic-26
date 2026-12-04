@@ -360,7 +360,7 @@ const rows: Row[] = [
   { handler: 'POST /release', name: 'acceptance paying another address', ...refusal(403, 'RECIPIENT_MISMATCH'), setup: async () => rel(releaseBody(await w.freshOrder(), { acceptance: { payoutRecipient: w.pinned.providers.alpha.payout } })) },
   { handler: 'POST /release', name: 'quote and acceptance paying another address', ...refusal(403, 'RECIPIENT_MISMATCH'), setup: async () => { const o = await w.freshOrder(); return rel(releaseBody(o, { winner: forgeBeta(o, { payoutRecipient: w.pinned.providers.alpha.payout }) })); } },
   {
-    handler: 'POST /release', name: 'a quote from a signer with no route', ...refusal(403, 'RECIPIENT_MISMATCH'),
+    handler: 'POST /release', name: 'a winning quote from a signer that is not a pinned provider', ...refusal(403, 'BINDING_MISMATCH'),
     setup: async () => { const o = await w.freshOrder(); return rel(releaseBody(o, { winner: signRecord(w.domain, 'QuoteEnvelope', { ...o.qb.quote.message, providerSigner: privateKeyToAddress(stranger) }, stranger) })); },
   },
 
