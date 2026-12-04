@@ -265,8 +265,9 @@ test('keyboard reaches and operates every auditor control', async () => {
     const auditorUrl = page.url()
     for (const link of await page.locator('header a').all()) {
       await tabTo(link)
+      const destination = new URL(await link.getAttribute('href'), auditorUrl).href
       await page.keyboard.press('Enter')
-      expect(new URL(page.url()).hash).toBe(await link.getAttribute('href'))
+      await expect(page).toHaveURL(destination)
       await page.goto('about:blank')
       await page.goto(auditorUrl)
     }
