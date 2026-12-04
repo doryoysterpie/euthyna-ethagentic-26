@@ -16,7 +16,7 @@
     "dir": "test",
     "related": false
   },
-  "inPlace": true,
+  "tsconfigFile": "",
   "concurrency": 2,
   "incremental": true,
   "incrementalFile": ".local/mutation-incremental.json",
