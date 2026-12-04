@@ -9,7 +9,6 @@ import { after, before, test } from 'node:test';
 import { deliveryId as deliveryIdOf, invoiceFields, type DeliveryAck, type ReleaseReceipt, type VerificationResult } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
-import { checkCount } from '../src/provider/store.ts';
 import { handleDeliver, handleVerify, type ProviderServiceDeps } from '../src/provider/service.ts';
 import { allLeaves } from '../src/records/leaves.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
@@ -18,7 +17,7 @@ import { createOutboundClient } from '../src/vault/outbound.ts';
 import { handleRelease } from '../src/vault/release.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { handleResult } from '../src/vault/status.ts';
-import { ALLOWED, startWorld } from './world.ts';
+import { ALLOWED, startWorld, storeChange } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
@@ -29,12 +28,9 @@ after(() => w.close());
 
 const OTHER = `0x${'77'.repeat(32)}` as Hex;
 const res = (r: { status: number; body: string }) => ({ status: r.status, body: JSON.parse(r.body) as unknown });
-const providerState = () => ({
-  deliveries: Number((w.providerDb.beta.prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number }).n),
-  results: Number((w.providerDb.beta.prepare('SELECT COUNT(*) AS n FROM results').get() as { n: number }).n),
-  checks: checkCount(w.providerDb.beta),
-});
-const vaultState = () => ({ ...w.counts(), statuses: Number((w.vaultDb.prepare('SELECT COUNT(*) AS n FROM payables_status').get() as { n: number }).n) });
+/** Every column of every row of every table in the vault store and both provider stores. */
+const providerState = () => w.snapshot();
+const vaultState = () => w.snapshot();
 const betaDeps = (): ProviderServiceDeps => ({
   db: w.providerDb.beta, clock: w.clock, domain: w.domain, pinned: w.pinned, identity: w.pinned.providers.beta, signerKey: w.keys.beta,
 });
@@ -87,7 +83,7 @@ test('/release check c: each order or mandate binding varied alone is refused 40
     const before = vaultState();
     const r = await w.call(`${w.urls.vault}/release`, 'POST', w.releaseBody({ mandate: o.mandate, ...parts, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }));
     assert.deepEqual({ status: r.status, body: JSON.parse(r.text) }, { status: 403, body: { code: 'BINDING_MISMATCH' } }, name);
-    assert.deepEqual(vaultState(), before, name);
+    assert.deepEqual(storeChange(before, vaultState()), {}, name);
     assert.equal(readReservation(w.vaultDb, o.orderId), undefined, name);
   }
 });
@@ -100,7 +96,7 @@ test('/release check a: a losing quote signed by a key other than its provider s
   const before = vaultState();
   const r = await w.call(`${w.urls.vault}/release`, 'POST', w.releaseBody({ mandate: o.mandate, acceptance, request, quotes: [losing, o.qb.quote], names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }));
   assert.deepEqual({ status: r.status, body: JSON.parse(r.text) }, { status: 401, body: { code: 'BAD_SIGNATURE' } });
-  assert.deepEqual(vaultState(), before);
+  assert.deepEqual(storeChange(before, vaultState()), {});
   assert.equal(readReservation(w.vaultDb, o.orderId), undefined);
 });
 
@@ -148,7 +144,7 @@ test('/deliver: a signed request whose field commitment is not the released name
     fields: ALLOWED.map((name) => ({ index: (invoiceFields as readonly string[]).indexOf(name), name, value: order.invoice[name], fieldValueSalt: order.salts[name] })),
   });
   assert.deepEqual(res(out), { status: 403, body: { code: 'FIELD_SET_MISMATCH' } });
-  assert.deepEqual(providerState(), before);
+  assert.deepEqual(storeChange(before, providerState()), {});
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -170,7 +166,7 @@ test('/verify: a receipt for another order, another field set or another acknowl
     const before = providerState();
     const forged = signedToWire('ReleaseReceipt', signRecord(w.domain, 'ReleaseReceipt', { ...receipt.message, ...change }, w.keys.release));
     assert.deepEqual(res(handleVerify(betaDeps(), { receipt: forged })), { status: 403, body: { code: 'BINDING_MISMATCH' } }, JSON.stringify(change));
-    assert.deepEqual(providerState(), before, JSON.stringify(change));
+    assert.deepEqual(storeChange(before, providerState()), {}, JSON.stringify(change));
   }
 });
 
