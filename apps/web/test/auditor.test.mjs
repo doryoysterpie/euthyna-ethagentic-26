@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
+import { expectLoadBudget } from './load-budget.mjs'
 import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test.describe.configure({ mode: 'serial' })
@@ -601,26 +602,12 @@ test('cold auditor load stays within the transfer and script budgets', async () 
     await page.goto(exported.origin + prefix + '/auditor/')
     for (const order of [1, 4])
       await expect(page.locator('[data-panel="order' + order + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
-    await page.waitForLoadState('networkidle')
-    const bytes = await page.evaluate(() => {
-      const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
-        .filter(entry => new URL(entry.name).origin === location.origin)
-      const scripts = entries.filter(entry => new URL(entry.name).pathname.endsWith('.js'))
-      return {
-        total: entries.reduce((sum, entry) => sum + entry.transferSize, 0),
-        largestScript: Math.max(...scripts.map(entry => entry.encodedBodySize)),
-      }
-    })
-    console.log('Auditor transfer bytes: ' + bytes.total + ', largest script bytes: ' + bytes.largestScript)
-    expect(bytes.largestScript).toBeGreaterThan(0)
-    expect(bytes.total).toBeGreaterThan(bytes.largestScript)
     const baseline = {
       chromium: { total: 867028, largestScript: 318797 },
       firefox: { total: 867520, largestScript: 318797 },
       webkit: { total: 867230, largestScript: 318811 },
     }[browser.browserType().name()]
-    expect.soft(bytes.total, 'first-load bytes').toBeLessThanOrEqual(Math.floor(baseline.total * 1.1))
-    expect.soft(bytes.largestScript, 'largest script bytes').toBeLessThanOrEqual(Math.floor(baseline.largestScript * 1.1))
+    await expectLoadBudget(page, baseline)
   } finally {
     await fresh.close()
     await exported.close()
