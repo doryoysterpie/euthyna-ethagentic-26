@@ -4,6 +4,7 @@ import { commitFieldSet, type FieldName } from '@euthyna/shared';
 import { generatePrivateKey } from 'viem/accounts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { signRecord } from '../src/records/wire.ts';
+import { readReservation } from '../src/vault/reservations.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -60,6 +61,8 @@ test('QUOTE_EXPIRED: acceptedAt after quoteExpiry on an order that is already re
     w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, o.qb.quote], acceptance: first, request: firstRequest, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }),
   );
   assert.equal(reserved.status, 200, reserved.text);
+  // Starting state DELIVERED; the competing acceptance against a RESERVED row is in retry-states.test.ts.
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
 
   const late = o.qb.quote.message.quoteExpiry + 1n;
   const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote], { acceptedAt: late });
