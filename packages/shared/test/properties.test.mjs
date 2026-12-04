@@ -89,3 +89,9 @@ test('leaf indices and leaf counts report their bounds', () => {
     expect(() => recordCommitmentFromLeaves(id, Array(n).fill(id))).toThrow('Expected nine record leaves')
   }
 })
+
+test('nested line-item keys follow UTF-16 ordering', () => {
+  const keys = { '\uE000': 1, '😀': 2 }
+  expect(canonicalValue({ line_items: [{ nested: keys }] }, 'line_items'))
+    .toBe('[{"nested":{"😀":2,"\uE000":1}}]')
+})
