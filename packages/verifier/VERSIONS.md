@@ -15,3 +15,5 @@ $ pnpm exec stryker --version
 $ node --input-type=module -e 'import fc from "fast-check"; console.log(fc.__version)'
 4.11.0
 ~~~
+
+Gitleaks 8.30.1 (`gitleaks version`).

@@ -293,7 +293,11 @@ test('RPC URL limits and report lines distinguish each verification mode', async
 test('receipt replay keeps valid settlement events among unrelated logs', async () => {
   const cache = structuredClone(cached)
   const other = { ...cache.receipt.logs[0], topics: [zero], data: '0x' }
-  cache.receipt.logs = [other, ...cache.receipt.logs, other]
+  const unrelatedEvents = cache.receipt.logs.map((log) => ({
+    ...log,
+    topics: [log.topics[0], zero, ...log.topics.slice(2)],
+  }))
+  cache.receipt.logs = [other, ...cache.receipt.logs, other, ...unrelatedEvents]
   expect((await replay(cache)).stage.status).toBe('CACHED')
 })
 
