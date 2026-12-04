@@ -64,8 +64,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm build
-      - run: pnpm exec playwright test --project=webkit --max-failures=1 --timeout=30000 --reporter=list
-      - run: pnpm exec playwright test --project=chromium --project=firefox --reporter=list
+      - run: pnpm exec playwright test --project=webkit --reporter=list
+      - run: pnpm exec playwright test --project=chromium --reporter=list
+      - run: pnpm exec playwright test --project=firefox --reporter=list
 
   deploy:
     if: github.ref == 'refs/heads/main'

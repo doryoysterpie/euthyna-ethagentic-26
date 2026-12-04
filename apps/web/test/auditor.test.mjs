@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
 
+test.describe.configure({ mode: 'serial' })
+
 const prefix = '/euthyna-ethagentic-26'
 const out = resolve('out')
 const evidence = (name) => readFile('public/evidence/' + name, 'utf8')
@@ -232,13 +234,16 @@ test('375px viewport fits the manifest and copies a full address', async () => {
   }
 })
 
-test('keyboard operates both verification controls', async () => {
+test('keyboard reaches and operates every auditor control', async () => {
   const page = await open()
   try {
     await ready(page, 'order1', 'order1.json')
+    const macWebKit = browser.browserType().name() === 'webkit' &&
+      await page.evaluate(() => /Mac/.test(navigator.platform))
+    const nextControl = macWebKit ? 'Alt+Tab' : 'Tab'
     async function tabTo(control) {
       for (let i = 0; i < 24; i++) {
-        await page.keyboard.press('Tab')
+        await page.keyboard.press(nextControl)
         if (await control.evaluate((el) => el === document.activeElement)) {
           assert.equal(
             await control.evaluate(
@@ -252,6 +257,16 @@ test('keyboard operates both verification controls', async () => {
       }
       assert.fail('Keyboard did not reach ' + (await control.getAttribute('type')))
     }
+    for (const link of await page.locator('header a').all()) {
+      await tabTo(link)
+      await page.keyboard.press('Enter')
+      expect(new URL(page.url()).hash).toBe(await link.getAttribute('href'))
+    }
+    for (const summary of await page.locator('summary').all()) {
+      await tabTo(summary)
+      await page.keyboard.press('Enter')
+      await expect(summary.locator('..')).toHaveAttribute('open', '')
+    }
     await tabTo(page.getByLabel('Use re-signed verdict'))
     await page.keyboard.press('Space')
     const tamper = await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
@@ -262,6 +277,11 @@ test('keyboard operates both verification controls', async () => {
       await (await ready(page, 'rogue', 'rogue-authority-bundle.json')).innerText(),
       /UNTRUSTED_AUTHORITY/,
     )
+    for (const copy of await page.locator('.addresses .copy').all()) {
+      await tabTo(copy)
+      await page.keyboard.press('Enter')
+      await expect(copy.locator('..').getByRole('status')).toHaveText('Copied')
+    }
   } finally {
     await page.close()
   }
