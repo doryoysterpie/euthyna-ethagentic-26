@@ -248,8 +248,8 @@ test('after mandate expiry a retry with no stored acknowledgement is refused and
     assert.equal(JSON.parse(retry.text).code, 'MANDATE_EXPIRED');
     const after = w.counts();
     assert.equal(after.outbound - before.outbound, 1, 'only the acknowledgement lookup may leave');
-    const sent = w.vaultDb.prepare('SELECT method FROM outbound_requests ORDER BY id DESC LIMIT 1').get() as { method: string };
-    assert.equal(sent.method, 'GET');
+    const last = w.vaultDb.prepare('SELECT method, state FROM outbound_requests ORDER BY id DESC LIMIT 2').all().map((r) => ({ ...r }));
+    assert.deepEqual(last, [{ method: 'POST', state: 'REFUSED' }, { method: 'GET', state: 'DISPATCHED' }]);
     assert.equal(after.betaDeliveries, before.betaDeliveries);
   } finally {
     w.clock.advance(-3601n);

@@ -7,17 +7,19 @@ import { lookupRoute } from './routes.ts';
 // which takes a provider signer (never a URL), resolves the destination from the route table,
 // and logs the request in outbound_requests before it leaves.
 //
-// Each log row has a state. PENDING: the row is committed and the transport has not been called.
-// DISPATCHED: the transport is called straight after this mark, with no await in between. The
-// request counter counts DISPATCHED rows only, so a process stopped between the commit and the
-// transport leaves a PENDING row that is not counted.
-//
-// Order of a send: the payload is serialized; inside one write transaction the log row is written
-// as PENDING, then the clock is read; the transaction commits; the row is marked DISPATCHED and the
-// transport is called. With `notAfter`, a
-// read later than `notAfter` rolls the transaction back and throws DeadlinePassed; a read outside
-// 0..2^63 - 1 rolls it back and throws ClockOutOfRange. A refused send writes nothing, is not
-// counted, and nothing leaves. The row's sent_at is the time read.
+// Order of a send:
+//   1. the payload is serialized and the row is committed as PENDING;
+//   2. the clock is read and, with `notAfter`, compared with the deadline; nothing else happens
+//      between this read and the transport call. A read outside 0..2^63 - 1 marks the row REFUSED
+//      and throws ClockOutOfRange; a read later than `notAfter` marks it REFUSED with that time and
+//      throws DeadlinePassed. Nothing leaves.
+//   3. the transport is called;
+//   4. the row is marked DISPATCHED with the time read in step 2, which the response carries as
+//      sentAt.
+// A process stopped between steps 1 and 4 leaves the row PENDING: whether the transport was
+// reached is unknown. When a client is created for the store, every PENDING row, left by a process
+// that stopped, becomes INDETERMINATE. The request counter counts DISPATCHED rows: requests handed
+// to the transport. It does not count what a provider received.
 //
 // One abort deadline, `timeoutMs` of wall time from the transport call, covers the whole exchange:
 // the response and the reading of its body. When it passes the send throws ExchangeTimeout.
@@ -25,11 +27,13 @@ import { lookupRoute } from './routes.ts';
 export interface OutboundResponse {
   readonly status: number;
   readonly body: string;
+  /** The time read immediately before the transport was called. */
+  readonly sentAt: bigint;
 }
 
 export class UnknownRouteError extends Error {}
 
-/** The send's deadline had passed when its payload was ready: nothing was logged or sent. */
+/** The send's deadline had passed when its clock was read: the row is REFUSED and nothing was sent. */
 export class DeadlinePassed extends Error {}
 
 /** The exchange, response and body, did not finish within the client's timeout. */
@@ -49,11 +53,16 @@ export interface OutboundClient {
   send(providerSigner: string, method: 'GET' | 'POST', path: string, body?: unknown, options?: SendOptions): Promise<OutboundResponse>;
   /** DISPATCHED rows: requests handed to the transport. */
   count(providerSigner?: string): number;
-  /** PENDING rows: logged attempts whose process stopped before the transport was called. */
+  /** PENDING rows: logged, not yet marked as handed to the transport. */
   pending(): number;
+  /** INDETERMINATE rows: logged by a process that stopped before marking them. */
+  indeterminate(): number;
 }
 
-/** Test hook: OUTBOUND_STOP_AT=logged stops the process with SIGKILL after the PENDING row commits. */
+/**
+ * Test hook: OUTBOUND_STOP_AT=logged stops the process with SIGKILL after the PENDING row commits;
+ * OUTBOUND_STOP_AT=handed stops it after the transport call and before the row is marked.
+ */
 function stopAt(step: string): void {
   if (process.env.OUTBOUND_STOP_AT === step) process.kill(process.pid, 'SIGKILL');
 }
@@ -67,8 +76,8 @@ export function createOutboundClient(
   const insert = db.prepare(
     "INSERT INTO outbound_requests (provider_signer, method, path, body_bytes, sent_at, state) VALUES (?, ?, ?, ?, -1, 'PENDING')",
   );
-  const dispatched = db.prepare("UPDATE outbound_requests SET state = 'DISPATCHED' WHERE id = ?");
-  const stamp = db.prepare('UPDATE outbound_requests SET sent_at = ? WHERE id = ?');
+  const mark = db.prepare('UPDATE outbound_requests SET state = ?, sent_at = ? WHERE id = ?');
+  db.exec("UPDATE outbound_requests SET state = 'INDETERMINATE' WHERE state = 'PENDING'");
   return {
     async send(providerSigner, method, path, body, options = {}) {
       const route = lookupRoute(db, providerSigner);
@@ -85,20 +94,28 @@ export function createOutboundClient(
         init.body = payload;
         init.headers = { 'content-type': 'application/json' };
       }
-      // The log row, then the deadline read, in one transaction; then the transport call.
-      const { id } = writeTransaction(db, () => {
-        const logged = insert.run(route.providerSigner, method, url.pathname, payload === undefined ? 0 : Buffer.byteLength(payload));
-        const read = readClock(clock);
-        if (options.notAfter !== undefined && read > options.notAfter) {
-          throw new DeadlinePassed(`deadline ${options.notAfter} passed at ${read}`);
-        }
-        const rowId = Number(logged.lastInsertRowid);
-        stamp.run(read, rowId);
-        return { now: read, id: rowId };
-      });
+      const id = writeTransaction(db, () => insert.run(route.providerSigner, method, url.pathname, payload === undefined ? 0 : Buffer.byteLength(payload)).lastInsertRowid);
       stopAt('logged');
-      dispatched.run(id);
-      const exchange = Promise.resolve(fetchImpl(url, init)).then(async (res) => ({ status: res.status, body: await res.text() }));
+      let sentAt: bigint;
+      try {
+        sentAt = readClock(clock);
+      } catch (err) {
+        mark.run('REFUSED', -1n, id);
+        throw err;
+      }
+      if (options.notAfter !== undefined && sentAt > options.notAfter) {
+        mark.run('REFUSED', sentAt, id);
+        throw new DeadlinePassed(`deadline ${options.notAfter} passed at ${sentAt}`);
+      }
+      let handed: Promise<Response>;
+      try {
+        handed = Promise.resolve(fetchImpl(url, init));
+      } catch (err) {
+        handed = Promise.reject(err);
+      }
+      stopAt('handed');
+      mark.run('DISPATCHED', sentAt, id);
+      const exchange = handed.then(async (res) => ({ status: res.status, body: await res.text(), sentAt }));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const expired = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
@@ -129,6 +146,9 @@ export function createOutboundClient(
 
     pending() {
       return Number((db.prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'PENDING'").get() as { n: number }).n);
+    },
+    indeterminate() {
+      return Number((db.prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'INDETERMINATE'").get() as { n: number }).n);
     },
   };
 }

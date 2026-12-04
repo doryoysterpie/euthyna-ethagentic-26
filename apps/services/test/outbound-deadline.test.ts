@@ -1,8 +1,10 @@
 // The outbound client's two deadlines, asserted at the transport itself.
 //
-// The mandate deadline: the clock is read after the log row is written, in the same transaction,
-// and the transport is called once it commits. A store whose log write takes a second (simulated by advancing the clock inside
-// the INSERT) cannot carry a send past the deadline, and a refused send leaves the counter as it was.
+// The mandate deadline: the log row is committed PENDING first, then the clock is read and
+// compared with the deadline, and the transport is called next. A log write that takes a second
+// (simulated by advancing the clock inside the INSERT) is therefore seen by the deadline read: the
+// row is marked REFUSED with that time and nothing leaves. A send that leaves is marked DISPATCHED
+// after the transport call, so at the transport the counter does not yet hold it.
 //
 // The exchange deadline: one abort deadline covers the response and its body. A body that never
 // finishes, from a stub that ignores the abort signal or from a real server that stalls mid-body,
@@ -55,7 +57,13 @@ function slowLogStore(db: DatabaseSync, clock: ReturnType<typeof manualClock>, s
 
 interface AtTransport { now: bigint; counted: number }
 
-test('a log write that takes a second after the deadline read cannot carry the send past the deadline; the counter matches the sends', async () => {
+function rows(db: DatabaseSync): unknown[] {
+  const stmt = db.prepare('SELECT id, method, path, sent_at, state FROM outbound_requests ORDER BY id');
+  stmt.setReadBigInts(true);
+  return stmt.all().map((r) => ({ ...r }));
+}
+
+test('a log write that takes a second is seen by the deadline read: the row is REFUSED at that time, no transport call, the counter unchanged', async () => {
   const clock = manualClock(T);
   const db = store();
   const seen: AtTransport[] = [];
@@ -63,34 +71,29 @@ test('a log write that takes a second after the deadline read cannot carry the s
     seen.push({ now: clock.nowSeconds(), counted: client.count() });
     return new Response('{}');
   }) as typeof fetch);
-  let refused = false;
-  try {
-    await client.send(ALPHA, 'POST', '/deliver', { x: 1 }, { notAfter: T });
-  } catch (err) {
-    refused = err instanceof DeadlinePassed;
-    if (!refused) throw err;
-  }
-  for (const s of seen) assert.ok(s.now <= T, `the transport was called at ${s.now}, after the deadline ${T}`);
-  assert.ok(refused, 'the send was not refused');
-  assert.equal(seen.length, 0);
+  await assert.rejects(client.send(ALPHA, 'POST', '/deliver', { x: 1 }, { notAfter: T }), DeadlinePassed);
+  assert.deepEqual(seen, []);
   assert.equal(client.count(), 0, 'a refused send was counted');
+  assert.equal(client.pending(), 0);
+  assert.deepEqual(rows(db), [{ id: 1n, method: 'POST', path: '/deliver', sent_at: T + 1n, state: 'REFUSED' }]);
 });
 
-test('an on-time send: at the transport the clock is at or before the deadline and the counter already holds this send', async () => {
+test('an on-time send: at the transport the clock is at the deadline and the row is PENDING; after the call it is DISPATCHED with that time', async () => {
   const clock = manualClock(T);
   const db = store();
-  const seen: AtTransport[] = [];
+  const seen: (AtTransport & { pending: number })[] = [];
   const client = createOutboundClient(db, clock, (async () => {
-    seen.push({ now: clock.nowSeconds(), counted: client.count() });
+    seen.push({ now: clock.nowSeconds(), counted: client.count(), pending: client.pending() });
     return new Response('{"ok":true}');
   }) as typeof fetch);
   const res = await client.send(ALPHA, 'POST', '/deliver', { x: 1 }, { notAfter: T });
-  assert.deepEqual(res, { status: 200, body: '{"ok":true}' });
-  assert.deepEqual(seen, [{ now: T, counted: 1 }]);
-  assert.deepEqual(db.prepare('SELECT method, path, sent_at FROM outbound_requests').all().map((r) => ({ ...r })), [{ method: 'POST', path: '/deliver', sent_at: Number(T) }]);
+  assert.deepEqual(res, { status: 200, body: '{"ok":true}', sentAt: T });
+  assert.deepEqual(seen, [{ now: T, counted: 0, pending: 1 }]);
+  assert.equal(client.count(), 1);
+  assert.deepEqual(rows(db), [{ id: 1n, method: 'POST', path: '/deliver', sent_at: T, state: 'DISPATCHED' }]);
 });
 
-test('a send whose deadline has passed calls no transport and leaves the counter unchanged', async () => {
+test('a send whose deadline has passed calls no transport, leaves a REFUSED row and the counter unchanged', async () => {
   const clock = manualClock(T + 1n);
   const db = store();
   let calls = 0;
@@ -102,6 +105,10 @@ test('a send whose deadline has passed calls no transport and leaves the counter
   await assert.rejects(client.send(ALPHA, 'POST', '/deliver', { x: 1 }, { notAfter: T }), DeadlinePassed);
   assert.equal(calls, 1);
   assert.equal(client.count(), 1);
+  assert.deepEqual(rows(db), [
+    { id: 1n, method: 'GET', path: '/health', sent_at: T + 1n, state: 'DISPATCHED' },
+    { id: 2n, method: 'POST', path: '/deliver', sent_at: T + 1n, state: 'REFUSED' },
+  ]);
 });
 
 test('a body that never finishes, from a transport that ignores the abort signal, ends the send with ExchangeTimeout', { timeout: 20_000 }, async () => {
