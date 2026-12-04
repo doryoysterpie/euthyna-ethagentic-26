@@ -63,9 +63,9 @@ test('live receipt uses its block for every getter and confirms the same block h
 test('reverted getters fail verification and unavailable getters try the next URL', async () => {
   const backup = url + 'backup'
   replayRpc((c) =>
-    c.key === 'paymentToken' ? { error: { code: 3, message: 'execution reverted' } } : undefined,
+    c.endpoint === url && c.key === 'paymentToken' ? { error: { code: 3, message: 'execution reverted' } } : undefined,
   )
-  expect((await run()).stage3.failures).toEqual([{ code: 'GETTER_MISMATCH', subject: 'paymentToken' }])
+  expect((await run([url, backup])).stage3.failures).toEqual([{ code: 'GETTER_MISMATCH', subject: 'paymentToken' }])
   const calls = replayRpc((c) => {
     if (c.endpoint === url && c.key === 'paymentToken') throw TypeError('Connection lost')
   })
