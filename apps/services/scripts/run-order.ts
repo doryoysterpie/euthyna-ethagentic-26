@@ -8,7 +8,7 @@
 // RELAYER_PRIVATE_KEY, or the local development account on chain 31337 only.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { invoiceFields, type FieldName } from '@euthyna/shared';
@@ -17,6 +17,7 @@ import type { BuyerOutcome } from '../src/buyer/flow.ts';
 import { loadArtifact, relayerAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest } from '../src/chain/manifest.ts';
+import { saveRunFiles } from '../src/chain/outputs.ts';
 import { decodeSettleCalldata, readBack, settle } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
 
@@ -116,14 +117,12 @@ const checks = {
 };
 
 const dir = join(values.out, `${name}-${orderId}`);
-mkdirSync(dir, { recursive: true });
 const asJson = (v: unknown) => `${JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x), 2)}\n`;
-writeFileSync(join(dir, 'AuditBundle.json'), asJson(bundle));
-writeFileSync(join(dir, 'calldata.json'), asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }));
-writeFileSync(
-  join(dir, 'settlement.json'),
-  asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: outcome.winner, bankStatus: outcome.bankStatus, ...facts, calldataHits, bundleHits, checks }),
-);
+saveRunFiles(dir, {
+  'AuditBundle.json': asJson(bundle),
+  'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
+  'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: outcome.winner, bankStatus: outcome.bankStatus, ...facts, calldataHits, bundleHits, checks }),
+});
 
 const ok = Object.values(checks).every(Boolean);
 console.log(
