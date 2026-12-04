@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { decodeAbiParameters, encodeAbiParameters, parseAbiParameters } from 'viem'
 import { stringify } from 'lossless-json'
 import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
@@ -127,4 +128,59 @@ test('preserves a fee above 2^53 through parsing, digest and report', async () =
   expect(hashRecord(parsed.domain, 'OrderAcceptance', parsed.records.acceptance.message)).toBe(expectedDigest)
   expect(output.stage1.status).toBe('PASS')
   expect(output.fees.agreedFee).toEqual({ baseUnits: '9007199254740993', formatted: '9007199254.740993' })
+})
+
+test('an answering chain rejects a missing transaction receipt', async () => {
+  const r = await verify(manifest, bundle(), { mode: 'rpc', urls: [node.url], tx: zero })
+  expect(r.stage3).toEqual({ status: 'FAIL', failures: [{ code: 'TX_FAILED', subject: 'receipt' }] })
+})
+
+const eventData = parseAbiParameters('bytes32, address, uint256')
+function receiptLog(cache, address) {
+  const log = cache.receipt.logs.find(entry => entry.address.toLowerCase() === address.toLowerCase())
+  expect(log).toBeDefined()
+  return log
+}
+test.each([
+  ['Transfer to', c => { receiptLog(c, manifest.mockUSDC).topics[2] = zero }, 'TRANSFER_MISMATCH mockUSDC.Transfer'],
+  ['Transfer value', c => { receiptLog(c, manifest.mockUSDC).data = zero }, 'TRANSFER_MISMATCH mockUSDC.Transfer'],
+  ['Transfer from', c => { receiptLog(c, manifest.mockUSDC).topics[1] = zero }, 'TRANSFER_MISMATCH mockUSDC.Transfer'],
+  ['OrderSettled payoutRecipient', c => {
+    const log = receiptLog(c, manifest.settlementVault)
+    const [hash, , fee] = decodeAbiParameters(eventData, log.data)
+    log.data = encodeAbiParameters(eventData, [hash, manifest.bankAuthority, fee])
+  }, 'ANCHOR_HASH_MISMATCH OrderSettled'],
+  ['OrderSettled agreedFee', c => {
+    const log = receiptLog(c, manifest.settlementVault)
+    const [hash, payout, fee] = decodeAbiParameters(eventData, log.data)
+    log.data = encodeAbiParameters(eventData, [hash, payout, fee + 1n])
+  }, 'ANCHOR_HASH_MISMATCH OrderSettled'],
+  ...['bankAuthority','releaseAuthority','paymentToken'].map(key => [
+    key, c => { c.getters[key] = zero }, 'GETTER_MISMATCH ' + key,
+  ]),
+])('replay checks the pinned %s', async (_, change, failure) => {
+  const cache = structuredClone(cached)
+  change(cache)
+  const r = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
+  expect(codes(r.stage3)).toEqual([failure])
+  expect(r.stage3.status).toBe('FAIL')
+})
+
+test('CLI validates every RPC scheme before loading evidence', () => {
+  const result = spawnSync(process.execPath, ['bin/verifyctl.js', 'verify', '--manifest',dir+'/absent',
+    '--bundle',dir+'/bundle.json','--rpc',node.url,'--rpc','file:///invalid','--tx',node.tx],
+    { encoding:'utf8', timeout:30000 })
+  expect(result.status).toBe(2)
+  expect(result.stderr.trim()).toBe('Expected an HTTP RPC URL')
+  expect(result.stdout).toBe('')
+})
+
+test('CLI reports when no receipt cache was written', () => {
+  const path = dir + '/missing-receipt.json'
+  const result = spawnSync(process.execPath, ['bin/verifyctl.js', ...args(), '--rpc',down,'--save-cache',path],
+    { encoding:'utf8', timeout:30000 })
+  expect(result.status).toBe(1)
+  expect(result.stderr.trim()).toBe('No receipt cache was written.')
+  expect(JSON.parse(result.stdout).stage3.status).toBe('UNCONFIRMED')
+  expect(existsSync(path)).toBe(false)
 })

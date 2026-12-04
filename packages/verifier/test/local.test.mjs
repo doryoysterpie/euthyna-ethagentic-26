@@ -1,3 +1,4 @@
+import { hashRecord } from '../dist/.build/shared/index.js'
 import { expect, test } from 'vitest'
 import { verify, statusLines } from '../dist/src/index.js'
 import { manifest, bundle, fixture, account, zero, codes } from './fixture.mjs'
@@ -80,4 +81,47 @@ test('selects the alpha slot when its digest is accepted', async () => {
   }
   const r = await offline(b, m)
   expect([r.stage1.status, r.stage2.status]).toEqual(['PASS', 'PASS'])
+})
+
+test('the pinned verifying contract participates in the domain check', async () => {
+  const report = await offline(bundle(), { ...manifest, settlementVault: manifest.buyerAgent })
+  expect(codes(report.stage1)).toEqual(['WRONG_DOMAIN domain'])
+})
+
+async function resign(b, key, type, index) {
+  b.records[key].signature = await account(index).sign({
+    hash: hashRecord(b.domain, type, b.records[key].message),
+  })
+}
+
+test('a re-signed mandate binds the pinned buyer agent', async () => {
+  const b = bundle()
+  b.records.mandate.message.buyerAgent = manifest.releaseAuthority
+  await resign(b, 'mandate', 'Mandate', 0)
+  expect(codes((await offline(b)).stage1)).toEqual(['UNTRUSTED_AUTHORITY mandate.buyerAgent'])
+})
+
+test('a re-signed quote binds the pinned provider signer', async () => {
+  const b = bundle()
+  b.records.alpha.message.providerSigner = manifest.providers.beta.signer
+  await resign(b, 'alpha', 'QuoteEnvelope', 3)
+  expect(codes((await offline(b)).stage1)).toEqual(['UNTRUSTED_AUTHORITY alpha.providerSigner'])
+})
+
+test('a re-signed quote binds the opened field count', async () => {
+  const b = bundle()
+  b.records.alpha.message.requiredFieldCount++
+  await resign(b, 'alpha', 'QuoteEnvelope', 3)
+  const report = await offline(b)
+  expect(report.stage1.status).toBe('PASS')
+  expect(codes(report.stage2)).toContain('OPENING_MISMATCH alpha.requiredFieldCount')
+})
+
+test('time ordering reports all available violations without a selected quote', async () => {
+  const b = bundle()
+  b.records.acceptance.message.selectedQuoteHash = zero
+  b.records.releaseRequest.message.requestedAt = b.records.acceptance.message.acceptedAt - 1n
+  b.records.deliveryAck.message.ackedAt = b.records.releaseReceipt.message.authorizedAt - 1n
+  const failures = codes((await offline(b)).stage2).filter(code => code.startsWith('TIME_ORDER'))
+  expect(failures).toEqual(['TIME_ORDER acceptedAt <= requestedAt','TIME_ORDER authorizedAt <= ackedAt'])
 })

@@ -21,8 +21,14 @@ export interface ReceiptCache {
 type ChainResult = { stage: Stage, cache?: ReceiptCache }
 const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
 
+export function requireHttpRpcUrl(url: string): void {
+  if (!URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) {
+    throw Error('Expected an HTTP RPC URL')
+  }
+}
+
 export function rpcClient(url: string): PublicClient {
-  if (!['http:', 'https:'].includes(new URL(url).protocol)) throw Error('Expected an HTTP RPC URL')
+  requireHttpRpcUrl(url)
   return createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500 }) })
 }
 
@@ -86,9 +92,11 @@ async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult>
   const chainId = await client.getChainId()
   if (chainId !== m.chainId) return { stage: checked([{ code: 'WRONG_CHAIN', subject: 'chainId' }]) }
   const receipt = await client.request({ method: 'eth_getTransactionReceipt', params: [tx] })
-  if (!receipt) throw Error('Receipt unavailable')
+  if (!receipt) return { stage: checked([{ code: 'TX_FAILED', subject: 'receipt' }]) }
   const block = await client.request({ method: 'eth_getBlockByNumber', params: [receipt.blockNumber, false] })
-  if (!block || !same(block.hash, receipt.blockHash)) throw Error('Settlement block unavailable')
+  if (!block || !same(block.hash, receipt.blockHash)) {
+    return { stage: checked([{ code: 'TX_FAILED', subject: 'receipt.blockHash' }]) }
+  }
   const reads = await Promise.all(getters.map(async key => {
     const args = key === 'settledOrders' || key === 'anchoredEvidence' ? [id] as const : undefined
     const data = encodeFunctionData({ abi: vaultAbi, functionName: key, args })
@@ -101,7 +109,9 @@ async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult>
     }
   }))
   const canonical = await client.request({ method: 'eth_getBlockByNumber', params: [receipt.blockNumber, false] })
-  if (!canonical || !same(canonical.hash, block.hash)) throw Error('Settlement block changed')
+  if (!canonical || !same(canonical.hash, block.hash)) {
+    return { stage: checked([{ code: 'TX_FAILED', subject: 'receipt.blockHash' }]) }
+  }
   return inspect({ chainId, settlementVault: m.settlementVault, mockUSDC: m.mockUSDC, orderId: id,
     receipt, block, getters: Object.fromEntries(reads) as ReceiptCache['getters'] }, order, tx, false)
 }

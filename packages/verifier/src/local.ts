@@ -1,5 +1,5 @@
 import { formatUnits, recoverAddress, type Hex } from 'viem'
-import { commitFieldSet, consideredQuotesRoot, deliveryId, evidenceBundleHash, hashRecord, outcomeCommit, validateTimestamps, type OrderTimestamps } from '../.build/shared/index.js'
+import { commitFieldSet, consideredQuotesRoot, deliveryId, evidenceBundleHash, hashRecord, outcomeCommit, orderedTimestampPairs, type OrderTimestamps } from '../.build/shared/index.js'
 import { providers, recordKeys, types, type Bundle, type Manifest, type RecordKey } from './input.js'
 import { checked, type Code, type Failure } from './report.js'
 
@@ -47,14 +47,8 @@ export async function signatures({ m, b, r, digests, winner }: Order) {
 type QuoteTime = Pick<OrderTimestamps, 'quotedAt' | 'quoteExpiry'>
 
 function timeFailures(base: Omit<OrderTimestamps, keyof QuoteTime>, quote?: QuoteTime): Failure[] {
-  if (quote && !validateTimestamps({ ...base, ...quote })) return []
   const times = { ...base, ...quote }
-  const pairs = [
-    ['issuedAt','quotedAt'], ['quotedAt','acceptedAt'], ['acceptedAt','requestedAt'], ['requestedAt','authorizedAt'],
-    ['authorizedAt','ackedAt'], ['ackedAt','releasedAt'], ['releasedAt','completedAt'], ['acceptedAt','quoteExpiry'],
-    ['authorizedAt','quoteExpiry'], ['authorizedAt','expiry'],
-  ] as const
-  return pairs.flatMap(([a,b]) => {
+  return orderedTimestampPairs.flatMap(([a,b]) => {
     const left = times[a], right = times[b]
     return left !== undefined && right !== undefined && left > right
       ? [{ code: 'TIME_ORDER' as const, subject: a + ' <= ' + b }] : []

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { decodeSettlement, verify, statusLines, type ChainInput } from './index.js'
+import { requireHttpRpcUrl } from './chain.js'
 import { hash } from './input.js'
 
 const read = (path: string) => readFileSync(path, 'utf8')
@@ -12,6 +13,7 @@ async function main() {
     rpc: { type: 'string', multiple: true }, offline: { type: 'boolean' },
     cache: { type: 'string' }, 'save-cache': { type: 'string' },
   } })
+  v.rpc?.forEach(requireHttpRpcUrl)
   if (command === 'decode') {
     if (v.rpc?.length !== 1) throw Error('decode requires one --rpc URL')
     console.log(print(await decodeSettlement(hash(v.tx,'tx'), v.rpc[0])))
@@ -23,8 +25,16 @@ async function main() {
   const chain: ChainInput = v.offline ? { mode: 'offline' } : v.cache ?
     { mode: 'cache', tx: hash(v.tx,'tx'), cache: read(v.cache) } :
     { mode: 'rpc', tx: hash(v.tx,'tx'), urls: v.rpc! }
+  const cachePath = v['save-cache']
+  let cacheWritten = false
   const report = await verify(read(v.manifest), read(v.bundle), chain,
-    cache => { if (v['save-cache']) writeFileSync(v['save-cache'], print(cache) + '\n') })
+    cache => {
+      if (cachePath) {
+        writeFileSync(cachePath, print(cache) + '\n')
+        cacheWritten = true
+      }
+    })
+  if (cachePath && !cacheWritten) console.error('No receipt cache was written.')
   console.log(print({ ...report, statusLines: statusLines(report) }))
   process.exitCode = [report.stage1, report.stage2, report.stage3].every(s => s.status === 'PASS') ? 0 : 1
 }
