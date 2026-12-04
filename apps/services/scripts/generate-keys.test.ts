@@ -488,17 +488,16 @@ test('umask 077 preserves the documented file modes', withRoot((root) => {
   assertComplete(root);
 }));
 
-test('rendered Compose maps each service to its distinct required key file', withRoot((root) => {
+test('rendered Compose maps each service to its distinct required key file; the only optional file is the shared chain.env', withRoot((root) => {
   const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8' });
   assert.equal(r.status, 0);
   const services = JSON.parse(r.stdout).services;
   for (const role of ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']) {
     const files = services[role].env_file;
     const docker = join(realpathSync(root), 'docker');
-    assert.deepEqual(files.map((file: {path: string}) => file.path), [
-      join(docker, 'domain.env'), join(docker, 'secrets', role + '.env'),
+    assert.deepEqual(files.map((file: {path: string; required?: boolean}) => [file.path, file.required ?? true]), [
+      [join(docker, 'domain.env'), true], [join(docker, 'chain.env'), false], [join(docker, 'secrets', role + '.env'), true],
     ]);
-    for (const file of files) assert.equal(file.required ?? true, true);
   }
 }));
 
