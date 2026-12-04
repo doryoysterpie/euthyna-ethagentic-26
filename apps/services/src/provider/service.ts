@@ -65,11 +65,17 @@ class Refused extends Error {
 const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
 const random32 = (): Hex => bytesToHex(randomBytes(32));
 
+/** The fields the provider's check reads; a quote policy must require every one of them. */
+export const CHECK_INPUTS: readonly FieldName[] = ['vendor_id', 'payee_account_ref'];
+
 export function parseQuotePolicy(raw: unknown): QuotePolicy {
   const p = raw as { fee?: unknown; requiredFields?: unknown; quoteTtlSeconds?: unknown };
   if (typeof p.fee !== 'string' || !/^[0-9]+$/.test(p.fee)) throw new Error('policy.fee must be a decimal string');
   if (!Array.isArray(p.requiredFields) || p.requiredFields.length === 0 || !p.requiredFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.requiredFields must be a non-empty list of invoice field names');
+  }
+  if (!CHECK_INPUTS.every((n) => (p.requiredFields as string[]).includes(n))) {
+    throw new Error(`policy.requiredFields must include every check input: ${CHECK_INPUTS.join(', ')}`);
   }
   if (typeof p.quoteTtlSeconds !== 'number' || !Number.isInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
     throw new Error('policy.quoteTtlSeconds must be a positive integer');
@@ -102,7 +108,12 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
   const stored = readQuotePolicy<unknown>(deps.db);
   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
-  const policy = parseQuotePolicy(stored);
+  let policy: QuotePolicy;
+  try {
+    policy = parseQuotePolicy(stored);
+  } catch {
+    return json(503, { code: 'INVALID_QUOTE_POLICY' });
+  }
 
   const quoteFieldsSalt = random32();
   const now = deps.clock.nowSeconds();
@@ -265,6 +276,7 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
   try {
     const { result } = findOrCreateResult(deps.db, r.deliveryId, (stored) => {
       const { quoteHash, fields } = JSON.parse(stored.fieldsJson) as { quoteHash: string; fields: DeliveredField[] };
+      // The quote policy requires every CHECK_INPUTS field, so a delivery under it holds both.
       const vendor = fields.find((f) => f.name === 'vendor_id')?.value;
       const account = fields.find((f) => f.name === 'payee_account_ref')?.value;
       if (typeof vendor !== 'string' || typeof account !== 'string') throw new Refused(422, 'CHECK_FIELDS_MISSING');
