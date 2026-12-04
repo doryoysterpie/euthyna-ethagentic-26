@@ -60,7 +60,9 @@ switch (role) {
     break;
   }
   case 'buyer-agent': {
-    // Serves the health check.
+    // Creates the buyer's release store; serves the health check.
+    const { migrateBuyerStore } = await import('./buyer/release-store.ts');
+    migrateBuyerStore(db);
     const { Hono } = await import('hono');
     app = new Hono();
     app.get('/health', (c) => c.json({ service: role, ok: true }));
