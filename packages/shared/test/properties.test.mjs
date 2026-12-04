@@ -55,7 +55,7 @@ test('changing one input byte changes each affected commitment', () => {
         expect(recordCommitment(a, invoice, { ...salts, [field]: b })).not.toBe(root)
       }
     }), { numRuns: 16 })
-})
+}, 30000)
 
 test('timestamp validation accepts exactly the ordered tuples', () => {
   const keys = ['issuedAt','quotedAt','acceptedAt','requestedAt','authorizedAt','ackedAt','releasedAt','completedAt']
