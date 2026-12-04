@@ -12,7 +12,8 @@ test.describe.configure({ mode: 'serial' })
 
 const prefix = '/euthyna-ethagentic-26'
 const out = resolve('out')
-const evidence = (name) => readFile('public/evidence/' + name, 'utf8')
+const evidenceDir = resolve(process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'public/evidence')
+const evidence = (name) => readFile(resolve(evidenceDir, name), 'utf8')
 const mime = {
   '.html': 'text/html',
   '.css': 'text/css',
@@ -26,8 +27,11 @@ const requests = [],
   missing = []
 async function asset(pathname) {
   if (!pathname.startsWith(prefix + '/')) return
-  let file = resolve(out, '.' + decodeURIComponent(pathname.slice(prefix.length)))
-  if (!file.startsWith(out + sep) && file !== out) return
+  const relative = decodeURIComponent(pathname.slice(prefix.length))
+  const isEvidence = relative.startsWith('/evidence/')
+  const root = isEvidence ? evidenceDir : out
+  let file = resolve(root, '.' + (isEvidence ? relative.slice('/evidence'.length) : relative))
+  if (!file.startsWith(root + sep) && file !== root) return
   if ((await stat(file)).isDirectory()) file += '/index.html'
   if ((await stat(file)).isFile()) return file
 }
@@ -255,22 +259,27 @@ test('keyboard reaches and operates every auditor control', async () => {
           return
         }
       }
-      assert.fail('Keyboard did not reach ' + (await control.getAttribute('type')))
+      assert.fail('Keyboard did not reach ' + await control.evaluate(el => el.outerHTML))
     }
     for (const link of await page.locator('header a').all()) {
       await tabTo(link)
       await page.keyboard.press('Enter')
       expect(new URL(page.url()).hash).toBe(await link.getAttribute('href'))
     }
-    for (const summary of await page.locator('summary').all()) {
+    await page.goto(origin + prefix + '/auditor/')
+    async function openFees(id) {
+      const panel = await ready(page, id, id + '.json')
+      const summary = panel.locator('summary')
       await tabTo(summary)
       await page.keyboard.press('Enter')
-      await expect(summary.locator('..')).toHaveAttribute('open', '')
+      await expect(panel.locator('details')).toHaveAttribute('open', '')
     }
+    await openFees('order1')
     await tabTo(page.getByLabel('Use re-signed verdict'))
     await page.keyboard.press('Space')
     const tamper = await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
     assert.match(await tamper.innerText(), /ANCHOR_HASH_MISMATCH/)
+    await openFees('order4')
     await tabTo(page.getByRole('button', { name: 'Verify rogue bundle' }))
     await page.keyboard.press('Enter')
     assert.match(

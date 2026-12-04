@@ -106,7 +106,7 @@ function Order({
       )}
       {!rogue && r && evidence && (
         <details className="fees">
-          <summary>Fee breakdown</summary>
+          <summary tabIndex={0}>Fee breakdown</summary>
           <dl>
             {(
               [

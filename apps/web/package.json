@@ -10,6 +10,7 @@
   "scripts": {
     "build": "node scripts/prepare.mjs && next build --webpack",
     "test": "pnpm run build && node --test test/import-evidence.test.mjs && playwright test",
+    "test:sepolia-set": "node scripts/test-sepolia-set.mjs",
     "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs",
     "evidence:import": "node scripts/prepare.mjs && node scripts/import-evidence.mjs"
   },

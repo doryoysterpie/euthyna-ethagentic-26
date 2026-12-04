@@ -130,7 +130,7 @@ try {
 
   mkdirSync(root + 'cache', { recursive: true })
   save('manifest.json', manifest)
-  save('rpc.json', [testDirectory ? 'https://auditor-rpc.test/' : node.url])
+  save('rpc.json', [testDirectory ? 'https://auditor-rpc.test/' : 'http://127.0.0.1:18549'])
   save('order1-beta-resigned-tamper.json', tamper)
   save('rogue-authority-bundle.json', rogue)
   const settlements = {}
