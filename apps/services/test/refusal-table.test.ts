@@ -513,6 +513,12 @@ const rows: Row[] = [
   // POST /deliver on the provider
   { handler: 'POST /deliver', name: 'body not JSON', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => raw(B('/deliver'), 'not json') },
   { handler: 'POST /deliver', name: 'deliveryId not bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { deliveryId: '0x12' })) },
+  { handler: 'POST /deliver', name: 'deliveryId with text before 0x', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, deliveryId: `zz${b.deliveryId}` }); } },
+  { handler: 'POST /deliver', name: 'deliveryId longer than bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, deliveryId: `${b.deliveryId}ff` }); } },
+  { handler: 'POST /deliver', name: 'a leaf with text before 0x', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const l = b.leaves as Hex[]; return post(B('/deliver'), { ...b, leaves: [`zz${l[0]}`, ...l.slice(1)] }); } },
+  { handler: 'POST /deliver', name: 'a leaf longer than bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const l = b.leaves as Hex[]; return post(B('/deliver'), { ...b, leaves: [`${l[0]}ff`, ...l.slice(1)] }); } },
+  { handler: 'POST /deliver', name: 'a field salt with text before 0x', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], fieldValueSalt: `zz${String(f[0]!.fieldValueSalt)}` }, f[1]] }); } },
+  { handler: 'POST /deliver', name: 'a field salt longer than bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], fieldValueSalt: `${String(f[0]!.fieldValueSalt)}ff` }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'eight leaves', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, leaves: (b.leaves as Hex[]).slice(1) }); } },
   { handler: 'POST /deliver', name: 'a leaf not bytes32', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, leaves: ['0x12', ...(b.leaves as Hex[]).slice(1)] }); } },
   { handler: 'POST /deliver', name: 'fields empty', ...refusal(400, 'MALFORMED_REQUEST'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { fields: [] })) },
@@ -543,6 +549,7 @@ const rows: Row[] = [
   { handler: 'POST /deliver', name: 'a field salt that does not reproduce its leaf', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], fieldValueSalt: OTHER }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'an undisclosed leaf changed', ...refusal(403, 'ROOT_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, leaves: [OTHER, ...(b.leaves as Hex[]).slice(1)] }); } },
   { handler: 'POST /deliver', name: 'released names that are not the quote\'s field set', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { requestNames: ['vendor_id'] })) },
+  { handler: 'POST /deliver', name: 'released names that open the signed request but not the quote, with the same count', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { requestNames: ['vendor_id', 'vendor_name'] })) },
   { handler: 'POST /deliver', name: 'a release request whose commitment is not the released names', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { request: { requestedFieldsCommit: OTHER } })) },
   {
     handler: 'POST /deliver', name: 'a disclosed field repeated', ...refusal(403, 'FIELD_SET_MISMATCH'),
@@ -570,8 +577,8 @@ const rows: Row[] = [
     handler: 'POST /verify', name: `receipt for ${name}`, ...refusal(403, 'BINDING_MISMATCH'),
     setup: async () => { const v = await verifiedOrder(); return post(B('/verify'), { receipt: resignReceipt(v.receipt, ch) }); },
   })),
-  {
-    handler: 'POST /verify', name: 'a stored delivery without the check inputs', ...refusal(422, 'CHECK_FIELDS_MISSING'),
+  ...(['vendor_id', 'payee_account_ref'] as const).map((dropped): Row => ({
+    handler: 'POST /verify', name: `a stored delivery without ${dropped}`, ...refusal(422, 'CHECK_FIELDS_MISSING'),
     setup: async () => {
       const o = await w.freshOrder();
       const r = await w.call(V('/release'), 'POST', releaseBody(o));
@@ -580,10 +587,10 @@ const rows: Row[] = [
       const db = w.providerDb.beta;
       const { fields_json: saved } = db.prepare('SELECT fields_json FROM deliveries WHERE delivery_id = ?').get(receipt.message.deliveryId) as { fields_json: string };
       const stored = JSON.parse(saved) as { quoteHash: string; fields: Array<{ name: string }> };
-      db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run(JSON.stringify({ ...stored, fields: stored.fields.filter((f) => f.name !== 'vendor_id') }), receipt.message.deliveryId);
+      db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run(JSON.stringify({ ...stored, fields: stored.fields.filter((f) => f.name !== dropped) }), receipt.message.deliveryId);
       return post(B('/verify'), { receipt: signedToWire('ReleaseReceipt', receipt) }, () => db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run(saved, receipt.message.deliveryId));
     },
-  },
+  })),
   {
     handler: 'POST /verify', name: 'a stored delivery whose quote is gone', ...refusal(500, 'QUOTE_MISSING'),
     setup: async () => {
@@ -632,6 +639,42 @@ for (const row of rows) {
     }
   });
 }
+
+// An error that is not a refusal is not turned into one: a corrupt stored record makes the handler
+// fail with 500, and nothing is stored.
+test('a stored quote whose JSON is corrupt: /deliver fails with 500 and stores no delivery', async () => {
+  const o = await w.freshOrder();
+  const db = w.providerDb.beta;
+  const quoteHash = digestOf(w.domain, 'QuoteEnvelope', o.qb.quote.message);
+  const { quote_json: saved } = db.prepare('SELECT quote_json FROM quotes WHERE quote_hash = ?').get(quoteHash) as { quote_json: string };
+  db.prepare('UPDATE quotes SET quote_json = ? WHERE quote_hash = ?').run('{not json', quoteHash);
+  try {
+    const before = dump();
+    const r = await w.call(B('/deliver'), 'POST', deliverBody(o));
+    assert.equal(r.status, 500, r.text);
+    assert.deepEqual(change(before, dump()), {});
+  } finally {
+    db.prepare('UPDATE quotes SET quote_json = ? WHERE quote_hash = ?').run(saved, quoteHash);
+  }
+});
+
+test('a stored delivery whose fields JSON is corrupt: /verify fails with 500 and stores no result', async () => {
+  const o = await w.freshOrder();
+  const r = await w.call(V('/release'), 'POST', releaseBody(o));
+  assert.equal(r.status, 200, r.text);
+  const receipt = parseSigned('ReleaseReceipt', JSON.parse(r.text).receipt);
+  const db = w.providerDb.beta;
+  const { fields_json: saved } = db.prepare('SELECT fields_json FROM deliveries WHERE delivery_id = ?').get(receipt.message.deliveryId) as { fields_json: string };
+  db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run('{not json', receipt.message.deliveryId);
+  try {
+    const before = dump();
+    const v = await w.call(B('/verify'), 'POST', { receipt: signedToWire('ReleaseReceipt', receipt) });
+    assert.equal(v.status, 500, v.text);
+    assert.deepEqual(change(before, dump()), {});
+  } finally {
+    db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run(saved, receipt.message.deliveryId);
+  }
+});
 
 test('control: the stub\'s honest acknowledgement completes a release, so each BAD_ACK row differs from it in one field only', async () => {
   const o = await w.freshOrder();
