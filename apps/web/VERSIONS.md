@@ -59,3 +59,8 @@ WebKit 27.2 (playwright webkit v2388)
 $ node --input-type=module -e 'import { webkit } from "playwright"; const browser = await webkit.launch(); console.log("Runtime version:", browser.version()); await browser.close()'
 Runtime version: 27.2
 ~~~
+
+```text
+$ ruby --version
+ruby 2.6.10p210 (2022-04-12 revision 67958) [universal.arm64e-darwin25]
+```
