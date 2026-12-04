@@ -8,11 +8,7 @@ import {
 } from '@euthyna/shared';
 import { encodeAbiParameters, keccak256, type Hex } from 'viem';
 
-// Leaf and root helpers for parties that hold only some field values.
-// The shared package computes a leaf from a whole invoice and the root from a whole invoice.
-// A provider receives at most two values and nine leaf hashes, so it needs the root from leaves.
-// commitmentFromLeaves encodes exactly what the shared recordCommitment encodes over the leaves;
-// the test suite pins the two together on the shared fixture.
+// commitmentFromLeaves recomputes the record root from nine leaf hashes.
 
 export type FieldValue = string | readonly Json[];
 
