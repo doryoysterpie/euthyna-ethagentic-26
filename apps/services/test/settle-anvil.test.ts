@@ -213,7 +213,13 @@ test('the relayer gives up with ChainBehindResult when the chain stays behind th
   const nonceBefore = await nonce();
   await assert.rejects(
     settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 1_500, pollMs: 100 } }),
-    (err: unknown) => err instanceof ChainBehindResult && /earlier than the result's completedAt/.test(err.message),
+    (err: unknown) => {
+      assert.ok(err instanceof ChainBehindResult);
+      assert.match(err.message, /earlier than the result's completedAt/);
+      assert.ok(!err.message.includes(bundle.records.result.message.completedAt as string), 'the message prints completedAt');
+      assert.doesNotMatch(err.message, /\d{9,}/, 'the message prints a timestamp');
+      return true;
+    },
   );
   assert.equal(await nonce(), nonceBefore);
   assert.equal(await pub.readContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settledOrders', args: [orderId] }), false);

@@ -95,7 +95,7 @@ export async function waitForChainTime(
     const { timestamp } = await pub.getBlock({ blockTag: 'latest' });
     if (timestamp >= notBefore) return timestamp;
     if (Date.now() + pollMs > deadline) {
-      throw new ChainBehindResult(`the latest block is at ${timestamp}, earlier than the result's completedAt ${notBefore}, after ${timeoutMs} ms`);
+      throw new ChainBehindResult(`the latest block is still earlier than the result's completedAt after ${timeoutMs} ms`);
     }
     await new Promise((r) => setTimeout(r, pollMs));
   }

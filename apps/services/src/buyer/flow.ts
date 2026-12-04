@@ -85,12 +85,24 @@ async function send(url: string, text?: string): Promise<{ status: number; json:
   const init: RequestInit = text === undefined ? {} : { method: 'POST', body: text, headers: { 'content-type': 'application/json' } };
   const res = await fetch(url, init);
   const answer = await res.text();
-  return { status: res.status, json: answer === '' ? null : JSON.parse(answer) };
+  let json: unknown = null;
+  try {
+    json = answer === '' ? null : JSON.parse(answer);
+  } catch {
+    // An answer that is not JSON is read as no answer; the check or the refusal that follows names it without quoting it.
+  }
+  return { status: res.status, json };
+}
+
+/** A refusal named by its status and, when the answer carries one, its code; nothing else from the answer. */
+function refusal(step: string, res: { status: number; json: unknown }): BuyerError {
+  const code = (res.json as { code?: unknown } | null)?.code;
+  return new BuyerError(`${step}: HTTP ${res.status}${typeof code === 'string' && /^[A-Z_]{1,64}$/.test(code) ? ` ${code}` : ''}`);
 }
 
 async function expectOk(step: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
   const res = await call(url, body);
-  if (res.status !== 200) throw new BuyerError(`${step}: HTTP ${res.status} ${JSON.stringify(res.json)}`);
+  if (res.status !== 200) throw refusal(step, res);
   return res.json as Record<string, unknown>;
 }
 
@@ -179,7 +191,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
 
   // Steps 6 to 8: release, sending the stored bytes. The response carries the receipt and the provider's acknowledgement only.
   const releaseRes = await send(`${deps.vaultUrl}/release`, stored.body);
-  if (releaseRes.status !== 200) throw new BuyerError(`release: HTTP ${releaseRes.status} ${JSON.stringify(releaseRes.json)}`);
+  if (releaseRes.status !== 200) throw refusal('release', releaseRes);
   const released = checkRelease(domain, pinned, ctx, releaseRes.json);
 
   // Step 9: the winner runs the check and signs the result.

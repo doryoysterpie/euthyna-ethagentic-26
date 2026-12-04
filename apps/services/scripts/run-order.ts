@@ -63,6 +63,15 @@ function compose(service: string, args: string[], input?: string): string {
   }).trim();
 }
 
+/** A container's answer read as JSON; one that is empty or not JSON stops the run, named by its step without quoting it. */
+function answer<T>(step: string, text: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`${step}: the answer is ${text === '' ? 'empty' : 'not JSON'}`);
+  }
+}
+
 const manifest = loadManifest(values.manifest);
 const vaultAbi = loadArtifact(values['contracts-out'], 'SettlementVault').abi;
 const invoiceText = readFileSync(values.invoice, 'utf8');
@@ -72,10 +81,10 @@ const invoice = parseInvoice(JSON.parse(invoiceText));
 compose('provider-alpha', ['src/provider/providerctl.ts', 'set-policy'], JSON.stringify(scenario.alpha));
 compose('provider-beta', ['src/provider/providerctl.ts', 'set-policy'], JSON.stringify(scenario.beta));
 compose('vault-release', ['src/vault/bankctl.ts', 'set-policy'], JSON.stringify(BANK_POLICY));
-const { orderId } = JSON.parse(compose('vault-release', ['src/vault/bankctl.ts', 'create-order'], invoiceText)) as { orderId: Hex };
+const { orderId } = answer<{ orderId: Hex }>('create-order', compose('vault-release', ['src/vault/bankctl.ts', 'create-order'], invoiceText));
 
 // The buyer's side runs where the buyer key lives.
-const outcome = JSON.parse(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId])) as BuyerOutcome;
+const outcome = answer<BuyerOutcome>('buyer run-order', compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId]));
 if (outcome.outcome !== 'SETTLEABLE') {
   console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome, decisionRationale: outcome.decisionRationale }));
   process.exit(1);

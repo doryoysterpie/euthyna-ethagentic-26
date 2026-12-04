@@ -25,9 +25,9 @@ before(async () => {
 after(() => w.close());
 
 type Seen = { method: string; url: string };
-type Rewrite = (seen: Seen, answer: { status: number; text: string }) => string | undefined;
+type Rewrite = (seen: Seen, answer: { status: number; text: string }) => string | { status: number; text: string } | undefined;
 
-/** Forwards every request to `target`; `rewrite` may replace an answer's body. Records each request. */
+/** Forwards every request to `target`; `rewrite` may replace an answer's body, or its status and body. Records each request. */
 function proxy(target: string, rewrite: Rewrite): Promise<{ url: string; server: Server; seen: Seen[] }> {
   const seen: Seen[] = [];
   const server = createServer(async (req, res) => {
@@ -40,7 +40,9 @@ function proxy(target: string, rewrite: Rewrite): Promise<{ url: string; server:
     const answer = { status: upstream.status, text: await upstream.text() };
     const s = { method: req.method!, url: req.url! };
     seen.push(s);
-    res.writeHead(answer.status, { 'content-type': 'application/json' }).end(rewrite(s, answer) ?? answer.text);
+    const changed = rewrite(s, answer);
+    const out = typeof changed === 'string' ? { status: answer.status, text: changed } : (changed ?? answer);
+    res.writeHead(out.status, { 'content-type': 'application/json' }).end(out.text);
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server, seen })));
 }
@@ -271,5 +273,76 @@ test('a restart whose stored acceptance is signed by another key: UNTRUSTED_AUTH
     assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
   } finally {
     pv.server.close();
+  }
+});
+
+test('a refused release is reported by its status and code only, with nothing else from the answer', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId } = w.newOrder();
+  const first = await runOrder(depsFor(), orderId as Hex);
+  assert.equal(first.outcome, 'SETTLEABLE');
+  // A second runner with its own store signs a new acceptance for the same order; the vault refuses it.
+  await assert.rejects(runOrder(depsFor(), orderId as Hex), (err: unknown) => {
+    assert.ok(err instanceof Error);
+    assert.match(err.message, /^release: HTTP 409 [A-Z_]+$/);
+    return true;
+  });
+});
+
+test('an answer that is not JSON is refused without quoting it', async () => {
+  const marker = 'not-json-answer-marker';
+  const p = await proxy(w.urls.vault, (s) => (s.method === 'GET' && s.url.endsWith('/mandate') ? marker : undefined));
+  try {
+    const { orderId } = w.newOrder();
+    await assert.rejects(runOrder(depsFor({ vault: p.url }), orderId as Hex), (err: unknown) => {
+      assert.ok(err instanceof CheckFailure, `not a check failure: ${String(err)}`);
+      assert.equal(err.code, 'MALFORMED');
+      assert.equal(err.subject, 'mandate view');
+      assert.ok(!err.message.includes(marker), 'the answer was quoted');
+      return true;
+    });
+  } finally {
+    p.server.close();
+  }
+});
+
+test('no compliant quote: NO_ELIGIBLE_PROVIDER, nothing stored in the buyer store, no release sent', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
+  setQuotePolicy(w.providerDb.beta, policy('6500000', ALLOWED));
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    const d = depsFor({ vault: pv.url });
+    const out = await runOrder(d, orderId as Hex);
+    assert.equal(out.outcome, 'NO_ELIGIBLE_PROVIDER');
+    assert.equal(storedReleases(d), 0);
+    assert.equal(posts(pv.seen, /^\/release$/), 0);
+  } finally {
+    pv.server.close();
+  }
+});
+
+test('the outcome holds no key of any party, bare or 0x-prefixed', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId } = w.newOrder();
+  const text = JSON.stringify(await runOrder(depsFor(), orderId as Hex)).toLowerCase();
+  for (const [party, key] of Object.entries(w.keys)) assert.ok(!text.includes(key.slice(2).toLowerCase()), `the ${party} key is in the outcome`);
+});
+
+test('a mandate answer with a non-200 status is refused by its status even when its body is a valid mandate; no quote asked', async () => {
+  const p = await proxy(w.urls.vault, (s, a) => (s.method === 'GET' && s.url.endsWith('/mandate') ? { status: 503, text: a.text } : undefined));
+  try {
+    const { orderId } = w.newOrder();
+    const before = quoteRows();
+    await assert.rejects(runOrder(depsFor({ vault: p.url }), orderId as Hex), (err: unknown) => {
+      assert.ok(err instanceof Error && !(err instanceof CheckFailure), `not a refusal by status: ${String(err)}`);
+      assert.equal(err.message, 'mandate: HTTP 503');
+      return true;
+    });
+    assert.equal(quoteRows(), before, 'a quote was asked for');
+  } finally {
+    p.server.close();
   }
 });
