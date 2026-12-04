@@ -41,6 +41,51 @@ export interface OutageInput {
   readonly out: string;
 }
 
+/** What each mode must show: verifyctl's three stage statuses, and whether it exits 0. */
+export const EXPECTED: Readonly<Record<OutageMode, { readonly stages: readonly string[]; readonly exitZero: boolean }>> = {
+  failover: { stages: ['PASS', 'PASS', 'PASS'], exitZero: true },
+  unconfirmed: { stages: ['PASS', 'PASS', 'UNCONFIRMED'], exitZero: false },
+  cached: { stages: ['PASS', 'PASS', 'CACHED'], exitZero: false },
+};
+
+/**
+ * Each way a mode's result departs from what the mode must show; empty when it shows it. The
+ * endpoint use is part of the mode: in failover endpoints 1 and 2 must each have been tried and
+ * carried nothing, and endpoint 3 must have carried the reads; with all three down each must have
+ * been tried and carried nothing; in cached playback none may have been contacted.
+ */
+export function departures(r: OutageResult): string[] {
+  const out: string[] = [];
+  const want = EXPECTED[r.mode];
+  const got = r.stages.map((s) => s?.status);
+  if (got.join() !== want.stages.join()) out.push(`stages ${got.join(', ')}`);
+  if ((r.exitCode === 0) !== want.exitZero) out.push(`verifyctl exit ${r.exitCode}`);
+  const [one, two, three] = r.endpoints;
+  const endpointsOk =
+    one !== undefined && two !== undefined && three !== undefined &&
+    (r.mode === 'failover'
+      ? one.tried > 0 && one.carried === 0 && two.tried > 0 && two.carried === 0 && three.carried > 0
+      : r.mode === 'unconfirmed'
+        ? r.endpoints.every((e) => e.tried > 0 && e.carried === 0)
+        : r.endpoints.every((e) => e.tried === 0));
+  if (!endpointsOk) out.push(`endpoint use ${JSON.stringify(r.endpoints.map(({ tried, carried }) => ({ tried, carried })))}`);
+  if (r.mode !== 'failover' && r.statusLines.length !== 4) out.push(`${r.statusLines.length} status lines`);
+  return out;
+}
+
+/** Whether an order runner settled: it exited 0 and its result line reports every check passed and a transaction. */
+export function runnerSettled(run: { status: number; stdout: string }): boolean {
+  if (run.status !== 0) return false;
+  const line = run.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
+  if (line === undefined) return false;
+  try {
+    const s = JSON.parse(line) as { ok?: unknown; txHash?: unknown };
+    return s.ok === true && typeof s.txHash === 'string' && /^0x[0-9a-f]{64}$/i.test(s.txHash);
+  } catch {
+    return false;
+  }
+}
+
 export const cachePathFor = (input: OutageInput) => join(input.out, `${basename(input.bundle, '.json')}.receipt-cache.json`);
 
 /** Sets the endpoints for `mode`, runs verifyctl once, and reports what each endpoint saw. */
@@ -67,7 +112,7 @@ export async function runMode(sw: RpcSwitch, mode: OutageMode, input: OutageInpu
   try {
     report = JSON.parse(stdout);
   } catch {
-    throw new Error(`verifyctl printed no report in mode ${mode}: ${stderr.trim()}`);
+    throw new Error(`verifyctl printed no report in mode ${mode} (exit ${status}, ${stderr === '' ? 'nothing' : 'text'} on stderr)`);
   }
   return {
     mode,
@@ -104,7 +149,7 @@ async function main() {
   const { rpc, manifest, bundle, tx, out, mode } = values;
   if (!rpc || !manifest || !bundle || !tx || !out) throw new Error('usage: outage.ts --rpc URL --manifest PATH --bundle PATH --tx HASH --out DIR [--mode failover|unconfirmed|cached|all]');
   const modes = mode === 'all' ? OUTAGE_MODES : OUTAGE_MODES.filter((m) => m === mode);
-  if (modes.length === 0) throw new Error(`unknown mode ${mode}`);
+  if (modes.length === 0) throw new Error(`--mode must be ${OUTAGE_MODES.join(', ')} or all`);
   const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
   const input: OutageInput = {
     verifyctl: resolve(process.env.VERIFYCTL ?? join(repoRoot, 'packages', 'verifier', 'bin', 'verifyctl.js')),
