@@ -113,6 +113,22 @@ contract SettlementVaultTest is SettlementFixture {
         _signedRevert(e, SettlementVault.FeeMismatch.selector);
     }
 
+    function testSettlementAtFeeCapAndQuoteExpiry() public {
+        R.SettlementEnvelope memory e = _env();
+        uint256 fee = e.acceptance.message.agreedFee;
+        uint64 expiry = e.releaseReceipt.message.authorizedAt;
+        e.mandate.message.maxFee = fee;
+        e.winningQuote.message.quoteExpiry = expiry;
+        e.acceptance.message.acceptedAt = expiry;
+        _signOrder(e, BrokenLink.None);
+
+        address recipient = e.acceptance.message.payoutRecipient;
+        uint256 balance = token.balanceOf(recipient);
+        vault.settleOrder(e);
+        assertTrue(vault.settledOrders(e.mandate.message.orderId));
+        assertEq(token.balanceOf(recipient), balance + fee);
+    }
+
     function testFeeAboveCap() public {
         R.SettlementEnvelope memory e = _env();
         e.mandate.message.maxFee = e.acceptance.message.agreedFee - 1;
