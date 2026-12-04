@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { formatFee } from './format'
 import type { Stage } from '@euthyna/verifier'
 import limits from '../../content/claim-limits.md'
@@ -53,11 +53,12 @@ function Order({
       ? 'order1-beta-resigned-tamper.json'
       : 'order' + number + '.json'
   useEffect(() => {
+    const request = new AbortController()
     let active = true
     setResult(undefined)
     setError('')
     if (evidence && (!rogue || attempt)) {
-      inspect(evidence, number, sample)
+      inspect(evidence, number, sample, request.signal)
         .then((value) => {
           if (active) setResult({ ...value, sample })
         })
@@ -66,6 +67,7 @@ function Order({
         })
     }
     return () => {
+      request.abort()
       active = false
     }
   }, [number, evidence, sample, rogue, attempt])
@@ -174,17 +176,16 @@ function CopyAddress({ name, address }: { name: string; address: string }) {
 }
 
 export default function Auditor() {
-  const [evidence, setEvidence] = useState<Evidence | null>(null)
+  const [source, setSource] = useState<Evidence | null>(null)
+  const [outage, setOutage] = useState(false)
+  const evidence = useMemo(() => outage && source ? { ...source, urls: [] } : source, [outage, source])
   const [decimals, setDecimals] = useState<number | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
     loadEvidence()
-      .then(async (value) => {
-        if (!active) return
-        setEvidence(value)
-        const n = await tokenDecimals(value)
-        if (active) setDecimals(n)
+      .then((value) => {
+        if (active) setSource(value)
       })
       .catch((err) => {
         if (active) setError(String(err.message ?? err))
@@ -193,6 +194,16 @@ export default function Auditor() {
       active = false
     }
   }, [])
+  useEffect(() => {
+    const request = new AbortController()
+    setDecimals(null)
+    if (evidence) tokenDecimals(evidence, request.signal).then(value => {
+      if (!request.signal.aborted) setDecimals(value)
+    }).catch(err => {
+      if (!request.signal.aborted) setError(String(err.message ?? err))
+    })
+    return () => request.abort()
+  }, [evidence])
   const m = evidence?.manifest
   const addresses = m
     ? [
@@ -227,6 +238,10 @@ export default function Auditor() {
           <div>
             <h1>Settlement verification</h1>
             <p>Inspect signed orders, record links and settlement receipts.</p>
+            <label className="toggle">
+              <input type="checkbox" checked={outage} onChange={ev => setOutage(ev.target.checked)} />
+              <span>Simulate RPC outage</span>
+            </label>
           </div>
           {m && (
             <div className="network">

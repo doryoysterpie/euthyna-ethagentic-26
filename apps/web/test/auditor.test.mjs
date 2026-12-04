@@ -239,13 +239,17 @@ test('375px viewport fits the manifest and copies a full address', async () => {
   }
 })
 
+async function tabKey(page) {
+  const macWebKit = browser.browserType().name() === 'webkit' &&
+    await page.evaluate(() => /Mac/.test(navigator.platform))
+  return macWebKit ? 'Alt+Tab' : 'Tab'
+}
+
 test('keyboard reaches and operates every auditor control', async () => {
   const page = await open()
   try {
     await ready(page, 'order1', 'order1.json')
-    const macWebKit = browser.browserType().name() === 'webkit' &&
-      await page.evaluate(() => /Mac/.test(navigator.platform))
-    const nextControl = macWebKit ? 'Alt+Tab' : 'Tab'
+    const nextControl = await tabKey(page)
     async function tabTo(control) {
       for (let i = 0; i < 24; i++) {
         await page.keyboard.press(nextControl)
@@ -397,6 +401,78 @@ test('live fees identify manifest decimals when the latest decimals read fails',
         assert.match(value, /mUSDC \(manifest\)/)
     }
     assert.ok(denied > 0)
+  } finally {
+    await page.close()
+  }
+})
+
+test('switching during a pending chain read prevents further live requests', async () => {
+  const page = await context.newPage()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  let chains = 0
+  const continued = []
+  try {
+    await page.route(localRpc + '/', async route => {
+      const request = route.request().postDataJSON()
+      if (request.method === 'eth_chainId') {
+        chains++
+        await gate
+        await route.fulfill({ json: { jsonrpc: '2.0', id: request.id, result: '0x' + manifest.chainId.toString(16) } }).catch(() => {})
+      } else {
+        continued.push(request.method)
+        await route.continue()
+      }
+    })
+    await page.goto(origin + prefix + '/auditor/')
+    await expect.poll(() => chains).toBeGreaterThanOrEqual(3)
+    await page.getByLabel('Simulate RPC outage').check()
+    release()
+    for (const n of [1, 4])
+      await expect(page.locator('[data-panel="order' + n + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    await page.waitForLoadState('networkidle')
+    assert.deepEqual(continued, [], 'RPC methods sent after activating the switch')
+  } finally {
+    release()
+    await page.close()
+  }
+})
+
+test('keyboard outage switch replays both caches without RPC and restores live verification', async () => {
+  const page = await open()
+  try {
+    await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
+    for (const n of [1, 4]) await ready(page, 'order' + n, 'order' + n + '.json')
+    const control = page.getByRole('checkbox', { name: 'Simulate RPC outage' })
+    await expect(control).toHaveCount(1)
+    const nextControl = await tabKey(page)
+    for (let i = 0; i < 12 && !(await control.evaluate(el => el === document.activeElement)); i++)
+      await page.keyboard.press(nextControl)
+    await expect(control).toBeFocused()
+    assert.ok(await control.evaluate(el => el.matches(':focus-visible') &&
+      getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0))
+    const log = []
+    page.on('request', req => log.push(req))
+    await page.keyboard.press('Space')
+    for (const n of [1, 4]) {
+      const name = 'order' + n + '.json'
+      const panel = page.locator('[data-panel="order' + n + '"]')
+      await expect(panel.locator('.status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+      const bundle = await evidence(name)
+      const local = await verify(manifest, bundle, { mode: 'offline' })
+      const cached = await verify(manifest, bundle, { mode: 'cache', tx: settlements[name], cache: await evidence('cache/' + name) })
+      await expect(panel.locator('.localResult')).toHaveText(statusLines(local)[3])
+      await expect(panel.locator('.cachedResult')).toHaveText(statusLines(cached)[2])
+      await expect(panel.locator('.note').last()).toHaveText(statusLines(cached)[3])
+    }
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await scan(page, scheme)
+    }
+    assert.deepEqual(log.filter(req => req.method() === 'POST' || req.url() === localRpc + '/').map(req => req.url()), [])
+    await control.press('Space')
+    for (const n of [1, 4]) await expect(page.locator('[data-panel="order' + n + '"] .status')).toHaveText(['PASS', 'PASS', 'PASS'])
+    assert.ok(log.some(req => req.method() === 'POST' && req.url() === localRpc + '/'))
   } finally {
     await page.close()
   }

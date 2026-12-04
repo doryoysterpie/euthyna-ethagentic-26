@@ -170,7 +170,7 @@ test('token decimals fail over and bind both getter targets and the chain ID', a
   clients[3].readContract.mockResolvedValueOnce(token).mockResolvedValueOnce(6)
   createPublicClient.mockImplementation(({ transport }) => clients[endpoints.indexOf(transport)])
   expect(await tokenDecimals({ ...evidence, urls: endpoints })).toBe(6)
-  expect(http.mock.calls).toEqual(endpoints.map((url) => [url, { retryCount: 0, timeout: 4500 }]))
+  expect(http.mock.calls).toEqual(endpoints.map((url) => [url, { retryCount: 0, timeout: 4500, fetchOptions: { signal: undefined } }]))
   expect(clients[0].readContract).not.toHaveBeenCalled()
   expect(clients[1].readContract).not.toHaveBeenCalled()
   expect(clients[2].readContract.mock.calls).toEqual([
