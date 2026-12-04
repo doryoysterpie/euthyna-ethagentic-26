@@ -412,6 +412,10 @@ header :focus-visible {
   align-items: center;
   gap: 8px;
 }
+.explorer {
+  text-decoration: underline;
+}
+.addresses dd .explorer,
 .addresses dd span {
   min-width: 0;
   overflow-wrap: anywhere;

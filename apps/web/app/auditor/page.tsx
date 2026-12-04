@@ -6,6 +6,8 @@ import type { Stage } from '@euthyna/verifier'
 import limits from '../../content/claim-limits.md'
 import { inspect, loadEvidence, tokenDecimals, type Evidence, type Verification } from './evidence'
 
+const explorer = 'https://sepolia.etherscan.io'
+
 function Local({ evidence }: { evidence: Evidence | null }) {
   return evidence?.manifest.chainId === 31337 ? (
     <span className="label local">LOCAL ANVIL EVIDENCE</span>
@@ -129,6 +131,11 @@ function Order({
           )}
         </details>
       )}
+      {!rogue && evidence?.manifest.chainId === 11155111 && (
+        <a className="explorer" href={explorer + '/tx/' + evidence.settlements['order' + number + '.json']}>
+          Settlement transaction
+        </a>
+      )}
       {error && <p role="alert">{error}</p>}
       {(!rogue || attempt > 0) && (
         <div aria-live="polite">
@@ -154,7 +161,7 @@ function Order({
   )
 }
 
-function CopyAddress({ name, address }: { name: string; address: string }) {
+function CopyAddress({ name, address, sepolia }: { name: string; address: string; sepolia: boolean }) {
   const [message, setMessage] = useState('')
   async function copy() {
     try {
@@ -166,7 +173,7 @@ function CopyAddress({ name, address }: { name: string; address: string }) {
   }
   return (
     <dd>
-      <span>{address}</span>
+      {sepolia ? <a className="explorer" href={explorer + '/address/' + address}>{address}</a> : <span>{address}</span>}
       <button className="copy" aria-label={'Copy ' + name + ' address'} onClick={copy}>
         Copy
       </button>
@@ -271,7 +278,7 @@ export default function Auditor() {
             {addresses.map(([name, address]) => (
               <div key={name}>
                 <dt>{name}</dt>
-                <CopyAddress name={name} address={address} />
+                <CopyAddress name={name} address={address} sepolia={m?.chainId === 11155111} />
               </div>
             ))}
           </dl>

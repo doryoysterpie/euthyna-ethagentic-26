@@ -326,6 +326,47 @@ test('Sepolia manifest hides the local label and verifies both domains', async (
   }
 })
 
+test('explorer targets follow the Sepolia evidence and make no external requests', async () => {
+  const base = 'https://sepolia.etherscan.io'
+  for (const chain of ['local', 'sepolia']) {
+    const page = await context.newPage()
+    const log = []
+    page.on('request', req => log.push({ url: req.url(), method: req.method() }))
+    try {
+      const dir = chain === 'local' ? 'test/fixtures/anvil' : 'public/evidence'
+      if (dir !== evidenceDir) {
+        await page.route('**/evidence/**', async route => {
+          const name = new URL(route.request().url()).pathname.split('/evidence/')[1]
+          if (name === 'rpc.json') return route.continue()
+          return route.fulfill({ contentType: 'application/json', body: await readFile(dir + '/' + name) })
+        })
+      }
+      await page.goto(origin + prefix + '/auditor/')
+      for (const n of [1, 4]) await ready(page, 'order' + n, 'order' + n + '.json')
+      const m = JSON.parse(await readFile(dir + '/manifest.json'))
+      const tx = JSON.parse(await readFile(dir + '/settlements.json'))
+      for (const [label, address] of [['Settlement vault', m.settlementVault], ['Payment token', m.mockUSDC],
+        ['Bank authority', m.bankAuthority], ['Release authority', m.releaseAuthority],
+        ['Buyer agent', m.buyerAgent], ['Alpha signer', m.providers.alpha.signer],
+        ['Alpha payout', m.providers.alpha.payoutRecipient], ['Beta signer', m.providers.beta.signer],
+        ['Beta payout', m.providers.beta.payoutRecipient]]) {
+        const link = page.locator('.addresses > div').filter({ has: page.getByText(label, { exact: true }) }).getByRole('link')
+        if (chain === 'sepolia') await expect(link).toHaveAttribute('href', base + '/address/' + address)
+        else await expect(link).toHaveCount(0)
+      }
+      for (const n of [1, 4]) {
+        const link = page.locator('[data-panel="order' + n + '"]').getByRole('link')
+        if (chain === 'sepolia') await expect(link).toHaveAttribute('href', base + '/tx/' + tx['order' + n + '.json'])
+        else await expect(link).toHaveCount(0)
+      }
+      if (chain === 'local') await expect(page.locator('a[href^="https://"]')).toHaveCount(0)
+      await assertRequests(site, log, [localRpc])
+    } finally {
+      await page.close()
+    }
+  }
+})
+
 test('both orders reach the second RPC when the first accepts a request and never answers', async () => {
   let stalledPosts = 0
   const stalled = createServer((req, res) => {
