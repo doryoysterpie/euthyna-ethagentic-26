@@ -22,8 +22,8 @@ async function loopbackPort() {
   await new Promise(resolve => s.close(resolve))
   return port
 }
-export async function settleFixture() {
-  const artifact = compileContracts(), port = await loopbackPort(), url = 'http://127.0.0.1:' + port
+export async function startEmptyAnvil() {
+  const port = await loopbackPort(), url = 'http://127.0.0.1:' + port
   const node = spawn('anvil', ['--host','127.0.0.1','--port',String(port),'--chain-id',String(manifest.chainId),
     '--timestamp',String(fixture.records.result.message.completedAt)], { stdio: 'ignore' })
   const closed = new Promise(resolve => node.once('close',resolve))
@@ -38,6 +38,13 @@ export async function settleFixture() {
       try { await client.getChainId(); ready = true; break } catch { await delay(50) }
     }
     if (!ready) throw Error('Anvil did not start')
+    return { url, client, stop }
+  } catch (error) { await stop(); throw error }
+}
+export async function settleFixture() {
+  const artifact = compileContracts()
+  const { url, client, stop } = await startEmptyAnvil()
+  try {
     const wallet = createWalletClient({ chain: foundry, account: manifest.bankAuthority, transport: http(url) })
     const vault = artifact('SettlementVault'), token = artifact('MockUSDC')
     const mine = async action => {

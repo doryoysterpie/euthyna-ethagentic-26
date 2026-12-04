@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": [
+    "src/**/*.ts"
+  ],
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
+  "ignorePatterns": [
+    ".local/**",
+    ".build/**",
+    "dist/**"
+  ],
+  "testRunner": "vitest",
+  "vitest": {
+    "dir": "test",
+    "related": false
+  },
+  "symlinkNodeModules": true,
+  "tsconfigFile": "",
+  "buildCommand": "pnpm run build",
+  "concurrency": 4,
+  "incremental": true,
+  "incrementalFile": ".local/mutation-incremental.json",
+  "tempDirName": ".local/stryker",
+  "reporters": [
+    "progress",
+    "clear-text",
+    "json",
+    "event-recorder"
+  ],
+  "jsonReporter": {
+    "fileName": ".local/mutation.json"
+  },
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 90
+  },
+  "eventReporter": {
+    "baseDir": ".local/mutation-events"
+  }
+}

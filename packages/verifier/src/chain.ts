@@ -48,7 +48,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const hasAnchor = logs.some(log => {
     if (!same(log.address, m.settlementVault)) return false
     try {
-      const { args } = decodeEventLog({ abi: vaultAbi, eventName: 'OrderSettled', data: log.data, topics: [...log.topics] })
+      const { args } = decodeEventLog({ abi: vaultAbi, data: log.data, topics: [...log.topics] })
       return same(args.orderId, id) && same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
     } catch { return false }
   })
@@ -56,7 +56,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const hasTransfer = logs.some(log => {
     if (!same(log.address, m.mockUSDC)) return false
     try {
-      const { args } = decodeEventLog({ abi: transferAbi, eventName: 'Transfer', data: log.data, topics: [...log.topics] })
+      const { args } = decodeEventLog({ abi: transferAbi, data: log.data, topics: [...log.topics] })
       return same(args.from, m.settlementVault) && same(args.to, payout) && args.value === fee
     } catch { return false }
   })
@@ -131,13 +131,14 @@ export async function chainStage(order: Order, input: ChainInput): Promise<Chain
     catch { return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' } } }
   }
   if (input.urls.length < 1 || input.urls.length > 3) throw Error('Supply one to three RPC URLs')
-  let wrongChain: ChainResult | undefined
+  let fallback: ChainResult | undefined
   for (const url of input.urls) {
     try {
       const result = await fromRpc(url, order, input.tx)
-      if (!result.stage.failures.some(f => f.code === 'WRONG_CHAIN')) return result
-      wrongChain = result
+      if (result.stage.failures.some(f => f.code === 'TX_FAILED')) fallback = result
+      else if (result.stage.failures.some(f => f.code === 'WRONG_CHAIN')) fallback ??= result
+      else return result
     } catch { /* Try the next RPC for the complete settlement block. */ }
   }
-  return wrongChain ?? { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Settlement receipt or block reads unavailable' } }
+  return fallback ?? { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Settlement receipt or block reads unavailable' } }
 }

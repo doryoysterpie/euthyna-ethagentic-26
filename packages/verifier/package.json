@@ -10,7 +10,8 @@
   "scripts": {
     "build": "node scripts/prepare-shared.mjs && tsc -p tsconfig.json",
     "test": "pnpm run build && vitest run --dir test",
-    "verifyctl": "node bin/verifyctl.js"
+    "verifyctl": "node bin/verifyctl.js",
+    "mutation": "pnpm run build && node scripts/mutate.mjs"
   },
   "engines": {
     "node": "26.x"
@@ -22,7 +23,10 @@
     "viem": "2.58.8"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "26.6.11",
+    "fast-check": "4.11.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
