@@ -5,7 +5,8 @@ import { recoverAddress } from 'viem'
 import { mnemonicToAccount } from 'viem/accounts'
 import {
   canonicalSortedUniqueJson, canonicalValue, commitFieldSet, consideredQuotesRoot, deliveryId,
-  evidenceBundleHash, hashRecord, outcomeCommit, recordCommitment, recordTypes, validateTimestamps,
+  evidenceBundleHash, fieldLeaf, hashRecord, invoiceFields, outcomeCommit, recordCommitment,
+  recordCommitmentFromLeaves, recordTypes, validateTimestamps,
 } from '../src/index.ts'
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/order-fixture.json', import.meta.url)))
@@ -81,6 +82,28 @@ test('substituting a DeliveryAck breaks the receipt link', () => {
   const digest = ack => hashRecord(domain, 'DeliveryAck', ack)
   expect(digest(deliveryAck)).toBe(releaseReceipt.deliveryAckHash)
   expect(digest({ ...deliveryAck, ackedAt: deliveryAck.ackedAt + 1 })).not.toBe(releaseReceipt.deliveryAckHash)
+})
+
+test('matches the accepted quote root for descending and ascending digests', () => {
+  const ascending = [expectedDigests.alpha, expectedDigests.beta].sort()
+  const descending = ascending.toReversed()
+  expect(consideredQuotesRoot(descending)).toBe(acceptance.consideredQuotesRoot)
+  expect(consideredQuotesRoot(ascending)).toBe(acceptance.consideredQuotesRoot)
+})
+
+const leaves = invoiceFields.map((field, index) =>
+  fieldLeaf(orderId, index, fixture.fieldValueSalts[field], fixture.invoice))
+
+test('rebuilds the fixture record commitment from nine schema-ordered leaves', () => {
+  const root = recordCommitmentFromLeaves(orderId, leaves)
+  expect(root).toBe(mandate.recordCommitment)
+  expect(root).toBe(recordCommitment(orderId, fixture.invoice, fixture.fieldValueSalts))
+})
+
+test('rejects leaf counts other than nine', () => {
+  for (const wrongCount of [[], leaves.slice(0, 8), [...leaves, leaves[0]]]) {
+    expect(() => recordCommitmentFromLeaves(orderId, wrongCount)).toThrow(RangeError)
+  }
 })
 
 test('substituting the losing quote breaks the considered quotes root', () => {

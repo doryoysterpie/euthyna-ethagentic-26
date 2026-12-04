@@ -13,7 +13,8 @@ remappings = [
 ]
 fs_permissions = [
   { access = "read", path = "../packages/shared/fixtures/order-fixture.json" },
-  { access = "write", path = "./deployment-manifest.sepolia.json" }
+  { access = "write", path = "./deployment-manifest.sepolia.json" },
+  { access = "read-write", path = "./cache/deployment-manifest.test.json" }
 ]
 
 [soldeer]
