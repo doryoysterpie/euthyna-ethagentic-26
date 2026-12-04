@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, resolve } from 'node:path'
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'lossless-json'
 
 const cli = fileURLToPath(new URL('../scripts/import-evidence.mjs', import.meta.url))
-const seed = fileURLToPath(new URL('../public/evidence/', import.meta.url))
+const seed = process.env.AUDITOR_TEST_EVIDENCE_DIR ?? fileURLToPath(new URL('../public/evidence/', import.meta.url))
 const run = promisify(execFile)
 async function tree(path) {
   const entries = await readdir(path, { withFileTypes: true })
@@ -110,3 +110,29 @@ for (const [title, setup, error, flags = ['--local']] of [
     }),
   )
 }
+
+test('a held import lock reports how to clear it and preserves the installed set', () =>
+  withSet(async ({ dest, invoke }) => {
+    const lock = join(dest, '../.evidence-import')
+    await mkdir(lock)
+    await writeFile(join(lock, 'owner'), String(process.pid))
+    const prior = await tree(dest)
+    await assert.rejects(invoke('--local'), (error) => {
+      assert.match(error.stderr, /Import lock held.*public\/\.evidence-import/)
+      assert.match(error.stderr, /remove public\/\.evidence-import/)
+      return true
+    })
+    assert.deepEqual(await tree(dest), prior)
+  }))
+
+test('a stopped import restores the previous set before reporting the lock', () =>
+  withSet(async ({ dest, invoke }) => {
+    const lock = join(dest, '../.evidence-import')
+    await mkdir(lock)
+    const prior = await tree(dest)
+    await rename(dest, join(lock, 'previous'))
+    await assert.rejects(invoke('--local'))
+    assert.deepEqual(await tree(dest), prior)
+    await rm(lock, { recursive: true })
+    await invoke('--local')
+  }))

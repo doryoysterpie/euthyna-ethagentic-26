@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
-import { before, after, test } from 'node:test'
+import { expect, test } from '@playwright/test'
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve, extname, sep } from 'node:path'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
-import { chromium } from 'playwright'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
 
+test.describe.configure({ mode: 'serial' })
+
 const prefix = '/euthyna-ethagentic-26'
 const out = resolve('out')
-const evidence = (name) => readFile('public/evidence/' + name, 'utf8')
+const evidenceDir = resolve(process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'public/evidence')
+const evidence = (name) => readFile(resolve(evidenceDir, name), 'utf8')
 const mime = {
   '.html': 'text/html',
   '.css': 'text/css',
@@ -25,8 +27,11 @@ const requests = [],
   missing = []
 async function asset(pathname) {
   if (!pathname.startsWith(prefix + '/')) return
-  let file = resolve(out, '.' + decodeURIComponent(pathname.slice(prefix.length)))
-  if (!file.startsWith(out + sep) && file !== out) return
+  const relative = decodeURIComponent(pathname.slice(prefix.length))
+  const isEvidence = process.env.AUDITOR_TEST_EVIDENCE_DIR && relative.startsWith('/evidence/')
+  const root = isEvidence ? evidenceDir : out
+  let file = resolve(root, '.' + (isEvidence ? relative.slice('/evidence'.length) : relative))
+  if (!file.startsWith(root + sep) && file !== root) return
   if ((await stat(file)).isDirectory()) file += '/index.html'
   if ((await stat(file)).isFile()) return file
 }
@@ -45,55 +50,54 @@ async function ready(page, id, sample) {
 }
 const states = (panel) => panel.locator('[data-stage] .status').allTextContents()
 
-before(
-  async () => {
-    manifest = JSON.parse(await evidence('manifest.json'))
-    settlements = JSON.parse(await evidence('settlements.json'))
-    node = await startAnvil(manifest)
-    localRpc = node.url
-    urls = [localRpc]
-    for (const file of ['order1.json', 'order4.json']) {
-      assert.equal(
-        await node.settle(parseBundle(await evidence(file))),
-        settlements[file],
-        'Replayed settlement transaction hash',
-      )
-    }
-    server = createServer(async (req, res) => {
-      try {
-        const pathname = new URL(req.url, 'http://localhost').pathname
-        if (pathname === prefix + '/evidence/rpc.json') {
-          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-          res.end(JSON.stringify(urls))
-          return
-        }
-        const file = await asset(pathname)
-        if (!file) throw Error('Outside static export')
-        const bytes = await readFile(file)
-        res.writeHead(200, {
-          'content-type': mime[extname(file)] || 'application/octet-stream',
-          'cache-control': 'no-store',
-        })
-        res.end(bytes)
-      } catch {
-        missing.push(req.url)
-        res.writeHead(404)
-        res.end()
+test.beforeAll(async ({ playwright, browserName }) => {
+  test.setTimeout(150000)
+  const engine = playwright[browserName]
+  manifest = JSON.parse(await evidence('manifest.json'))
+  settlements = JSON.parse(await evidence('settlements.json'))
+  node = await startAnvil(manifest)
+  localRpc = node.url
+  urls = [localRpc]
+  for (const file of ['order1.json', 'order4.json']) {
+    assert.equal(
+      await node.settle(parseBundle(await evidence(file))),
+      settlements[file],
+      'Replayed settlement transaction hash',
+    )
+  }
+  server = createServer(async (req, res) => {
+    try {
+      const pathname = new URL(req.url, 'http://localhost').pathname
+      if (pathname === prefix + '/evidence/rpc.json') {
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify(urls))
+        return
       }
-    })
-    server.listen(0, '127.0.0.1')
-    await once(server, 'listening')
-    origin = 'http://127.0.0.1:' + server.address().port
-    const endpoint = process.env.AUDITOR_BROWSER_WS_ENDPOINT
-    browser = endpoint
-      ? await chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
-      : await chromium.launch({ headless: true })
-    context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
-    logRequests(context, requests)
-  },
-  { timeout: 150000 },
-)
-after(async () => {
+      const file = await asset(pathname)
+      if (!file) throw Error('Outside static export')
+      const bytes = await readFile(file)
+      res.writeHead(200, {
+        'content-type': mime[extname(file)] || 'application/octet-stream',
+        'cache-control': 'no-store',
+      })
+      res.end(bytes)
+    } catch {
+      missing.push(req.url)
+      res.writeHead(404)
+      res.end()
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  origin = 'http://127.0.0.1:' + server.address().port
+  const endpoint = process.env.AUDITOR_BROWSER_WS_ENDPOINT
+  browser = endpoint
+    ? await engine.connect(endpoint, { exposeNetwork: '<loopback>' })
+    : await engine.launch({ headless: true })
+  context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  logRequests(context, requests)
+})
+test.afterAll(async () => {
   try {
     await browser?.close()
   } finally {
@@ -211,21 +215,39 @@ test('375px viewport fits the manifest and copies a full address', async () => {
       }),
     ))
       assert.equal(height, oneLine, 'Copy button height equals one line')
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    const chromium = browser.browserType().name() === 'chromium'
+    if (chromium) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.getByRole('button', { name: 'Copy Settlement vault address' }).click()
-    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), manifest.settlementVault)
+    if (chromium) {
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(manifest.settlementVault)
+      return
+    }
+    const pasteTarget = await page.evaluateHandle(() => {
+      const input = document.createElement('textarea')
+      document.body.append(input)
+      input.focus()
+      return input
+    })
+    const modifier = await page.evaluate(() => (/Mac/.test(navigator.platform) ? 'Meta' : 'Control'))
+    await page.keyboard.press(modifier + '+v')
+    await expect.poll(() => pasteTarget.evaluate((input) => input.value)).toBe(manifest.settlementVault)
   } finally {
     await page.close()
   }
 })
 
-test('keyboard operates both verification controls', async () => {
+test('keyboard reaches and operates every auditor control', async () => {
   const page = await open()
   try {
     await ready(page, 'order1', 'order1.json')
+    const macWebKit = browser.browserType().name() === 'webkit' &&
+      await page.evaluate(() => /Mac/.test(navigator.platform))
+    const nextControl = macWebKit ? 'Alt+Tab' : 'Tab'
     async function tabTo(control) {
       for (let i = 0; i < 24; i++) {
-        await page.keyboard.press('Tab')
+        await page.keyboard.press(nextControl)
         if (await control.evaluate((el) => el === document.activeElement)) {
           assert.equal(
             await control.evaluate(
@@ -237,18 +259,40 @@ test('keyboard operates both verification controls', async () => {
           return
         }
       }
-      assert.fail('Keyboard did not reach ' + (await control.getAttribute('type')))
+      assert.fail('Keyboard did not reach ' + await control.evaluate(el => el.outerHTML))
     }
+    const auditorUrl = page.url()
+    for (const link of await page.locator('header a').all()) {
+      await tabTo(link)
+      await page.keyboard.press('Enter')
+      expect(new URL(page.url()).hash).toBe(await link.getAttribute('href'))
+      await page.goto('about:blank')
+      await page.goto(auditorUrl)
+    }
+    async function openFees(id) {
+      const panel = await ready(page, id, id + '.json')
+      const summary = panel.locator('summary')
+      await tabTo(summary)
+      await page.keyboard.press('Enter')
+      await expect(panel.locator('details')).toHaveAttribute('open', '')
+    }
+    await openFees('order1')
     await tabTo(page.getByLabel('Use re-signed verdict'))
     await page.keyboard.press('Space')
     const tamper = await ready(page, 'order1', 'order1-beta-resigned-tamper.json')
     assert.match(await tamper.innerText(), /ANCHOR_HASH_MISMATCH/)
+    await openFees('order4')
     await tabTo(page.getByRole('button', { name: 'Verify rogue bundle' }))
     await page.keyboard.press('Enter')
     assert.match(
       await (await ready(page, 'rogue', 'rogue-authority-bundle.json')).innerText(),
       /UNTRUSTED_AUTHORITY/,
     )
+    for (const copy of await page.locator('.addresses .copy').all()) {
+      await tabTo(copy)
+      await page.keyboard.press('Enter')
+      await expect(copy.locator('..').getByRole('status')).toHaveText('Copied')
+    }
   } finally {
     await page.close()
   }

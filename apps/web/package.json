@@ -9,7 +9,8 @@
   },
   "scripts": {
     "build": "node scripts/prepare.mjs && next build --webpack",
-    "test": "pnpm run build && node --test test/*.test.mjs",
+    "test": "pnpm run build && node --test test/import-evidence.test.mjs && playwright test",
+    "test:sepolia-set": "node scripts/test-sepolia-set.mjs",
     "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs",
     "evidence:import": "node scripts/prepare.mjs && node scripts/import-evidence.mjs"
   },
@@ -24,6 +25,7 @@
     "viem": "2.58.8"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

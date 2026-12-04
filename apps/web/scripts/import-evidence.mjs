@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -20,6 +21,36 @@ function exactKeys(object, keys) {
   for (const key of keys) if (!Object.hasOwn(object, key)) throw Error('missing key ' + key)
   for (const key of Object.keys(object)) if (!keys.includes(key)) throw Error('unknown key ' + key)
 }
+async function acquireLock(lock, dest, backup) {
+  try {
+    await mkdir(lock)
+    return
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+  }
+
+  let active = false
+  try {
+    const pid = Number(await readFile(join(lock, 'owner'), 'utf8'))
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      process.kill(pid, 0)
+      active = true
+    }
+  } catch (error) {
+    if (error.code === 'EPERM') active = true
+    else if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error
+  }
+  if (!active && !existsSync(dest) && existsSync(backup)) {
+    try {
+      await rename(backup, dest)
+    } catch (error) {
+      if (!existsSync(dest)) throw error
+    }
+  }
+  throw Error('Import lock held at public/.evidence-import. Confirm no import is running and ' +
+    'public/evidence is restored, then remove public/.evidence-import and retry.')
+}
+
 async function install(directory, local) {
   const contents = new Map()
   async function check(name, validate) {
@@ -74,11 +105,12 @@ async function install(directory, local) {
     })
   const dest = resolve('public/evidence')
   const lock = resolve('public/.evidence-import')
-  await mkdir(lock)
   const stage = join(lock, 'new'),
     backup = join(lock, 'previous')
+  await acquireLock(lock, dest, backup)
   let moved = false
   try {
+    await writeFile(join(lock, 'owner'), String(process.pid))
     await mkdir(join(stage, 'cache'), { recursive: true })
     for (const name of files) await writeFile(join(stage, name), contents.get(name))
     try {

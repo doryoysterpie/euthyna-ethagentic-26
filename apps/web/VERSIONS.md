@@ -27,3 +27,17 @@ Build Profile: dist
 $ node -p 'require("axe-core").version'
 4.14.1
 ~~~
+
+~~~text
+$ node node_modules/@playwright/test/cli.js --version
+Version 1.65.2
+~~~
+
+~~~text
+$ firefox --version
+Mozilla Firefox 159.0
+$ xvfb-run -a /ms-playwright/webkit-2388/pw_run.sh --version
+WebKitGTK 2.55.0 (unknown)
+~~~
+
+Gitleaks 8.30.1 (`gitleaks version`).

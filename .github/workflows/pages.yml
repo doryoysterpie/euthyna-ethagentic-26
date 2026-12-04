@@ -3,11 +3,17 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      browsers:
+        description: Run the auditor browser suite
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   build:
+    if: ${{ !inputs.browsers }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,6 +35,39 @@ jobs:
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: apps/web/out
+  browsers:
+    if: github.event_name == 'workflow_dispatch' && inputs.browsers
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          package_json_file: apps/web/package.json
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf
+        with:
+          version: v1.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm build
+      - run: pnpm exec playwright test --project=webkit --reporter=list
+      - run: pnpm exec playwright test --project=chromium --reporter=list
+      - run: pnpm exec playwright test --project=firefox --reporter=list
+
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: build
