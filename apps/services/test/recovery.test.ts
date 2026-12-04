@@ -1,0 +1,221 @@
+// T9b to T9d: a response lost at each later step of an order, and the identical retry.
+// A proxy sits on beta's route and another in front of the release service. Each forwards every
+// request and counts what reaches beta; on demand it drops one response after the upstream has
+// answered (the upstream has committed), or drops one request before it reaches the upstream.
+// All services share one manual clock; before settlement the next Anvil block is stamped just
+// after that clock.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import type { Hex } from 'viem';
+import { localDevAccount } from '../src/chain/contracts.ts';
+import type { WireAuditBundle } from '../src/buyer/flow.ts';
+import { readBack, settle } from '../src/chain/settle.ts';
+import { checkCount } from '../src/provider/store.ts';
+import { readReservation } from '../src/vault/reservations.ts';
+import { seedRoutes } from '../src/vault/routes.ts';
+import { startAnvil, vaultAbi, type Chain } from './anvil.ts';
+import { ALLOWED, startWorld } from './world.ts';
+
+type World = Awaited<ReturnType<typeof startWorld>>;
+let w: World;
+let chain: Chain;
+
+interface Proxy {
+  url: string;
+  server: Server;
+  /** Every request forwarded upstream, as `METHOD path`. */
+  forwarded: string[];
+  /** Drop the response to the next request for `path` after the upstream answers; its body is kept in `dropped`. */
+  dropAfter?: string | undefined;
+  /** Drop the next request for `path` before it reaches the upstream. */
+  dropBefore?: string | undefined;
+  dropped?: string;
+}
+
+async function startProxy(upstream: () => string): Promise<Proxy> {
+  const p = { forwarded: [] } as unknown as Proxy;
+  p.server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const body = Buffer.concat(chunks).toString('utf8');
+    if (p.dropBefore !== undefined && req.url === p.dropBefore) {
+      p.dropBefore = undefined;
+      res.destroy(); // the request never reaches the upstream
+      return;
+    }
+    p.forwarded.push(`${req.method} ${req.url}`);
+    const up = await fetch(`${upstream()}${req.url}`, {
+      method: req.method ?? 'GET',
+      headers: { 'content-type': 'application/json' },
+      ...(req.method === 'POST' ? { body } : {}),
+    });
+    const text = await up.text();
+    if (p.dropAfter !== undefined && req.url === p.dropAfter) {
+      p.dropAfter = undefined;
+      p.dropped = text;
+      res.destroy(); // the upstream has answered; its answer never reaches the caller
+      return;
+    }
+    res.writeHead(up.status, { 'content-type': 'application/json' }).end(text);
+  });
+  await new Promise<void>((r) => p.server.listen(0, '127.0.0.1', r));
+  p.url = `http://127.0.0.1:${(p.server.address() as AddressInfo).port}`;
+  return p;
+}
+
+let beta: Proxy;
+let vault: Proxy;
+
+before(async () => {
+  chain = await startAnvil();
+  w = await startWorld({ deployVault: chain.deployVault });
+  beta = await startProxy(() => w.urls.beta);
+  vault = await startProxy(() => w.urls.vault);
+  seedRoutes(w.vaultDb, [
+    { providerSigner: w.pinned.providers.alpha.signer, baseUrl: w.urls.alpha, payoutAddress: w.pinned.providers.alpha.payout },
+    { providerSigner: w.pinned.providers.beta.signer, baseUrl: beta.url, payoutAddress: w.pinned.providers.beta.payout },
+  ]);
+});
+after(() => {
+  beta?.server.close();
+  vault?.server.close();
+  w?.close();
+  chain?.stop();
+});
+
+/** A fetch whose connection is dropped resolves to `lost`. */
+async function call(url: string, body: unknown): Promise<{ status: number; text: string } | 'lost'> {
+  try {
+    return await w.call(url, 'POST', body);
+  } catch {
+    return 'lost';
+  }
+}
+
+async function betaOrder() {
+  const o = await w.freshOrder();
+  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote]);
+  const request = w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt);
+  const body = w.releaseBody({ mandate: o.mandate, quotes: [o.qa.quote, o.qb.quote], acceptance, request, names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt });
+  return { ...o, acceptance, request, body };
+}
+type Order = Awaited<ReturnType<typeof betaOrder>>;
+
+const toBeta = (since: number, what?: string) => beta.forwarded.slice(since).filter((r) => what === undefined || r === what).length;
+
+/** Settles the order from its signed records and returns what beta's payout address received. */
+async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { result: unknown; opening: { verdictCode: number; resultOutcomeSalt: Hex } }) {
+  // Settlement reads the five signed records only; the mandate opening here is a placeholder.
+  const bundle: WireAuditBundle = {
+    records: {
+      mandate: o.body.mandate as WireAuditBundle['records']['mandate'],
+      alpha: o.qa.quoteWire as WireAuditBundle['records']['alpha'],
+      beta: o.qb.quoteWire as WireAuditBundle['records']['beta'],
+      acceptance: o.body.acceptance as WireAuditBundle['records']['acceptance'],
+      releaseRequest: o.body.releaseRequest as WireAuditBundle['records']['releaseRequest'],
+      deliveryAck: ack as WireAuditBundle['records']['deliveryAck'],
+      releaseReceipt: receipt as WireAuditBundle['records']['releaseReceipt'],
+      result: verified.result as WireAuditBundle['records']['result'],
+    },
+    openings: {
+      mandate: { allowedNames: ALLOWED, mandatePolicySalt: `0x${'00'.repeat(32)}` },
+      alpha: { requiredNames: o.qa.opening.requiredFields, quoteFieldsSalt: o.qa.opening.quoteFieldsSalt },
+      beta: { requiredNames: o.qb.opening.requiredFields, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt },
+      result: verified.opening,
+    },
+    domain: { ...w.domain },
+    decisionRationale: '',
+  };
+  const payout = w.pinned.providers.beta.payout;
+  const balanceBefore = await chain.balanceOf(payout);
+  await chain.alignBlockTime(w.clock);
+  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle });
+  const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle, txHash: s.txHash });
+  assert.equal(facts.anchoredEvidence, facts.recomputedEvidence);
+  return (await chain.balanceOf(payout)) - balanceBefore;
+}
+
+test('T9b: receipt response lost: the identical retry returns the stored receipt byte for byte and contacts no provider; one delivery, one check, one payment', async () => {
+  const o = await betaOrder();
+  const since = beta.forwarded.length;
+  vault.dropAfter = '/release';
+  assert.equal(await call(`${vault.url}/release`, o.body), 'lost');
+  const lost = vault.dropped!;
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
+  assert.equal(toBeta(since, 'POST /deliver'), 1);
+
+  const atRetry = beta.forwarded.length;
+  const retry = await call(`${vault.url}/release`, o.body);
+  assert.notEqual(retry, 'lost');
+  if (retry === 'lost') return;
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal(retry.text, lost, 'the stored receipt and acknowledgement, byte for byte');
+  assert.equal(toBeta(atRetry), 0, 'zero requests to the provider');
+
+  const { receipt, ack } = JSON.parse(retry.text) as { receipt: unknown; ack: unknown };
+  const checksBefore = checkCount(w.providerDb.beta);
+  const v = await w.call(`${w.urls.beta}/verify`, 'POST', { receipt });
+  assert.equal(v.status, 200, v.text);
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1);
+  assert.equal(await settleOnce(o, receipt, ack, JSON.parse(v.text)), o.qb.quote.message.fee);
+  assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
+});
+
+test('T9c: /verify response lost: the retry returns the stored result byte for byte and the check counter reads 1; one delivery, one payment', async () => {
+  const o = await betaOrder();
+  const since = beta.forwarded.length;
+  const r = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
+  assert.equal(r.status, 200, r.text);
+  const { receipt, ack } = JSON.parse(r.text) as { receipt: unknown; ack: unknown };
+
+  const checksBefore = checkCount(w.providerDb.beta);
+  beta.dropAfter = '/verify';
+  assert.equal(await call(`${beta.url}/verify`, { receipt }), 'lost');
+  const lost = beta.dropped!;
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1, 'beta ran and stored the check');
+
+  const retry = await call(`${beta.url}/verify`, { receipt });
+  assert.notEqual(retry, 'lost');
+  if (retry === 'lost') return;
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal(retry.text, lost, 'the stored result and opening, byte for byte');
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1, 'the check ran once');
+  assert.equal(await settleOnce(o, receipt, ack, JSON.parse(retry.text)), o.qb.quote.message.fee);
+  assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
+});
+
+test('T9d: the first /deliver never reaches the provider and the mandate expires: the resend is refused 403 MANDATE_EXPIRED, no field byte, row RESERVED, no payment', async () => {
+  const o = await betaOrder();
+  const since = beta.forwarded.length;
+  const deliveriesBefore = w.counts().betaDeliveries;
+  const payout = w.pinned.providers.beta.payout;
+  const balanceBefore = await chain.balanceOf(payout);
+  beta.dropBefore = '/deliver';
+  const first = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
+  assert.equal(first.status, 502, first.text);
+  assert.equal(toBeta(since, 'POST /deliver'), 0);
+  assert.equal(w.counts().betaDeliveries, deliveriesBefore, 'beta holds nothing');
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
+
+  const advance = o.mandate.message.expiry - w.clock.nowSeconds() + 1n;
+  w.clock.advance(advance);
+  try {
+    const atRetry = beta.forwarded.length;
+    const retry = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
+    assert.equal(retry.status, 403, retry.text);
+    assert.equal(JSON.parse(retry.text).code, 'MANDATE_EXPIRED');
+    const after = beta.forwarded.slice(atRetry);
+    assert.ok(after.every((x) => x.startsWith('GET /deliveries/')), `only the acknowledgement lookup reached beta: ${after.join(', ')}`);
+    assert.equal(toBeta(since, 'POST /deliver'), 0, 'zero field bytes');
+    assert.equal(w.counts().betaDeliveries, deliveriesBefore);
+    const row = readReservation(w.vaultDb, o.orderId);
+    assert.equal(row?.state, 'RESERVED');
+    assert.equal(row?.receiptJson, null, 'no receipt, so nothing to settle');
+    assert.equal(await chain.balanceOf(payout), balanceBefore, 'no payment');
+  } finally {
+    w.clock.advance(-advance);
+  }
+});
