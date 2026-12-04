@@ -12,6 +12,7 @@ remappings = [
   "forge-std/=dependencies/forge-std-1.17.0/src/"
 ]
 fs_permissions = [
+  { access = "read", path = "./VERIFIED.md" },
   { access = "read", path = "../packages/shared/fixtures/order-fixture.json" },
   { access = "write", path = "./deployment-manifest.sepolia.json" },
   { access = "read-write", path = "./cache/deployment-manifest.test.json" }
