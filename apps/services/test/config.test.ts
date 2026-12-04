@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../src/config.ts';
 
-test('the committed addresses file loads as checksummed addresses', () => {
-  const pinned = loadPinned(fileURLToPath(new URL('../../../docker/addresses.json', import.meta.url)));
+const address = () => privateKeyToAddress(generatePrivateKey());
+
+test('an addresses file in the layout keys:generate writes loads as checksummed addresses', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'pinned-')), 'addresses.json');
+  const written = {
+    bankAuthority: address().toLowerCase(),
+    releaseAuthority: address(),
+    buyerAgent: address(),
+    providers: { alpha: { signer: address(), payout: address() }, beta: { signer: address(), payout: address() } },
+  };
+  writeFileSync(path, JSON.stringify(written));
+  const pinned = loadPinned(path);
   assert.match(pinned.providers.beta.payout, /^0x[0-9a-fA-F]{40}$/);
+  assert.equal(pinned.bankAuthority.toLowerCase(), written.bankAuthority);
+  assert.notEqual(pinned.bankAuthority, written.bankAuthority, 'a lower-case address came back unchanged, not checksummed');
   assert.notEqual(pinned.bankAuthority, pinned.releaseAuthority);
 });
 
