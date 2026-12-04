@@ -87,8 +87,11 @@ export interface QuoteResponse {
   opening: { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
 }
 
-/** `clock` replaces the manual clock at T0, for tests whose services share time with a child process. */
-export async function startWorld(options: { clock?: ReturnType<typeof manualClock> } = {}) {
+/**
+ * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
+ * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
+ */
+export async function startWorld(options: { clock?: ReturnType<typeof manualClock>; verifyingContract?: Hex } = {}) {
   const keys = {
     bank: generatePrivateKey(),
     release: generatePrivateKey(),
@@ -109,7 +112,7 @@ export async function startWorld(options: { clock?: ReturnType<typeof manualCloc
     name: 'SettlementVault',
     version: '1',
     chainId: 31337,
-    verifyingContract: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    verifyingContract: options.verifyingContract ?? '0x5FbDB2315678afecb367f032d93F642f64180aa3',
   };
   const clock = options.clock ?? manualClock(T0);
   const dir = mkdtempSync(join(tmpdir(), 'world-'));
