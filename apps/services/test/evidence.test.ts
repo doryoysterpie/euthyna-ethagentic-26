@@ -9,18 +9,21 @@ import { checkArtifactPrivacy, checkEvidencePrivacy } from '../scripts/evidence-
 
 import { checkLog, checkSummary, optionalEvidence, requiredEvidence } from '../scripts/evidence-policy.ts';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 
 const ROOT = process.env.EVIDENCE_DIR ?? join(import.meta.dirname, '..', '..', '..', 'artifacts', 'evidence');
+const REPO = process.env.REPO_DIR ?? join(import.meta.dirname, '..', '..', '..');
 
 interface Index {
   network: string;
   chainId: number;
   files: { file: string; source: string; sha256: string; network: string; chainId: number }[];
   missing: { file: string; reason: string }[];
+  run?: { tag: string; commit: string };
 }
 
 const hasIndex = (dir: string) => existsSync(join(dir, 'INDEX.json'));
@@ -54,11 +57,34 @@ const NETWORKS: Record<string, { network: string; chainId: number }> = {
 };
 
 test('the Sepolia set\'s manifest is the repository\'s deployment-manifest.sepolia.json, byte for byte, on chain 11155111', () => {
-  const root = process.env.REPO_DIR ?? join(import.meta.dirname, '..', '..', '..');
-  const committed = readFileSync(join(root, 'deployment-manifest.sepolia.json'));
+  const committed = readFileSync(join(REPO, 'deployment-manifest.sepolia.json'));
   const frozen = readFileSync(join(ROOT, 'sepolia', 'manifest.json'));
   assert.ok(committed.equals(frozen), 'the two manifests differ');
   assert.equal((JSON.parse(frozen.toString('utf8')) as { chainId: number }).chainId, 11155111);
+});
+
+/** git in the repository: its exit status and its trimmed standard output. */
+function git(...args: string[]): { status: number | null; out: string } {
+  const r = spawnSync('git', args, { cwd: REPO, encoding: 'utf8' });
+  return { status: r.status, out: (r.stdout ?? '').trim() };
+}
+
+test('the Sepolia set names the commit that produced it and a tag a reader can fetch it by; the commit is reachable from the tag, and every commit cited in a source is that commit', () => {
+  const index = JSON.parse(readFileSync(join(ROOT, 'sepolia', 'INDEX.json'), 'utf8')) as Index;
+  assert.ok(index.run, 'the index names no producing run');
+  const { tag, commit } = index.run;
+  assert.match(commit, /^[0-9a-f]{40}$/, 'the producing commit is not a full SHA-1');
+  assert.match(tag, /^[A-Za-z0-9._-]+$/, 'the tag is not a plain tag name');
+  const tagged = git('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
+  assert.equal(tagged.status, 0, `the tag ${tag} does not exist in this repository`);
+  assert.match(tagged.out, /^[0-9a-f]{40}$/, `the tag ${tag} resolves to no commit`);
+  assert.equal(git('merge-base', '--is-ancestor', commit, tagged.out).status, 0, `the producing commit is not reachable from ${tag}`);
+  const cited = index.files.flatMap((e) => [...e.source.matchAll(/\b[0-9a-f]{7,40}\b/g)].map((m) => ({ file: e.file, ref: m[0], source: e.source })));
+  assert.ok(cited.length > 0, 'no source cites the producing commit');
+  for (const c of cited) {
+    assert.ok(commit.startsWith(c.ref), `${c.file}: its source cites a commit other than the producing one`);
+    assert.ok(c.source.includes(tag), `${c.file}: its source cites the commit without the tag`);
+  }
 });
 
 /** Every URL in every evidence file. */
