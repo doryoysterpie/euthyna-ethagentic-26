@@ -603,12 +603,12 @@ const rows: Row[] = [
   { handler: 'POST /deliver', name: 'a field name not at its index', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], name: f[1]!.name }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'a field value that does not reproduce its leaf', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], value: 'other' }, f[1]] }); } },
   { handler: 'POST /deliver', name: 'a field salt that does not reproduce its leaf', ...refusal(403, 'LEAF_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); const f = b.fields as Array<Record<string, unknown>>; return post(B('/deliver'), { ...b, fields: [{ ...f[0], fieldValueSalt: OTHER }, f[1]] }); } },
-  { handler: 'POST /deliver', name: 'an undisclosed leaf changed', ...refusal(403, 'ROOT_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, leaves: [OTHER, ...(b.leaves as Hex[]).slice(1)] }); } },
+  { handler: 'POST /deliver', name: 'an unreleased leaf changed', ...refusal(403, 'ROOT_MISMATCH'), setup: async () => { const o = await w.freshOrder(); const b = deliverBody(o); return post(B('/deliver'), { ...b, leaves: [OTHER, ...(b.leaves as Hex[]).slice(1)] }); } },
   { handler: 'POST /deliver', name: 'released names that are not the quote\'s field set', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { requestNames: ['vendor_id'] })) },
   { handler: 'POST /deliver', name: 'released names that open the signed request but not the quote, with the same count', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { requestNames: ['vendor_id', 'vendor_name'] })) },
   { handler: 'POST /deliver', name: 'a release request whose commitment is not the released names', ...refusal(403, 'FIELD_SET_MISMATCH'), setup: async () => post(B('/deliver'), deliverBody(await w.freshOrder(), { request: { requestedFieldsCommit: OTHER } })) },
   {
-    handler: 'POST /deliver', name: 'a disclosed field repeated', ...refusal(403, 'FIELD_SET_MISMATCH'),
+    handler: 'POST /deliver', name: 'a released field repeated', ...refusal(403, 'FIELD_SET_MISMATCH'),
     setup: async () => {
       const o = await w.freshOrder();
       const b = deliverBody(o);
