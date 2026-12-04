@@ -15,7 +15,11 @@ export function writeFileAtomic(path: string, text: string): void {
   try {
     const bytes = Buffer.from(text, 'utf8');
     let done = 0;
-    while (done < bytes.length) done += writeSync(fd, bytes, done, bytes.length - done);
+    while (done < bytes.length) {
+      const written = writeSync(fd, bytes, done, bytes.length - done);
+      if (!(written > 0)) throw new Error('write made no progress');
+      done += written;
+    }
     fsyncSync(fd);
   } catch (err) {
     closeSync(fd);
