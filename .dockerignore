@@ -4,6 +4,7 @@
 **/.next
 .git
 docker/secrets
+docker/.secrets-*.tmp
 **/*.sqlite*
 **/.env
 **/.env.*

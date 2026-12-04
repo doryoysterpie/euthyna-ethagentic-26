@@ -6,8 +6,10 @@ out/
 *.tsbuildinfo
 coverage/
 
-# Secrets: one file per service, generated locally, never committed
-docker/secrets/*
+# Secrets: one file per service, generated locally, never committed, and the temporary
+# directories keys:generate writes them into
+docker/secrets
+docker/.secrets-*.tmp
 .env
 .env.*
 *.key
