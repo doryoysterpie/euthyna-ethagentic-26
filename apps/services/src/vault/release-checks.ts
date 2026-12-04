@@ -96,7 +96,7 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
     !signedBy(domain, 'Mandate', body.mandate, ctx.pinned.bankAuthority) ||
     !signedBy(domain, 'OrderAcceptance', body.acceptance, mandate.buyerAgent) ||
     !signedBy(domain, 'ReleaseRequest', body.releaseRequest, mandate.buyerAgent) ||
-    (winning !== undefined && !signedBy(domain, 'QuoteEnvelope', winning, winning.message.providerSigner))
+    !body.quotes.every((q) => signedBy(domain, 'QuoteEnvelope', q, q.message.providerSigner))
   ) {
     return refuse(401, 'BAD_SIGNATURE');
   }
@@ -106,12 +106,13 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
   const order = readOrder(ctx.db, mandate.orderId);
   if (order === undefined || order.mandateHash !== mandateHash) return refuse(403, 'UNKNOWN_MANDATE');
 
-  // c. bindings
+  // c. bindings: every submitted quote, the winning one and each losing one, is for this order
+  // and this mandate
   const acceptanceHash = digestOf(domain, 'OrderAcceptance', acceptance);
   if (
     winning === undefined ||
-    ![winning.message.orderId, acceptance.orderId, request.orderId].every((id) => id === mandate.orderId) ||
-    winning.message.mandateHash !== mandateHash ||
+    ![...body.quotes.map((q) => q.message.orderId), acceptance.orderId, request.orderId].every((id) => id === mandate.orderId) ||
+    !body.quotes.every((q) => q.message.mandateHash === mandateHash) ||
     acceptance.mandateHash !== mandateHash ||
     request.acceptanceHash !== acceptanceHash
   ) {

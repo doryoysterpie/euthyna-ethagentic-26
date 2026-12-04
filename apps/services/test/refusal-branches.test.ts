@@ -70,6 +70,16 @@ test('/release check c: each order or mandate binding varied alone is refused 40
       const acceptance = w.accept(o.mandate, quote, [o.qa.quote, quote]);
       return { acceptance, request: w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt), quotes: [o.qa.quote, quote] };
     },
+    'losing quote for another order': (o) => {
+      const losing = signRecord(w.domain, 'QuoteEnvelope', { ...o.qa.quote.message, orderId: OTHER }, w.keys.alpha);
+      const acceptance = w.accept(o.mandate, o.qb.quote, [losing, o.qb.quote]);
+      return { acceptance, request: w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt), quotes: [losing, o.qb.quote] };
+    },
+    'losing quote for another mandate': (o) => {
+      const losing = signRecord(w.domain, 'QuoteEnvelope', { ...o.qa.quote.message, mandateHash: OTHER }, w.keys.alpha);
+      const acceptance = w.accept(o.mandate, o.qb.quote, [losing, o.qb.quote]);
+      return { acceptance, request: w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt), quotes: [losing, o.qb.quote] };
+    },
   };
   for (const [name, build] of Object.entries(cases)) {
     const o = await w.freshOrder();
@@ -80,6 +90,18 @@ test('/release check c: each order or mandate binding varied alone is refused 40
     assert.deepEqual(vaultState(), before, name);
     assert.equal(readReservation(w.vaultDb, o.orderId), undefined, name);
   }
+});
+
+test('/release check a: a losing quote signed by a key other than its provider signer is refused 401 BAD_SIGNATURE with no reservation, no send and no delivery', async () => {
+  const o = await w.freshOrder();
+  const losing = { ...signRecord(w.domain, 'QuoteEnvelope', o.qa.quote.message, generatePrivateKey()), message: o.qa.quote.message };
+  const acceptance = w.accept(o.mandate, o.qb.quote, [losing, o.qb.quote]);
+  const request = w.requestFor(acceptance, ALLOWED, o.qb.opening.quoteFieldsSalt);
+  const before = vaultState();
+  const r = await w.call(`${w.urls.vault}/release`, 'POST', w.releaseBody({ mandate: o.mandate, acceptance, request, quotes: [losing, o.qb.quote], names: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt }));
+  assert.deepEqual({ status: r.status, body: JSON.parse(r.text) }, { status: 401, body: { code: 'BAD_SIGNATURE' } });
+  assert.deepEqual(vaultState(), before);
+  assert.equal(readReservation(w.vaultDb, o.orderId), undefined);
 });
 
 // ---------------------------------------------------------------------------------------------
