@@ -48,7 +48,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const hasAnchor = logs.some(log => {
     if (!same(log.address, m.settlementVault)) return false
     try {
-      const { args } = decodeEventLog({ abi: vaultAbi, eventName: 'OrderSettled', data: log.data, topics: [...log.topics] })
+      const { args } = decodeEventLog({ abi: vaultAbi, data: log.data, topics: [...log.topics] })
       return same(args.orderId, id) && same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
     } catch { return false }
   })
@@ -56,7 +56,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const hasTransfer = logs.some(log => {
     if (!same(log.address, m.mockUSDC)) return false
     try {
-      const { args } = decodeEventLog({ abi: transferAbi, eventName: 'Transfer', data: log.data, topics: [...log.topics] })
+      const { args } = decodeEventLog({ abi: transferAbi, data: log.data, topics: [...log.topics] })
       return same(args.from, m.settlementVault) && same(args.to, payout) && args.value === fee
     } catch { return false }
   })
