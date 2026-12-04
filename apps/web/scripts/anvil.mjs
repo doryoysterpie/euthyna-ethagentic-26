@@ -5,7 +5,6 @@ import { once } from 'node:events'
 import { createPublicClient, createWalletClient, getContractAddress, http } from 'viem'
 import { foundry } from 'viem/chains'
 
-export const localRpc = 'http://127.0.0.1:18549'
 const genesis = 1800000080
 function artifacts() {
   const project = resolve('.build/contracts')
@@ -25,7 +24,7 @@ export async function startAnvil(manifest) {
       '--host',
       '127.0.0.1',
       '--port',
-      '18549',
+      '0',
       '--chain-id',
       String(manifest.chainId),
       '--hardfork',
@@ -41,14 +40,15 @@ export async function startAnvil(manifest) {
     await closed
   }
   try {
-    await new Promise((ready, reject) => {
-      const timer = setTimeout(() => reject(Error('Timed out starting Anvil on ' + localRpc)), 12000)
+    const localRpc = await new Promise((ready, reject) => {
+      const timer = setTimeout(() => reject(Error('Timed out starting Anvil')), 12000)
       let tail = ''
       child.stdout.on('data', (chunk) => {
         tail = (tail + chunk).slice(-512)
-        if (tail.includes('Listening on 127.0.0.1:18549')) {
+        const address = tail.match(/Listening on (127\.0\.0\.1:\d+)\r?\n/)
+        if (address) {
           clearTimeout(timer)
-          ready()
+          ready('http://' + address[1])
         }
       })
       child.once('error', (err) => {
@@ -57,7 +57,7 @@ export async function startAnvil(manifest) {
       })
       child.once('exit', () => {
         clearTimeout(timer)
-        reject(Error('Could not start Anvil on ' + localRpc))
+        reject(Error('Could not start Anvil'))
       })
     })
     const transport = http(localRpc, { retryCount: 0 })
@@ -122,7 +122,7 @@ export async function startAnvil(manifest) {
         )
       ).transactionHash
     }
-    return { wallet, settle, stop }
+    return { url: localRpc, wallet, settle, stop }
   } catch (err) {
     await stop()
     throw err

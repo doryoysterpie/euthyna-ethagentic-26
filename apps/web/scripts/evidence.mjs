@@ -14,7 +14,7 @@ import {
   deliveryId,
   consideredQuotesRoot,
 } from '../.build/verifier/dist/.build/shared/index.js'
-import { localRpc, startAnvil } from './anvil.mjs'
+import { startAnvil } from './anvil.mjs'
 
 const testDirectory = process.env.AUDITOR_TEST_SEPOLIA_DIR
 const root = testDirectory ? testDirectory + '/' : 'public/evidence/'
@@ -130,7 +130,7 @@ try {
 
   mkdirSync(root + 'cache', { recursive: true })
   save('manifest.json', manifest)
-  save('rpc.json', [testDirectory ? 'https://auditor-rpc.test/' : localRpc])
+  save('rpc.json', [testDirectory ? 'https://auditor-rpc.test/' : node.url])
   save('order1-beta-resigned-tamper.json', tamper)
   save('rogue-authority-bundle.json', rogue)
   const settlements = {}
@@ -154,7 +154,7 @@ try {
         '--tx',
         tx,
         '--rpc',
-        localRpc,
+        node.url,
         '--save-cache',
         root + 'cache/' + name,
       ],
