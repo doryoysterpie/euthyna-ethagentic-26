@@ -1,0 +1,49 @@
+// Rechecks the frozen evidence in artifacts/evidence/ against its INDEX.json: every listed file
+// exists and has the listed SHA-256, every file in the directory is listed once, every entry names
+// the index's network and chain, and no file listed as missing is present.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+const DIR = process.env.EVIDENCE_DIR ?? join(import.meta.dirname, '..', '..', '..', 'artifacts', 'evidence');
+
+interface Index {
+  network: string;
+  chainId: number;
+  files: { file: string; source: string; sha256: string; network: string; chainId: number }[];
+  missing: { file: string; reason: string }[];
+}
+
+const index = JSON.parse(readFileSync(join(DIR, 'INDEX.json'), 'utf8')) as Index;
+const sha = (file: string) => createHash('sha256').update(readFileSync(join(DIR, file))).digest('hex');
+
+test('every file listed in INDEX.json exists and has its listed SHA-256', () => {
+  assert.ok(index.files.length > 0, 'the index lists no files');
+  for (const entry of index.files) {
+    assert.ok(existsSync(join(DIR, entry.file)), `${entry.file} is listed but absent`);
+    assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.file}: listed hash is not SHA-256 hex`);
+    assert.equal(sha(entry.file), entry.sha256, `${entry.file}: contents differ from the listed SHA-256`);
+  }
+});
+
+test('every file in the evidence directory is listed once, and no file listed as missing is present', () => {
+  const listed = index.files.map((e) => e.file);
+  assert.equal(new Set(listed).size, listed.length, 'a file is listed twice');
+  const present = readdirSync(DIR).filter((f) => f !== 'INDEX.json').sort();
+  assert.deepEqual(present, [...listed].sort());
+  for (const m of index.missing) {
+    assert.ok(!existsSync(join(DIR, m.file)), `${m.file} is listed as missing but present`);
+    assert.ok(!listed.includes(m.file), `${m.file} is listed both as a file and as missing`);
+    assert.ok(m.reason.trim() !== '', `${m.file}: no reason given`);
+  }
+});
+
+test('every entry names the network and chain of the index', () => {
+  for (const entry of index.files) {
+    assert.equal(entry.network, index.network, entry.file);
+    assert.equal(entry.chainId, index.chainId, entry.file);
+  }
+});
