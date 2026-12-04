@@ -39,7 +39,8 @@ export function migrateVaultStore(db: DatabaseSync): void {
       method           TEXT NOT NULL,
       path             TEXT NOT NULL,
       body_bytes       INTEGER NOT NULL,
-      sent_at          INTEGER NOT NULL
+      sent_at          INTEGER NOT NULL,
+      state            TEXT NOT NULL CHECK (state IN ('PENDING', 'DISPATCHED'))
     ) STRICT;
 
     CREATE TABLE IF NOT EXISTS payables_status (

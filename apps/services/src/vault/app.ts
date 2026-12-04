@@ -41,8 +41,9 @@ export function vaultApp(deps: ReleaseDeps): Hono {
     return c.json({ orderId: c.req.param('orderId').toLowerCase(), status: row.status, updatedAt: Number(row.updated_at) });
   });
 
-  // The outbound request counter, read by the acceptance tests.
-  app.get('/ops/outbound-count', (c) => c.json({ count: outbound.count() }));
+  // The outbound request counter, read by the acceptance tests: requests handed to the transport,
+  // and logged attempts whose process stopped before the transport was called.
+  app.get('/ops/outbound-count', (c) => c.json({ count: outbound.count(), pending: outbound.pending() }));
 
   return app;
 }
