@@ -184,3 +184,12 @@ test('CLI reports when no receipt cache was written', () => {
   expect(JSON.parse(result.stdout).stage3.status).toBe('UNCONFIRMED')
   expect(existsSync(path)).toBe(false)
 })
+
+test('replay requires the settlement transaction in the cached block', async () => {
+  const cache = structuredClone(cached)
+  expect(cache.block.transactions).toContain(node.tx)
+  cache.block.transactions = cache.block.transactions.filter(hash => hash !== node.tx)
+  const report = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
+  expect(report.stage3.status).toBe('FAIL')
+  expect(codes(report.stage3)).toEqual(['TX_FAILED receipt.blockHash'])
+})
