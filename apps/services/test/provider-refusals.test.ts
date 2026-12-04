@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { deliveryId, invoiceFields, type FieldName } from '@euthyna/shared';
 import { setQuotePolicy } from '../src/provider/service.ts';
-import { checkCount } from '../src/provider/store.ts';
 import { allLeaves } from '../src/records/leaves.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
 import { readOrder } from '../src/vault/orders.ts';
-import { ALLOWED, startWorld } from './world.ts';
+import { ALLOWED, startWorld, storeChange } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
@@ -15,11 +14,8 @@ before(async () => {
 });
 after(() => w.close());
 
-const stored = (name: 'alpha' | 'beta') => ({
-  deliveries: Number((w.providerDb[name].prepare('SELECT COUNT(*) AS n FROM deliveries').get() as { n: number }).n),
-  results: Number((w.providerDb[name].prepare('SELECT COUNT(*) AS n FROM results').get() as { n: number }).n),
-  checks: checkCount(w.providerDb[name]),
-});
+/** Every column of every row of every table in the vault store and both provider stores. */
+const stored = () => w.snapshot();
 
 /** A /deliver payload for beta in which the request commits to `requested` and the fields released are `released`. */
 async function deliveryWith(requested: FieldName[], released: FieldName[]) {
@@ -38,11 +34,11 @@ async function deliveryWith(requested: FieldName[], released: FieldName[]) {
 }
 
 async function assertDeliverRefused(payload: unknown, code: string) {
-  const before = stored('beta');
+  const before = stored();
   const res = await w.call(`${w.urls.beta}/deliver`, 'POST', payload);
   assert.equal(res.status, 403, res.text);
   assert.equal(JSON.parse(res.text).code, code);
-  assert.deepEqual(stored('beta'), before, 'a refused delivery stored something');
+  assert.deepEqual(storeChange(before, stored()), {}, 'a refused delivery stored something');
 }
 
 test('FIELD_SET_MISMATCH on /deliver: a released field set of the same size that is not the quote\'s field set', async () => {
@@ -74,11 +70,11 @@ async function releasedToBeta() {
 }
 
 async function assertVerifyRefused(receipt: ReturnType<typeof parseSigned<'ReleaseReceipt'>>, status: number, code: string) {
-  const before = stored('beta');
+  const before = stored();
   const res = await w.call(`${w.urls.beta}/verify`, 'POST', { receipt: signedToWire('ReleaseReceipt', receipt) });
   assert.equal(res.status, status, res.text);
   assert.equal(JSON.parse(res.text).code, code);
-  assert.deepEqual(stored('beta'), before, 'a refused /verify ran a check or stored a result');
+  assert.deepEqual(storeChange(before, stored()), {}, 'a refused /verify ran a check or stored a result');
 }
 
 test('404 NO_DELIVERY on /verify: a validly signed receipt for a delivery the provider does not hold', async () => {

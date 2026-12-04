@@ -9,7 +9,7 @@ import { generatePrivateKey } from 'viem/accounts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
-import { ALLOWED, startWorld } from './world.ts';
+import { ALLOWED, startWorld, storeChange } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
@@ -21,11 +21,13 @@ after(() => w.close());
 const release = (body: unknown) => w.call(`${w.urls.vault}/release`, 'POST', body);
 
 async function assertRefusedWithoutEffect(body: unknown, status: number, code: string) {
-  const before = w.counts();
+  const before = w.snapshot();
+  const sent = w.transported.length;
   const res = await release(body);
   assert.equal(res.status, status, res.text);
-  assert.equal(JSON.parse(res.text).code, code);
-  assert.deepEqual(w.counts(), before, 'a refusal changed reservations, deliveries or the outbound counter');
+  assert.deepEqual(JSON.parse(res.text), { code });
+  assert.deepEqual(storeChange(before, w.snapshot()), {}, 'a refusal changed a stored row');
+  assert.equal(w.transported.length, sent, 'a refusal sent a request');
 }
 
 // ---------------------------------------------------------------------------------------------

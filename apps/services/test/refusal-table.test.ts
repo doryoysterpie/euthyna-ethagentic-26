@@ -1,8 +1,10 @@
 // Every refusal of every handler, one row each, through the real HTTP routes. Each row builds its
-// request, snapshots every table of the vault store and of both provider stores, sends the request,
-// and asserts the exact status, the exact body and the exact change to storage: none for a refusal
-// made before a reservation, and only the reservation row and the logged outbound requests for a
-// refusal made after one. A stub provider stands in for beta where a row needs a provider answer
+// request, snapshots every column of every row of every table of the vault store and of both
+// provider stores, sends the request, and asserts the exact status, the exact body and the exact
+// change to storage: none for a refusal made before a reservation. For a refusal made after one,
+// each added row is built in full from independent sources and compared column by column: the
+// reservation from the request body and the clock, each outbound row from the bytes the transport
+// actually received and the clock, and the sqlite_sequence step those rows take. A stub provider stands in for beta where a row needs a provider answer
 // that the real provider never gives; the route is restored after the row.
 
 import assert from 'node:assert/strict';
@@ -30,7 +32,7 @@ import { readQuotePolicy, writeQuotePolicy } from '../src/provider/store.ts';
 import { allLeaves } from '../src/records/leaves.ts';
 import { digestOf, parseSigned, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
 import { readOrder } from '../src/vault/orders.ts';
-import { ALLOWED, startWorld } from './world.ts';
+import { ALLOWED, startWorld, storeChange, type Transported } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 type Order = Awaited<ReturnType<World['freshOrder']>>;
@@ -79,39 +81,63 @@ function viaStub(answer: StubAnswer): () => void {
 // ---------------------------------------------------------------------------------------------
 // Storage: every row of every table, and the change between two snapshots.
 
-function dump(): Record<string, string[]> {
+const snapshot = () => w.snapshot();
+const change = storeChange;
+
+/** The reservation row a release body makes at time `now`, every column, as the snapshot writes it. */
+function reservationRow(body: Record<string, unknown>, now: bigint): string {
+  const acceptance = parseSigned('OrderAcceptance', body.acceptance).message;
+  const request = parseSigned('ReleaseRequest', body.releaseRequest).message;
+  const winner = (body.quotes as unknown[]).map((q) => parseSigned('QuoteEnvelope', q).message).find((q) => digestOf(w.domain, 'QuoteEnvelope', q) === acceptance.selectedQuoteHash)!;
+  const releaseRequestHash = digestOf(w.domain, 'ReleaseRequest', request);
+  return JSON.stringify({
+    order_id: acceptance.orderId,
+    acceptance_hash: digestOf(w.domain, 'OrderAcceptance', acceptance),
+    release_request_hash: releaseRequestHash,
+    provider_signer: winner.providerSigner,
+    delivery_id: deliveryIdOf(acceptance.orderId, releaseRequestHash),
+    names_json: JSON.stringify(body.requestedFields),
+    agreed_fee: acceptance.agreedFee.toString(),
+    authorized_at: now.toString(),
+    state: 'RESERVED',
+    ack_json: null,
+    receipt_json: null,
+  });
+}
+
+/**
+ * The exact change a refusal after a reservation makes: the reservation row (when the order had
+ * none), one outbound row per request the transport received, and the sqlite_sequence step.
+ */
+function expectedChange(before: Record<string, string[]>, reserved: boolean, body: Record<string, unknown>, sends: Transported[], now: bigint): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  const stores: Array<[string, DatabaseSync]> = [['vault', w.vaultDb], ['alpha', w.providerDb.alpha], ['beta', w.providerDb.beta]];
-  for (const [label, db] of stores) {
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as Array<{ name: string }>;
-    for (const { name } of tables) out[`${label}.${name}`] = (db.prepare(`SELECT * FROM "${name}"`).all() as object[]).map((r) => JSON.stringify(r)).sort();
-  }
+  if (reserved) out['vault.reservations'] = [`+ ${reservationRow(body, now)}`];
+  if (sends.length === 0) return out;
+  const routes = new Map(
+    (w.vaultDb.prepare('SELECT provider_signer, base_url FROM routes').all() as Array<{ provider_signer: string; base_url: string }>).map((r) => [new URL(r.base_url).origin, r.provider_signer]),
+  );
+  const seqRow = (before['vault.sqlite_sequence'] ?? []).find((r) => JSON.parse(r).name === 'outbound_requests');
+  const last = seqRow === undefined ? 0 : Number(JSON.parse(seqRow).seq);
+  out['vault.outbound_requests'] = sends
+    .map((s, i) => `+ ${JSON.stringify({ id: String(last + 1 + i), provider_signer: routes.get(s.origin), method: s.method, path: s.path, body_bytes: String(s.bodyBytes), sent_at: now.toString(), state: 'DISPATCHED' })}`)
+    .sort();
+  out['vault.sqlite_sequence'] = [
+    `+ ${JSON.stringify({ name: 'outbound_requests', seq: String(last + sends.length) })}`,
+    ...(seqRow === undefined ? [] : [`- ${seqRow}`]),
+  ].sort();
   return out;
 }
 
-function summary(table: string, row: Record<string, unknown>): string {
-  if (table === 'vault.reservations') return String(row.state);
-  if (table === 'vault.outbound_requests') return `${row.method} ${String(row.path).replace(/0x[0-9a-f]{64}/, ':id')}`;
-  return JSON.stringify(row);
+/** What a row declares: whether it reserves, and the requests it sends, as `METHOD /path` with ids as :id. */
+interface Effect {
+  readonly reserves: boolean;
+  readonly sends: readonly string[];
 }
+const kind = (s: Transported) => `${s.method} ${s.path.replace(/0x[0-9a-f]{64}/, ':id')}`;
 
-function change(a: Record<string, string[]>, b: Record<string, string[]>): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const A = new Set(a[t] ?? []);
-    const B = new Set(b[t] ?? []);
-    const rows = [
-      ...(b[t] ?? []).filter((r) => !A.has(r)).map((r) => `+ ${summary(t, JSON.parse(r) as Record<string, unknown>)}`),
-      ...(a[t] ?? []).filter((r) => !B.has(r)).map((r) => `- ${summary(t, JSON.parse(r) as Record<string, unknown>)}`),
-    ];
-    if (rows.length > 0) out[t] = rows.sort();
-  }
-  return out;
-}
-
-const RESERVED_AND_SENT = { 'vault.reservations': ['+ RESERVED'], 'vault.outbound_requests': ['+ POST /deliver'] };
-const LOOKED_UP = { 'vault.outbound_requests': ['+ GET /deliveries/:id/ack'] };
-const LOOKED_UP_AND_SENT = { 'vault.outbound_requests': ['+ GET /deliveries/:id/ack', '+ POST /deliver'] };
+const RESERVED_AND_SENT: Effect = { reserves: true, sends: ['POST /deliver'] };
+const LOOKED_UP: Effect = { reserves: false, sends: ['GET /deliveries/:id/ack'] };
+const LOOKED_UP_AND_SENT: Effect = { reserves: false, sends: ['GET /deliveries/:id/ack', 'POST /deliver'] };
 
 // ---------------------------------------------------------------------------------------------
 // Builders
@@ -250,7 +276,7 @@ interface Row {
   name: string;
   status: number;
   body: Record<string, unknown>;
-  effect?: Record<string, string[]>;
+  effect?: Effect;
   setup: () => Promise<Req>;
 }
 
@@ -623,8 +649,11 @@ for (const row of rows) {
   test(`${row.handler}: ${row.name} -> ${row.status} ${String(row.body.code)}`, async () => {
     const req = await row.setup();
     try {
-      const before = dump();
+      const before = snapshot();
+      const sentBefore = w.transported.length;
+      const now = w.clock.nowSeconds();
       const res = await send(req);
+      const sends = w.transported.slice(sentBefore);
       let body: unknown;
       try {
         body = JSON.parse(res.text);
@@ -633,7 +662,9 @@ for (const row of rows) {
       }
       assert.deepEqual({ status: res.status, body }, { status: row.status, body: row.body });
       assert.match(res.type ?? '', /^application\/json\b/, 'the refusal is not sent as JSON');
-      assert.deepEqual(change(before, dump()), row.effect ?? {}, 'storage changed other than as stated');
+      const effect = row.effect ?? { reserves: false, sends: [] };
+      assert.deepEqual(sends.map(kind), effect.sends, 'the requests sent differ from those stated');
+      assert.deepEqual(change(before, snapshot()), expectedChange(before, effect.reserves, req.body as Record<string, unknown>, sends, now), 'storage changed other than as stated');
     } finally {
       req.cleanup?.();
     }
@@ -649,10 +680,10 @@ test('a stored quote whose JSON is corrupt: /deliver fails with 500 and stores n
   const { quote_json: saved } = db.prepare('SELECT quote_json FROM quotes WHERE quote_hash = ?').get(quoteHash) as { quote_json: string };
   db.prepare('UPDATE quotes SET quote_json = ? WHERE quote_hash = ?').run('{not json', quoteHash);
   try {
-    const before = dump();
+    const before = snapshot();
     const r = await w.call(B('/deliver'), 'POST', deliverBody(o));
     assert.equal(r.status, 500, r.text);
-    assert.deepEqual(change(before, dump()), {});
+    assert.deepEqual(change(before, snapshot()), {});
   } finally {
     db.prepare('UPDATE quotes SET quote_json = ? WHERE quote_hash = ?').run(saved, quoteHash);
   }
@@ -667,10 +698,10 @@ test('a stored delivery whose fields JSON is corrupt: /verify fails with 500 and
   const { fields_json: saved } = db.prepare('SELECT fields_json FROM deliveries WHERE delivery_id = ?').get(receipt.message.deliveryId) as { fields_json: string };
   db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run('{not json', receipt.message.deliveryId);
   try {
-    const before = dump();
+    const before = snapshot();
     const v = await w.call(B('/verify'), 'POST', { receipt: signedToWire('ReleaseReceipt', receipt) });
     assert.equal(v.status, 500, v.text);
-    assert.deepEqual(change(before, dump()), {});
+    assert.deepEqual(change(before, snapshot()), {});
   } finally {
     db.prepare('UPDATE deliveries SET fields_json = ? WHERE delivery_id = ?').run(saved, receipt.message.deliveryId);
   }
