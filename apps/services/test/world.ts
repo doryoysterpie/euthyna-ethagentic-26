@@ -1,7 +1,7 @@
 // Test harness: vault-release and both providers on real HTTP listeners with their own temporary
 // stores, fresh keys, one shared manual clock, and a buyer that signs with its own test key.
 
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,7 @@ import {
 import type { Hono } from 'hono';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
+import { fixture } from './order-fixture.ts';
 import { manualClock } from '../src/clock.ts';
 import type { Pinned } from '../src/config.ts';
 import { providerApp } from '../src/provider/app.ts';
@@ -33,9 +34,7 @@ import { createOutboundClient } from '../src/vault/outbound.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 
-export const fixture = JSON.parse(
-  readFileSync(new URL('../../../packages/shared/fixtures/order-fixture.json', import.meta.url), 'utf8'),
-);
+export { fixture };
 export const T0 = 1_800_000_000n;
 export const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 

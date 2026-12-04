@@ -56,6 +56,7 @@ if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
   if [ "$1" = node ]; then
     export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
   fi
+  if [ "$kind" = pem ]; then exec "$@" "$STUB_DIR/image"; fi
   exec "$@"
 fi
 f="$STUB_DIR/$svc.$kind"
@@ -228,3 +229,45 @@ test(
     assert.equal(r.pass, 24);
   }),
 );
+
+for (const kind of ['file', 'directory', 'metadata'] as const) {
+  test(`the PEM scan fails and names an unreadable ${kind}`, withFixture((root, stub) => {
+    const image = join(stub, 'image');
+    const names = { file: 'private material', directory: 'locked\nfolder', metadata: 'private ' + 'a'.repeat(64) + ' 0x' + 'b'.repeat(64) };
+    const displayed = { file: 'private material', directory: 'locked\\nfolder', metadata: 'private [redacted] [redacted]' };
+    const path = join(image, names[kind]);
+    mkdirSync(image);
+    for (const dir of [root, stub, image]) chmodSync(dir, 0o755);
+    const pemLabel = 'PRIVATE KEY';
+    const header = `-----BEGIN ${pemLabel}-----`;
+    writeFileSync(join(image, 'header'), header);
+    chmodSync(join(image, 'header'), 0o644);
+    if (kind === 'directory') mkdirSync(path);
+    else writeFileSync(path, [header, 'A'.repeat(80), `-----END ${pemLabel}-----`].join('\n'));
+    chmodSync(path, 0);
+    writeFileSync(join(stub, 'vault-release.pem.real'), '');
+    writeFileSync(join(stub, 'fault.cjs'), `
+      if (process.getuid() === 0) {
+        process.setgroups([]);
+        process.setgid(65534);
+        process.setuid(65534);
+      }
+      if (${kind === 'metadata'}) {
+        const fs = require('node:fs');
+        const stat = fs.lstatSync;
+        fs.lstatSync = (name, ...args) => {
+          if (name === ${JSON.stringify(path)}) throw Error('fixture metadata unavailable');
+          return stat(name, ...args);
+        };
+        require('node:module').syncBuiltinESMExports();
+      }`);
+    try {
+      const result = check(root, stub);
+      assert.equal(result.status, 1, 'an incomplete PEM scan must fail');
+      assert.deepEqual(result.fail, [`FAIL  image: cannot inspect ${join(image, displayed[kind])}`]);
+      assert.equal(result.pass, 23, 'only the readable header and the container checks pass');
+    } finally {
+      chmodSync(path, 0o700);
+    }
+  }));
+}

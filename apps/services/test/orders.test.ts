@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { fixture } from './order-fixture.ts';
 import { test } from 'node:test';
 import { commitFieldSet, recordCommitment, invoiceFields } from '@euthyna/shared';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
@@ -9,9 +9,6 @@ import { signedBy } from '../src/records/wire.ts';
 import { createOrder, mandateView, parseBankPolicy, parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 
-const fixture = JSON.parse(
-  readFileSync(new URL('../../../packages/shared/fixtures/order-fixture.json', import.meta.url), 'utf8'),
-);
 const domain = fixture.domain;
 
 function setup() {

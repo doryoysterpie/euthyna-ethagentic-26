@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { fixture } from './order-fixture.ts';
 import { test } from 'node:test';
 import { fieldLeaf, invoiceFields, recordCommitment } from '@euthyna/shared';
 import { allLeaves, commitmentFromLeaves, leafFor } from '../src/records/leaves.ts';
 
-const fixture = JSON.parse(
-  readFileSync(new URL('../../../packages/shared/fixtures/order-fixture.json', import.meta.url), 'utf8'),
-);
 const orderId = fixture.records.mandate.message.orderId;
 
 test('the root from nine leaves equals the shared recordCommitment and the signed mandate', () => {

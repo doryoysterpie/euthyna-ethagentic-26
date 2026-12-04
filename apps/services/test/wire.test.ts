@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { fixture } from './order-fixture.ts';
 import { test } from 'node:test';
 import { recordTypes, type RecordName } from '@euthyna/shared';
 import { recoverAddress } from 'viem';
 import { generatePrivateKey, privateKeyToAddress, sign } from 'viem/accounts';
 import { digestOf, messageToWire, parseSigned, recoverSigner, signDigest, WireError } from '../src/records/wire.ts';
 
-const fixture = JSON.parse(
-  readFileSync(new URL('../../../packages/shared/fixtures/order-fixture.json', import.meta.url), 'utf8'),
-);
 // The fixture writes integers as JSON numbers; the wire form carries uint64 and uint256 as strings.
 function toWire(kind: RecordName, raw: { message: Record<string, unknown>; signature: string }) {
   const message: Record<string, unknown> = {};
