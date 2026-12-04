@@ -9,10 +9,12 @@
   },
   "scripts": {
     "build": "node scripts/prepare.mjs && next build --webpack",
-    "test": "pnpm run build && node --test test/import-evidence.test.mjs && playwright test",
+    "test": "pnpm run build && node --test test/import-evidence.test.mjs && pnpm test:unit && playwright test",
     "test:sepolia-set": "node scripts/test-sepolia-set.mjs",
     "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs",
-    "evidence:import": "node scripts/prepare.mjs && node scripts/import-evidence.mjs"
+    "evidence:import": "node scripts/prepare.mjs && node scripts/import-evidence.mjs",
+    "test:unit": "vitest run --config vitest.config.mjs",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@euthyna/shared": "link:../../packages/shared",
@@ -26,11 +28,14 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "axe-core": "4.14.1",
     "playwright": "1.65.2",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

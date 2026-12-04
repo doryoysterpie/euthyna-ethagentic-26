@@ -41,3 +41,12 @@ WebKitGTK 2.55.0 (unknown)
 ~~~
 
 Gitleaks 8.30.1 (`gitleaks version`).
+
+~~~text
+$ pnpm exec vitest --version
+vitest/5.1.2 darwin-arm64 node-v26.14.0
+$ pnpm exec stryker --version
+10.1.1
+$ node -p "require('./node_modules/@stryker-mutator/vitest-runner/package.json').version"
+10.1.1
+~~~
