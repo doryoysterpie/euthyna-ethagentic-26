@@ -1,4 +1,4 @@
-// Acceptance suite: T1 to T8, T9a and T10 across Foundry, a local Anvil chain and the containers.
+// Acceptance suite: T1 to T8, T9a to T9d and T10 across Foundry, a local Anvil chain and the containers.
 //
 //   pnpm test:acceptance                      (from the repository root)
 //   node apps/services/scripts/acceptance.ts [--partial --stages foundry,services] [--out DIR]
@@ -6,7 +6,7 @@
 // Stages:
 //   foundry     `forge test` in the contracts directory; the vault reverts of T5 and T6.
 //   services    `node --test` over apps/services/test; the service cases and the Anvil cases of
-//               T5, T6, T9a and T10, each found by its test name; T9a-overlap is the overlapping
+//               T5, T6, T9a to T9d and T10, each found by its test name; T9a-overlap is the overlapping
 //               retries in each reservation state and the repeated /verify.
 //   containers  a fresh Anvil chain, a fresh deployment and the compose stack, then Orders #1 to #5
 //               (T1 to T4, T8b, T8c), docker/check-isolation.sh (T8a, T8d), verifyctl on the
