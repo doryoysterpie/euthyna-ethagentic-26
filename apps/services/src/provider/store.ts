@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { writeTransaction } from '../store.ts';
+import { readStatement, writeTransaction } from '../store.ts';
 
 // A provider's private store. Each find-or-create runs inside one BEGIN IMMEDIATE transaction:
 // a stored record is returned as is; on a miss the work runs once, its record is inserted, and
@@ -93,9 +93,9 @@ export function readResult(db: DatabaseSync, deliveryId: string): StoredResult |
   return row === undefined ? undefined : { resultJson: row.result_json, openingJson: row.opening_json };
 }
 
-export function checkCount(db: DatabaseSync): number {
-  const row = db.prepare("SELECT value FROM counters WHERE name = 'checks'").get() as { value: number } | undefined;
-  return row === undefined ? 0 : Number(row.value);
+export function checkCount(db: DatabaseSync): bigint {
+  const row = readStatement(db, "SELECT value FROM counters WHERE name = 'checks'").get() as { value: bigint } | undefined;
+  return row === undefined ? 0n : row.value;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
-import { writeTransaction } from '../store.ts';
+import { readStatement, writeTransaction } from '../store.ts';
 
 // One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
 // transaction on a table whose primary key is order_id; no network call happens inside it.
@@ -53,7 +53,7 @@ interface RawRow {
   delivery_id: string;
   names_json: string;
   agreed_fee: string | null;
-  authorized_at: number | bigint;
+  authorized_at: bigint;
   state: string;
   ack_json: string | null;
   receipt_json: string | null;
@@ -68,7 +68,7 @@ function toRow(raw: RawRow): ReservationRow {
     deliveryId: raw.delivery_id as Hex,
     names: JSON.parse(raw.names_json) as string[],
     agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),
-    authorizedAt: BigInt(raw.authorized_at),
+    authorizedAt: raw.authorized_at,
     state: raw.state === 'DELIVERED' ? 'DELIVERED' : 'RESERVED',
     ackJson: raw.ack_json,
     receiptJson: raw.receipt_json,
@@ -76,12 +76,12 @@ function toRow(raw: RawRow): ReservationRow {
 }
 
 export function readReservation(db: DatabaseSync, orderId: Hex): ReservationRow | undefined {
-  const raw = db.prepare('SELECT * FROM reservations WHERE order_id = ?').get(orderId) as RawRow | undefined;
+  const raw = readStatement(db, 'SELECT * FROM reservations WHERE order_id = ?').get(orderId) as RawRow | undefined;
   return raw === undefined ? undefined : toRow(raw);
 }
 
 export function countReservations(db: DatabaseSync): number {
-  const row = db.prepare('SELECT COUNT(*) AS n FROM reservations').get() as { n: number };
+  const row = readStatement(db, 'SELECT COUNT(*) AS n FROM reservations').get() as { n: bigint };
   return Number(row.n);
 }
 

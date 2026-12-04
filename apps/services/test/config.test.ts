@@ -37,3 +37,13 @@ test('the domain needs a verifying contract and defaults to the local chain', ()
   const d = domainFromEnv({ RECORD_VERIFYING_CONTRACT: '0x5fbdb2315678afecb367f032d93f642f64180aa3' });
   assert.deepEqual(d, { name: 'SettlementVault', version: '1', chainId: 31337, verifyingContract: '0x5FbDB2315678afecb367f032d93F642f64180aa3' });
 });
+
+test('RECORD_CHAIN_ID is checked as exact decimal text: 1 and 2^53 - 1 are taken as written; every other text is refused before conversion', () => {
+  const contract = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
+  for (const [text, chainId] of [['1', 1], ['31337', 31337], ['11155111', 11155111], ['9007199254740991', 9007199254740991]] as const) {
+    assert.equal(domainFromEnv({ RECORD_VERIFYING_CONTRACT: contract, RECORD_CHAIN_ID: text }).chainId, chainId, text);
+  }
+  for (const text of ['0', '-1', '9007199254740992', '9007199254740993', '18446744073709551616', '01', '1.0', '1e3', '0x1', ' 1', '1 ', '+1', '']) {
+    assert.throws(() => domainFromEnv({ RECORD_VERIFYING_CONTRACT: contract, RECORD_CHAIN_ID: text }), /RECORD_CHAIN_ID must be a decimal integer from 1 to 2\^53 - 1/, JSON.stringify(text));
+  }
+});

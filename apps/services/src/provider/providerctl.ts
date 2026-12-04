@@ -29,7 +29,7 @@ try {
       console.log(JSON.stringify(readQuotePolicy(db) ?? null));
       break;
     case 'check-count':
-      console.log(JSON.stringify({ checks: checkCount(db) }));
+      console.log(JSON.stringify({ checks: checkCount(db).toString() }));
       break;
     default:
       console.error('usage: providerctl set-policy < policy.json | show-policy | check-count');

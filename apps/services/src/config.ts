@@ -38,9 +38,14 @@ export function loadPinned(path: string): Pinned {
 }
 
 export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomain {
-  const chainId = Number(env.RECORD_CHAIN_ID ?? '31337');
+  // The shared domain type holds the chain ID as a number, so the exact decimal text is checked
+  // against 1..2^53 - 1 before it is converted: no value is rounded on the way in.
+  const text = env.RECORD_CHAIN_ID ?? '31337';
+  if (!/^[1-9][0-9]*$/.test(text) || BigInt(text) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error('RECORD_CHAIN_ID must be a decimal integer from 1 to 2^53 - 1');
+  }
+  const chainId = Number(text);
   const contract = env.RECORD_VERIFYING_CONTRACT;
-  if (!Number.isInteger(chainId) || chainId <= 0) throw new Error('RECORD_CHAIN_ID must be a positive integer');
   if (contract === undefined) throw new Error('RECORD_VERIFYING_CONTRACT must be set');
   return { name: 'SettlementVault', version: '1', chainId, verifyingContract: getAddress(contract) };
 }

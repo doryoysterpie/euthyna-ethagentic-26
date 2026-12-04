@@ -58,13 +58,23 @@ test('one result and one check per deliveryId', () => {
   assert.equal(first.created, true);
   assert.deepEqual(second, { created: false, result: { resultJson: '{"r":1}', openingJson: '{"o":1}' } });
   assert.equal(runs, 1);
-  assert.equal(checkCount(db), 1);
+  assert.equal(checkCount(db), 1n);
 });
+
+for (const start of [(1n << 53n) - 1n, (1n << 63n) - 2n]) {
+  test(`the check counter at ${start} counts one more check exactly`, () => {
+    const db = store();
+    findOrCreateDelivery(db, '0xd1', () => ({ orderId: '0x01', fieldsJson: '{}', ackJson: '{}' }));
+    db.prepare("INSERT INTO counters (name, value) VALUES ('checks', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(start);
+    findOrCreateResult(db, '0xd1', () => ({ resultJson: '{}', openingJson: '{}' }));
+    assert.equal(checkCount(db), start + 1n);
+  });
+}
 
 test('a result needs a stored delivery', () => {
   const db = store();
   assert.throws(() => findOrCreateResult(db, '0xd9', () => ({ resultJson: '{}', openingJson: '{}' })), /no delivery/);
-  assert.equal(checkCount(db), 0);
+  assert.equal(checkCount(db), 0n);
 });
 
 test('the quote policy is replaced at runtime and read back', () => {
