@@ -7,6 +7,7 @@ import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { checkCount } from '../src/provider/store.ts';
 import { digestOf, parseSigned, signedBy, signedToWire } from '../src/records/wire.ts';
 import { readOrder } from '../src/vault/orders.ts';
+import { readReservation } from '../src/vault/reservations.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -71,7 +72,9 @@ test('the buyer receives a receipt and an acknowledgement and no field value or 
     assert.equal(stored.fields_json.includes(order.salts[name]), permitted, `salt of ${name}`);
   }
 
-  // An identical retry returns the stored bytes and contacts no provider.
+  // An identical retry, made after the call above has finished, from DELIVERED, returns the stored
+  // bytes and contacts no provider. Overlapping retries are in retry-states.test.ts.
+  assert.equal(readReservation(w.vaultDb, r.orderId)?.state, 'DELIVERED');
   const retry = await release(r.body);
   assert.equal(retry.text, res.text);
   assert.equal(w.counts().outbound, after.outbound);
