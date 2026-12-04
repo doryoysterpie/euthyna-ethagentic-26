@@ -79,6 +79,24 @@ before(
       ? await chromium.connect(endpoint, { exposeNetwork: '<loopback>' })
       : await chromium.launch({ headless: true })
     context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+    if (urls.includes('https://auditor-rpc.test/')) {
+      await context.route('https://auditor-rpc.test/**', async (route) => {
+        try {
+          const response = await fetch(localRpc, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: route.request().postData(),
+          })
+          await route.fulfill({
+            status: response.status,
+            contentType: 'application/json',
+            body: await response.text(),
+          })
+        } catch {
+          await route.abort()
+        }
+      })
+    }
     context.on('request', (req) => requests.push({ url: req.url(), method: req.method() }))
   },
   { timeout: 150000 },
@@ -105,8 +123,8 @@ test('both settled orders pass all three stages in the static export', async () 
     }
     await page.locator('#manifest .note').filter({ hasText: '(RPC)' }).waitFor()
     assert.equal(
-      await page.locator('main section').count(),
       await page.locator('main section .local').count(),
+      manifest.chainId === 31337 ? await page.locator('main section').count() : 0,
     )
   } finally {
     await page.close()
@@ -227,9 +245,13 @@ test('Sepolia manifest hides the local label and verifies both domains', async (
     for (const n of [1, 4]) {
       const panel = await ready(page, 'order' + n, 'order' + n + '.json')
       assert.equal(await page.getByText('LOCAL ANVIL EVIDENCE', { exact: true }).count(), 0)
-      assert.deepEqual(await states(panel), ['FAIL', 'PASS', 'FAIL'])
-      assert.match(await panel.innerText(), /WRONG_DOMAIN/)
-      assert.match(await panel.innerText(), /WRONG_CHAIN/)
+      if (manifest.chainId === 11155111) {
+        assert.deepEqual(await states(panel), ['PASS', 'PASS', 'PASS'])
+      } else {
+        assert.deepEqual(await states(panel), ['FAIL', 'PASS', 'FAIL'])
+        assert.match(await panel.innerText(), /WRONG_DOMAIN/)
+        assert.match(await panel.innerText(), /WRONG_CHAIN/)
+      }
     }
   } finally {
     await page.close()
@@ -320,6 +342,8 @@ test('the browser requests only exported files and configured RPC URLs', async (
   }
   assert.deepEqual([...new Set(outside)], [], 'Requests outside the static files and RPC URLs')
   assert.deepEqual(missing, [], 'Missing static files')
-  assert.ok(requests.some((req) => req.url === localRpc + '/' && req.method === 'POST'))
+  assert.ok(
+    requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),
+  )
   assert.ok(requests.some((req) => req.url.endsWith('/cache/order4.json')))
 })

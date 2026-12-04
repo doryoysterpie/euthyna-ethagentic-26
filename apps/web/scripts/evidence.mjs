@@ -16,10 +16,12 @@ import {
 } from '../.build/verifier/dist/.build/shared/index.js'
 import { localRpc, startAnvil } from './anvil.mjs'
 
-const root = 'public/evidence/'
+const testDirectory = process.env.AUDITOR_TEST_SEPOLIA_DIR
+const root = testDirectory ? testDirectory + '/' : 'public/evidence/'
 const fixture = parse(readFileSync('../../packages/shared/fixtures/order-fixture.json', 'utf8'), null, BigInt)
 const { accounts: a, records, openings, domain, decisionRationale } = fixture
 const first = parseBundle({ records, openings, domain, decisionRationale })
+if (testDirectory) first.domain.chainId = 11155111
 const manifest = {
   chainId: first.domain.chainId,
   settlementVault: domain.verifyingContract,
@@ -61,48 +63,57 @@ try {
   o.mandate.mandatePolicySalt = fresh()
   r.mandate.message.allowedFieldsCommit = commitFieldSet(o.mandate.mandatePolicySalt, o.mandate.allowedNames)
   r.mandate.message.recordCommitment = commitment
-  const mandateHash = await sign(fourth, 'mandate', 'Mandate', a.bankAuthority)
-  const quotes = {}
   for (const key of ['alpha', 'beta']) {
     o[key].quoteFieldsSalt = fresh()
     r[key].message.requiredFieldsCommit = commitFieldSet(o[key].quoteFieldsSalt, o[key].requiredNames)
-    r[key].message.mandateHash = mandateHash
-    quotes[key] = await sign(fourth, key, 'QuoteEnvelope', manifest.providers[key].signer)
   }
-  Object.assign(r.acceptance.message, {
-    mandateHash,
-    selectedQuoteHash: quotes.beta,
-    consideredQuotesRoot: consideredQuotesRoot(Object.values(quotes)),
-  })
-  const acceptanceHash = await sign(fourth, 'acceptance', 'OrderAcceptance', a.buyerAgent)
-  const releasedFieldsCommit = r.beta.message.requiredFieldsCommit
-  Object.assign(r.releaseRequest.message, { acceptanceHash, requestedFieldsCommit: releasedFieldsCommit })
-  const releaseRequestHash = await sign(fourth, 'releaseRequest', 'ReleaseRequest', a.buyerAgent)
-  const delivery = deliveryId(id, releaseRequestHash)
-  Object.assign(r.deliveryAck.message, {
-    deliveryId: delivery,
-    releaseRequestHash,
-    releasedFieldsCommit,
-    recordCommitment: commitment,
-  })
-  const deliveryAckHash = await sign(fourth, 'deliveryAck', 'DeliveryAck', a.betaSigner)
-  Object.assign(r.releaseReceipt.message, {
-    acceptanceHash,
-    deliveryId: delivery,
-    releaseRequestHash,
-    releasedFieldsCommit,
-    deliveryAckHash,
-  })
-  r.result.message.releaseReceiptHash = await sign(
-    fourth,
-    'releaseReceipt',
-    'ReleaseReceipt',
-    a.releaseAuthority,
-  )
   o.result.verdictCode = 2
   o.result.resultOutcomeSalt = fresh()
-  r.result.message.outcomeCommit = outcomeCommit(id, o.result.resultOutcomeSalt, 2)
-  await sign(fourth, 'result', 'VerificationResult', a.betaSigner)
+  async function signOrder(bundle) {
+    const r = bundle.records,
+      o = bundle.openings,
+      id = r.mandate.message.orderId
+    const mandateHash = await sign(bundle, 'mandate', 'Mandate', a.bankAuthority)
+    const quotes = {}
+    for (const key of ['alpha', 'beta']) {
+      r[key].message.mandateHash = mandateHash
+      quotes[key] = await sign(bundle, key, 'QuoteEnvelope', manifest.providers[key].signer)
+    }
+    Object.assign(r.acceptance.message, {
+      mandateHash,
+      selectedQuoteHash: quotes.beta,
+      consideredQuotesRoot: consideredQuotesRoot(Object.values(quotes)),
+    })
+    const acceptanceHash = await sign(bundle, 'acceptance', 'OrderAcceptance', a.buyerAgent)
+    const releasedFieldsCommit = r.beta.message.requiredFieldsCommit
+    Object.assign(r.releaseRequest.message, { acceptanceHash, requestedFieldsCommit: releasedFieldsCommit })
+    const releaseRequestHash = await sign(bundle, 'releaseRequest', 'ReleaseRequest', a.buyerAgent)
+    const delivery = deliveryId(id, releaseRequestHash)
+    Object.assign(r.deliveryAck.message, {
+      deliveryId: delivery,
+      releaseRequestHash,
+      releasedFieldsCommit,
+      recordCommitment: r.mandate.message.recordCommitment,
+    })
+    const deliveryAckHash = await sign(bundle, 'deliveryAck', 'DeliveryAck', a.betaSigner)
+    Object.assign(r.releaseReceipt.message, {
+      acceptanceHash,
+      deliveryId: delivery,
+      releaseRequestHash,
+      releasedFieldsCommit,
+      deliveryAckHash,
+    })
+    r.result.message.releaseReceiptHash = await sign(
+      bundle,
+      'releaseReceipt',
+      'ReleaseReceipt',
+      a.releaseAuthority,
+    )
+    r.result.message.outcomeCommit = outcomeCommit(id, o.result.resultOutcomeSalt, o.result.verdictCode)
+    await sign(bundle, 'result', 'VerificationResult', a.betaSigner)
+  }
+  if (testDirectory) await signOrder(first)
+  await signOrder(fourth)
 
   const tamper = structuredClone(first)
   tamper.openings.result.verdictCode = 2
@@ -119,7 +130,7 @@ try {
 
   mkdirSync(root + 'cache', { recursive: true })
   save('manifest.json', manifest)
-  save('rpc.json', [localRpc])
+  save('rpc.json', [testDirectory ? 'https://auditor-rpc.test/' : localRpc])
   save('order1-beta-resigned-tamper.json', tamper)
   save('rogue-authority-bundle.json', rogue)
   const settlements = {}

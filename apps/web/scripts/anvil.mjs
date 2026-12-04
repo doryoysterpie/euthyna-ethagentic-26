@@ -27,7 +27,7 @@ export async function startAnvil(manifest) {
       '--port',
       '18549',
       '--chain-id',
-      '31337',
+      String(manifest.chainId),
       '--hardfork',
       'cancun',
       '--timestamp',
@@ -62,7 +62,11 @@ export async function startAnvil(manifest) {
     })
     const transport = http(localRpc, { retryCount: 0 })
     const client = createPublicClient({ transport })
-    const wallet = createWalletClient({ transport, chain: foundry, account: manifest.bankAuthority })
+    const wallet = createWalletClient({
+      transport,
+      chain: { ...foundry, id: manifest.chainId },
+      account: manifest.bankAuthority,
+    })
     const options = { gas: 8000000n, gasPrice: 10000000000n }
     let nextTimestamp = genesis
     async function mine(send) {
@@ -73,7 +77,7 @@ export async function startAnvil(manifest) {
       return receipt
     }
     if (
-      manifest.chainId !== 31337 ||
+      ![31337, 11155111].includes(manifest.chainId) ||
       manifest.mockUSDC !== getContractAddress({ from: manifest.bankAuthority, nonce: 1n })
     )
       throw Error('Expected the local fixture deployment')

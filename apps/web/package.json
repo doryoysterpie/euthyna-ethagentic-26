@@ -9,8 +9,9 @@
   },
   "scripts": {
     "build": "node scripts/prepare.mjs && next build --webpack",
-    "test": "pnpm run build && node --test test/auditor.test.mjs",
-    "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs"
+    "test": "pnpm run build && node --test test/*.test.mjs",
+    "evidence": "node scripts/prepare.mjs && node scripts/evidence.mjs",
+    "evidence:import": "node scripts/prepare.mjs && node scripts/import-evidence.mjs"
   },
   "dependencies": {
     "@euthyna/shared": "link:../../packages/shared",

@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { parse, stringify } from 'lossless-json'
+
+const cli = fileURLToPath(new URL('../scripts/import-evidence.mjs', import.meta.url))
+const seed = fileURLToPath(new URL('../public/evidence/', import.meta.url))
+const run = promisify(execFile)
+async function tree(path) {
+  const entries = await readdir(path, { withFileTypes: true })
+  return Object.fromEntries(
+    await Promise.all(
+      entries.map(async (entry) => {
+        const child = join(path, entry.name)
+        return [entry.name, entry.isDirectory() ? await tree(child) : await readFile(child, 'utf8')]
+      }),
+    ),
+  )
+}
+async function withSet(fn) {
+  const cwd = await mkdtemp(join(tmpdir(), 'evidence-import-'))
+  try {
+    const src = join(cwd, 'input'),
+      dest = join(cwd, 'public/evidence')
+    await cp(seed, src, { recursive: true })
+    await mkdir(dest, { recursive: true })
+    await writeFile(join(dest, 'previous.json'), 'previous evidence')
+    await writeFile(join(src, 'rpc.json'), JSON.stringify(['https://rpc.example.test']))
+    const edit = async (file, f) => {
+      const path = join(src, file)
+      const value = parse(await readFile(path, 'utf8'), null, BigInt)
+      f(value)
+      await writeFile(path, stringify(value))
+    }
+    await fn({ src, dest, edit, invoke: (...flags) => run(process.execPath, [cli, src, ...flags], { cwd }) })
+  } finally {
+    await rm(cwd, { recursive: true, force: true })
+  }
+}
+test('a valid evidence set replaces the directory and prints every written file', () =>
+  withSet(async ({ src, dest, invoke }) => {
+    const { stdout } = await invoke('--local')
+    assert.deepEqual(await tree(dest), await tree(src), 'installed evidence equals input')
+    const files = (await readdir(src, { recursive: true, withFileTypes: true }))
+      .filter((e) => e.isFile())
+      .map((e) => resolve(e.parentPath, e.name).slice(src.length + 1))
+      .sort()
+    assert.deepEqual(stdout.trim().split('\n').sort(), files)
+  }))
+for (const [title, setup, error, flags = ['--local']] of [
+  ['missing file', ({ src }) => rm(join(src, 'order4.json')), /order4\.json/],
+  [
+    'extra bundle key',
+    ({ edit }) =>
+      edit('order1.json', (b) => {
+        b.extra = 1
+      }),
+    /order1\.json.*unknown key/,
+  ],
+  [
+    'HTTP endpoint',
+    ({ src }) => writeFile(join(src, 'rpc.json'), '["http://rpc.example.test"]'),
+    /rpc\.json.*HTTPS/,
+  ],
+  [
+    'four RPC endpoints',
+    ({ src }) => writeFile(join(src, 'rpc.json'), JSON.stringify(Array(4).fill('https://rpc.test'))),
+    /rpc\.json.*one to three/,
+  ],
+  [
+    'local chain without the flag',
+    ({ edit }) =>
+      edit('manifest.json', (m) => {
+        m.chainId = 31337
+      }),
+    /manifest\.json.*11155111/,
+    [],
+  ],
+  [
+    'malformed transaction hash',
+    ({ edit }) =>
+      edit('settlements.json', (v) => {
+        v['order4.json'] = '0x01'
+      }),
+    /settlements\.json.*order4\.json.*bytes32/,
+  ],
+  [
+    'unusable cached receipt',
+    ({ edit }) =>
+      edit('cache/order4.json', (v) => {
+        v.receipt.transactionHash = '0x00'
+      }),
+    /cache\/order4\.json.*TX_FAILED/,
+  ],
+]) {
+  test('rejects ' + title + ' and preserves installed evidence', () =>
+    withSet(async (args) => {
+      const prior = await tree(args.dest)
+      await setup(args)
+      await assert.rejects(args.invoke(...flags), (e) => {
+        assert.match(e.stderr, error)
+        return true
+      })
+      assert.deepEqual(await tree(args.dest), prior)
+    }),
+  )
+}
