@@ -1,3 +1,5 @@
 [
-  "http://127.0.0.1:18549"
+  "https://sepolia.gateway.tenderly.co",
+  "https://eth-sepolia.api.onfinality.io/public",
+  "https://sepolia.rpc.thirdweb.com"
 ]

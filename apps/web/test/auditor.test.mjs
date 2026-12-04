@@ -1,40 +1,18 @@
 import assert from 'node:assert/strict'
 import { expect, test } from '@playwright/test'
 import { createServer } from 'node:http'
-import { readFile, stat } from 'node:fs/promises'
-import { resolve, extname, sep } from 'node:path'
-import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
+import { prefix, serveExport } from './static-export.mjs'
 
 test.describe.configure({ mode: 'serial' })
 
-const prefix = '/euthyna-ethagentic-26'
-const out = resolve('out')
-const evidenceDir = resolve(process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'public/evidence')
-const evidence = (name) => readFile(resolve(evidenceDir, name), 'utf8')
-const mime = {
-  '.html': 'text/html',
-  '.css': 'text/css',
-  '.js': 'application/javascript',
-  '.json': 'application/json',
-  '.svg': 'image/svg+xml',
-  '.txt': 'text/plain',
-}
-let server, origin, browser, context, node, manifest, settlements, urls, localRpc
-const requests = [],
-  missing = []
-async function asset(pathname) {
-  if (!pathname.startsWith(prefix + '/')) return
-  const relative = decodeURIComponent(pathname.slice(prefix.length))
-  const isEvidence = process.env.AUDITOR_TEST_EVIDENCE_DIR && relative.startsWith('/evidence/')
-  const root = isEvidence ? evidenceDir : out
-  let file = resolve(root, '.' + (isEvidence ? relative.slice('/evidence'.length) : relative))
-  if (!file.startsWith(root + sep) && file !== root) return
-  if ((await stat(file)).isDirectory()) file += '/index.html'
-  if ((await stat(file)).isFile()) return file
-}
+const evidenceDir = process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'test/fixtures/anvil'
+const evidence = (name) => readFile(evidenceDir + '/' + name, 'utf8')
+let site, origin, browser, context, node, manifest, settlements, urls, localRpc
+const requests = []
 function logRequests(ctx, log) {
   ctx.on('request', (req) => log.push({ url: req.url(), method: req.method(), data: req.postData() }))
 }
@@ -65,31 +43,8 @@ test.beforeAll(async ({ playwright, browserName }) => {
       'Replayed settlement transaction hash',
     )
   }
-  server = createServer(async (req, res) => {
-    try {
-      const pathname = new URL(req.url, 'http://localhost').pathname
-      if (pathname === prefix + '/evidence/rpc.json') {
-        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        res.end(JSON.stringify(urls))
-        return
-      }
-      const file = await asset(pathname)
-      if (!file) throw Error('Outside static export')
-      const bytes = await readFile(file)
-      res.writeHead(200, {
-        'content-type': mime[extname(file)] || 'application/octet-stream',
-        'cache-control': 'no-store',
-      })
-      res.end(bytes)
-    } catch {
-      missing.push(req.url)
-      res.writeHead(404)
-      res.end()
-    }
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  origin = 'http://127.0.0.1:' + server.address().port
+  site = await serveExport({ evidenceDir, rpcUrls: () => urls })
+  origin = site.origin
   const endpoint = process.env.AUDITOR_BROWSER_WS_ENDPOINT
   browser = endpoint
     ? await engine.connect(endpoint, { exposeNetwork: '<loopback>' })
@@ -104,7 +59,7 @@ test.afterAll(async () => {
     try {
       if (node) await node.stop()
     } finally {
-      if (server) await new Promise((resolve) => server.close(resolve))
+      await site?.close()
     }
   }
 })
@@ -430,7 +385,7 @@ async function assertRequests(log, endpoints) {
   for (const req of log) {
     const url = new URL(req.url)
     if (endpoints.some((rpc) => new URL(rpc).href === url.href) && req.method === 'POST') continue
-    if (url.origin === origin && req.method === 'GET' && (await asset(url.pathname).catch(() => null)))
+    if (url.origin === origin && req.method === 'GET' && (await site.asset(url.pathname).catch(() => null)))
       continue
     outside.push(req.method + ' ' + url.pathname)
   }
@@ -477,7 +432,7 @@ for (const scheme of ['light', 'dark']) {
 
 test('the browser requests only exported files and configured RPC URLs', async () => {
   await assertRequests(requests, urls)
-  assert.deepEqual(missing, [], 'Missing static files')
+  assert.deepEqual(site.missing, [], 'Missing static files')
   assert.ok(
     requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),
   )

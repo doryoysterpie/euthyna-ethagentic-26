@@ -50,3 +50,5 @@ $ pnpm exec stryker --version
 $ node -p "require('./node_modules/@stryker-mutator/vitest-runner/package.json').version"
 10.1.1
 ~~~
+
+Prettier 3.7.4 formats the browser tests.
