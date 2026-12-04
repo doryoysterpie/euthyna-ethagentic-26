@@ -35,6 +35,8 @@ const MESSAGES = {
   shortWrite: 'keys:generate failed: a key file was not written in full. Nothing was published.',
   cleanup: 'keys:generate failed: temporary key files could not be removed.',
   durability: 'keys:generate published docker/secrets, but its durability could not be confirmed.',
+  destinationPresent: 'keys:generate failed: docker/secrets exists after the publication helper failed.',
+  destinationUnknown: 'keys:generate failed: the publication state could not be confirmed.',
   failed: 'keys:generate failed: the key set could not be written. Nothing was published.',
 } as const;
 class Stop extends Error {
@@ -169,8 +171,17 @@ try {
   pauseAt('written');
 
   removeAbandoned();
-  const publication = spawnSync('python3', [join(dockerDir, 'publish-keys.py'), dir, secretsDir], { stdio: 'ignore' });
-  if (publication.status !== 0) throw new Stop(publication.status === constants.errno.EEXIST ? 'lost' : 'failed');
+  const publication = spawnSync('python3', ['-I', join(dockerDir, 'publish-keys.py'), dir, secretsDir], { stdio: 'ignore' });
+  if (publication.status === constants.errno.EEXIST) throw new Stop('lost');
+  if (publication.status !== 0) {
+    let destination;
+    try {
+      destination = lstatSync(secretsDir, { throwIfNoEntry: false });
+    } catch {
+      throw new Stop('destinationUnknown');
+    }
+    throw new Stop(destination ? 'destinationPresent' : 'failed');
+  }
   temp = undefined;
   try {
     fsyncDir(dockerDir);

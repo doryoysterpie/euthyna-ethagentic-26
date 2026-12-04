@@ -372,6 +372,39 @@ function preload(root: string, source: string): NodeJS.ProcessEnv {
   return { NODE_OPTIONS: '--require=' + path };
 }
 
+test('the publication helper runs in isolated mode', withRoot((root) => {
+  const helper = join(root, 'docker', 'publish-keys.py');
+  writeFileSync(helper, 'import sys\nassert sys.flags.isolated\n' + readFileSync(helper, 'utf8'));
+  const result = run(root);
+  assert.equal(result.status, 0, 'publication helper must run in isolated mode');
+  assertComplete(root);
+}));
+
+for (const renamed of [false, true]) {
+  test(`a helper killed ${renamed ? 'after' : 'before'} rename reports the destination state`, withRoot((root) => {
+    const helper = join(root, 'docker', 'publish-keys.py');
+    const hook = [
+      'def interrupt():',
+      '    open(__file__ + ".interrupted", "w").close()',
+      '    os.kill(os.getpid(), signal.SIGKILL)',
+      renamed ? 'atexit.register(interrupt)' : 'interrupt()',
+    ].join('\n');
+    const source = readFileSync(helper, 'utf8');
+    writeFileSync(helper, `import atexit, os, signal\n${hook}\n${source}`);
+    const result = run(root);
+    assert.ok(existsSync(helper + '.interrupted'), 'helper must reach its interruption point');
+    assert.equal(result.status, 1, 'interrupted helper must fail');
+    assert.equal(result.stdout, '');
+    const expected = renamed
+      ? 'keys:generate failed: docker/secrets exists after the publication helper failed.\n'
+      : 'keys:generate failed: the key set could not be written. Nothing was published.\n';
+    assert.ok(result.stderr === expected, 'helper failure must report the destination state in fixed text');
+    assert.equal(existsSync(secrets(root)), renamed);
+    if (renamed) assertComplete(root);
+    assert.deepEqual(temps(root), []);
+  }));
+}
+
 test('a parent flush failure reports the published set and its unconfirmed durability', withRoot((root) => {
   const env = preload(root, `
     const sync = fs.fsyncSync;
