@@ -16,3 +16,14 @@ test('outside request diagnostics distinguish hosts with the same path', async (
     ],
   })
 })
+
+test('outside request diagnostics omit credentials and retain distinct queries', async () => {
+  const site = { origin: 'http://127.0.0.1:8080', asset: async () => undefined }
+  const log = [1, 2].map(check => ({
+    method: 'GET',
+    url: 'https://reader:example@example.org/audit-probe?check=' + check,
+  }))
+  await expect(assertRequests(site, log, [])).rejects.toMatchObject({
+    actual: ['GET https://example.org/audit-probe?check=1', 'GET https://example.org/audit-probe?check=2'],
+  })
+})
