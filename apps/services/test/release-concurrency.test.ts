@@ -13,7 +13,10 @@ let w: World;
 let recordDecision: ((kind: ReservationOutcome['kind']) => void) | undefined;
 let holdDelivery: (() => Promise<void>) | undefined;
 before(async () => {
+  // Delivery is held at a barrier; the outbound client waits 120,000 ms for an answer, so on a
+  // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off.
   w = await startWorld({
+    outboundTimeoutMs: 120_000,
     onReservationDecision(kind) {
       recordDecision?.(kind);
     },

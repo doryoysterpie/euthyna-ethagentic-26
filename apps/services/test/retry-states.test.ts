@@ -21,8 +21,8 @@ after(() => w.close());
 
 type Fetch = typeof fetch;
 const path = (url: unknown) => new URL(String(url)).pathname;
-const release = (body: unknown, fetchImpl: Fetch = fetch) =>
-  handleRelease({ db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, fetchImpl), releaseKey: w.keys.release }, body);
+const release = (body: unknown, fetchImpl: Fetch = fetch, timeoutMs?: number) =>
+  handleRelease({ db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, fetchImpl, timeoutMs === undefined ? {} : { timeoutMs }), releaseKey: w.keys.release }, body);
 const sent = () => (w.vaultDb.prepare('SELECT method, path FROM outbound_requests ORDER BY id').all() as Array<{ method: string; path: string }>).map((c) => ({ method: c.method, path: c.path }));
 const betaDeliveries = () => w.providerDb.beta.prepare('SELECT delivery_id, ack_json FROM deliveries ORDER BY delivery_id').all();
 
@@ -53,7 +53,9 @@ test('twenty overlapping identical releases while the first /deliver is in fligh
   assert.equal(readReservation(w.vaultDb, o.orderId), undefined, 'starting state: no row');
   // The first /deliver is held until nineteen acknowledgement lookups have completed, or for 3000 ms.
   // With the in-flight guard the other nineteen calls wait for the first and make no lookup, so the
-  // timer releases it; without the guard each makes a lookup and the nineteenth releases it.
+  // timer releases it; without the guard each makes a lookup and the nineteenth releases it. The
+  // outbound clients wait 120,000 ms for an answer, so on a loaded machine the held /deliver is not
+  // cut off by the 10,000 ms default exchange timeout.
   let lookups = 0;
   let release1!: () => void;
   const allLooked = new Promise<void>((r) => (release1 = r));
@@ -64,7 +66,7 @@ test('twenty overlapping identical releases while the first /deliver is in fligh
     return res;
   };
   const before = { sent: sent().length, deliveries: betaDeliveries().length };
-  const out = await Promise.all(Array.from({ length: 20 }, () => release(body, slow)));
+  const out = await Promise.all(Array.from({ length: 20 }, () => release(body, slow, 120_000)));
   assert.deepEqual(out.map((r) => r.status), Array(20).fill(200), out.map((r) => r.body).join('\n'));
   assert.equal(new Set(out.map((r) => r.body)).size, 1, 'responses differ');
   const calls = sent().slice(before.sent);
