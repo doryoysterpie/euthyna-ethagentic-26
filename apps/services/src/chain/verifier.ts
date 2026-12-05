@@ -1,3 +1,4 @@
+import type { RpcUrls } from './settle.ts';
 // The host's pre-settle checks are the verifier's own: packages/verifier's manifest parser and the
 // functions verifyctl runs for Stage 1 (signatures and authorities) and Stage 2 (links, openings, fees,
 // payout and time order), called on the bundle and the host manifest, and Stage 3 (the settlement
@@ -46,7 +47,7 @@ export function passed(s: LocalStages): boolean {
 }
 
 /** verifyctl's Stage 3 on the settlement transaction `tx`, read through `rpcUrl`, for `bundleText` and `manifest`. */
-export async function chainStage3(manifest: Manifest, bundleText: string, rpcUrl: string, tx: `0x${string}`): Promise<Stage> {
+export async function chainStage3(manifest: Manifest, bundleText: string, rpcUrl: RpcUrls, tx: `0x${string}`): Promise<Stage> {
   const order = orderContext(manifest, parseBundle(bundleText));
-  return (await chainStage(order, { mode: 'rpc', tx, urls: [rpcUrl] })).stage;
+  return (await chainStage(order, { mode: 'rpc', tx, urls: typeof rpcUrl === 'string' ? [rpcUrl] : [...rpcUrl] })).stage;
 }

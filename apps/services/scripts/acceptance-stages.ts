@@ -276,7 +276,7 @@ async function containersStage() {
     if (o1.txHash && o1.saved) t7(deployment, anvil.rpc, o1, env);
     else for (const c of ['T7a-i', 'T7a-ii', 'T7a-iii', 'T7b'] as const) record(c, 'Order #1 bundle', false, 'no settlement');
 
-    if (stages.has('outage')) await outage(anvil.rpc, env, [o1, o4]);
+    if (stages.has('outage')) await outage(deployment, anvil.rpc, env, [o1, o4]);
 
     // Last: the rogue world's clock moves the chain's time forward.
     const rogueDir = join(outDir, 'rogue-authority');
@@ -359,7 +359,7 @@ function runAsync(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.
 }
 
 /** `primary` are the containers stage's Orders #1 and #4: the outage modes verify those bundles. */
-async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) {
+async function outage(deployment: string, rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) {
   const dir = join(outDir, 'outage');
   mkdirSync(dir, { recursive: true });
   const sw = await startRpcSwitch(rpc);
@@ -371,7 +371,7 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
     const via = sw.urls.flatMap((u) => ['--rpc', u]);
     const runnerDir = join(dir, 'runner');
     for (const name of ['order1', 'order4']) {
-      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', runnerDir], { cwd: servicesDir, env });
+      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, '--deployment', deployment, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', runnerDir], { cwd: servicesDir, env });
       record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check`, runnerSettled(r), `exit ${r.status}`);
     }
     const after = sw.view();
@@ -384,7 +384,7 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
     for (const s of settled) {
       const input: OutageInput = {
         verifyctl,
-        manifest: join(repoRoot, 'deployment-manifest.anvil.json'),
+        manifest: join(deployment, 'manifest.json'),
         bundle: join(s.saved!, 'AuditBundle.json'),
         tx: s.txHash!,
         out: join(dir, s.scenario),
