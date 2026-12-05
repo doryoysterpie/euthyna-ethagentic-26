@@ -21,7 +21,6 @@ PASS  buyer-agent holds the keys in docker/secrets
 PASS  provider-alpha holds the keys in docker/secrets
 PASS  provider-beta holds the keys in docker/secrets
 PASS  image: /app/apps/services/scripts/check-isolation.test.ts holds PEM private-key header text with no key body
-PASS  image: /app/apps/services/scripts/isolation-fixture.ts holds PEM private-key header text with no key body
 PASS  image: /tmp/node-compile-cache/v26.14.0-arm64-310b2ce3-0/0c92995d holds PEM private-key header text with no key body
 PASS  image: /usr/lib/aarch64-linux-gnu/libgnutls.so.30.34.3 holds 10 PEM key blocks installed by Debian package libgnutls30: public library test vectors, not a service credential
 PASS  image: /usr/local/bin/node holds PEM private-key header text with no key body
