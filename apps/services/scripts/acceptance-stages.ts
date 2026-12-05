@@ -254,7 +254,7 @@ async function containersStage() {
       const bad = own.filter((l) => !l.startsWith('PASS'));
       record(c, part, own.length === count && bad.length === 0, (bad.length ? 'failed isolation check' : '') || (own.length === count ? undefined : `${own.length} of ${count} lines`));
     };
-    expectLines('T8a', 'vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES',
+    expectLines('T8a', 'vault-release opens its own store; buyer-agent opening the vault store fails with EACCES',
       storeIsolationLine, 2);
     expectLines('T8d', 'each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset',
       keyIsolationLine, 16);
