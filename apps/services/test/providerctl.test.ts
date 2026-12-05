@@ -104,3 +104,12 @@ test('deliveries returns the requested order fields and counts only its stored r
   assert.equal(r.status, 0);
   assert.ok(r.stdout.trim() === JSON.stringify({ deliveries: [['vendor_id']], results: 1 }), 'order delivery summary');
 });
+
+test('refusing a bundle command prints a fixed message and leaves the store unopened', () => {
+  const { dataRoot, run } = setup('provider-beta');
+  const r = run(['resign-tamper'], 'private-marker');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(existsSync(storePath(dataRoot, 'provider-beta')), false, 'bundle refusal created a store');
+  assert.equal(r.stderr.trim(), 'providerctl: bundle refused');
+});
