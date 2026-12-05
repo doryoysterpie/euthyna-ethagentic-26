@@ -4,7 +4,7 @@
 // acceptance against a RESERVED row; and two valid submissions of the same verification result.
 // Each checks the returned bytes, the provider calls and the stored rows.
 
-import assert from 'node:assert/strict';
+import assert, { AssertionError } from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createOutboundClient } from '../src/vault/outbound.ts';
 import { handleRelease } from '../src/vault/release.ts';
@@ -59,16 +59,24 @@ const loseDeliverAnswer: Fetch = async (url, init) => {
 test('twenty overlapping identical releases while the first /deliver is in flight: one /deliver, one delivery, twenty byte-identical receipts', { timeout: 30_000 }, async () => {
   const { o, body } = await order();
   assert.equal(readReservation(w.vaultDb, o.orderId), undefined, 'starting state: no row');
-  // A barrier, with no timer: the first /deliver is held until every one of the twenty calls has
-  // reached its reservation decision, so all twenty are in flight at once while it is held. With the
-  // in-flight guard the other nineteen decide 'retry' and wait for the first; without it each makes
-  // an acknowledgement lookup, and the nineteenth lookup also releases it.
+  // A barrier: the first /deliver is held until every one of the twenty calls has reached its
+  // reservation decision, so all twenty are in flight at once while it is held. With the in-flight
+  // guard the other nineteen decide 'retry' and wait for the first; without it each makes an
+  // acknowledgement lookup, and the nineteenth lookup also releases it. If the barrier is still shut
+  // after 10 s, every held and later /deliver fails with an assertion error.
   let decided = 0;
   let lookups = 0;
   let active = 0;
   let peakWhileHeld = 0;
   let open!: () => void;
-  const barrier = new Promise<void>((r) => (open = r));
+  let shut!: NodeJS.Timeout;
+  const barrier = Promise.race([
+    new Promise<void>((r) => (open = r)),
+    new Promise<void>((_, reject) => {
+      shut = setTimeout(() => reject(new AssertionError({ message: `the barrier was still shut after 10 s: ${decided} of 20 calls had reached their reservation decision` })), 10_000);
+    }),
+  ]);
+  barrier.catch(() => undefined);
   const onDecision = () => {
     if (++decided === 20) open();
   };
@@ -90,7 +98,7 @@ test('twenty overlapping identical releases while the first /deliver is in fligh
     }
   };
   const before = { sent: sent().length, deliveries: betaDeliveries().length };
-  const out = await Promise.all(Array.from({ length: 20 }, tracked));
+  const out = await Promise.all(Array.from({ length: 20 }, tracked)).finally(() => clearTimeout(shut));
   assert.equal(decided, 20);
   assert.ok(peakWhileHeld > 1, `${peakWhileHeld} calls were in flight while the first /deliver was held`);
   assert.equal(peakWhileHeld, 20);

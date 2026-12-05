@@ -164,6 +164,20 @@ test('nameRun refuses a run directory that exists, and one outside the staged ro
   assert.deepEqual(readdirSync(r0), ['order4-0x0a']);
 });
 
+for (const [what, plant] of [
+  ['a directory', (p: string) => { mkdirSync(p); }],
+  ['a regular file', (p: string) => { writeFileSync(p, 'old\n'); }],
+] as const) {
+  test(`stageDeployment when ${what} is at the deployment path: refused before a staging directory is made`, () => {
+    const r0 = root();
+    plant(join(r0, NAME));
+    let made = false;
+    assert.throws(() => stageDeployment(r0, MANIFEST, { staged: () => { made = true; } }), /^Error: the deployment directory already exists$/);
+    assert.equal(made, false);
+    assert.deepEqual(readdirSync(r0), [NAME]);
+  });
+}
+
 test('writeDeployOutputs when a written file is changed during the call: a failure', () => {
   const r0 = root();
   const { hooks } = staged((what, d) => { if (what === 'flushed') writeFileSync(join(d, 'chain.env'), chainEnvText({ ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` })); });
@@ -188,6 +202,12 @@ test('writeDeployOutputs whose directory flush fails: reported as published and 
   const r = writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { syncDir: (dir) => { throw new Error(`flush failed for ${dir}`); } });
   assert.deepEqual(r, { flushed: false, dir: join(r0, NAME) });
   assert.equal(read(join(r.dir, 'chain.env')), chainEnvText(MANIFEST));
+});
+
+test('writeDeployOutputs whose staging directory flush fails and parent flush succeeds: reported as not flushed', () => {
+  const r0 = root();
+  const r = writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { syncDir: (dir) => { if (dir.includes('.staging-')) throw new Error('flush failed'); } });
+  assert.deepEqual(r, { flushed: false, dir: join(r0, NAME) });
 });
 
 test('writeDeployOutputs under the file-size limit: exit nonzero with EFBIG, and another deployment reads as before', () => {
@@ -251,6 +271,12 @@ test('saveRunFiles whose directory flush fails: reported as published and not fl
   const r = saveRunFiles(dir, { 'a.json': 'x\n' }, undefined, { syncDir: (d) => { throw new Error(`flush failed for ${d}`); } });
   assert.deepEqual(r, { flushed: false });
   assert.deepEqual(snapshot(dir), { 'a.json': 'x\n' });
+});
+
+test('saveRunFiles whose staging directory flush fails and parent flush succeeds: reported as not flushed', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'run-out-')), 'order4-0x09');
+  const r = saveRunFiles(dir, { 'a.json': 'x\n' }, undefined, { syncDir: (d) => { if (d.includes('.staging-')) throw new Error('flush failed'); } });
+  assert.deepEqual(r, { flushed: false });
 });
 
 test('saveRunFiles when a later file fails under the file-size limit: exit nonzero with EFBIG, and nothing is left', () => {
