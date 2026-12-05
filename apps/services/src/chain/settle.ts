@@ -115,17 +115,25 @@ export interface Settlement {
 export class ChainBehindResult extends Error {}
 
 /**
- * Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult(message)
+ * Milliseconds on the process's monotonic clock. Every deadline in this module is read from it, never
+ * from the wall clock, so a wall-clock step forward or backward neither shortens nor lengthens a wait.
+ */
+export function monotonicMs(): number {
+  return performance.now();
+}
+
+/**
+ * Settles `work` before the deadline (monotonicMs milliseconds), or rejects with ChainBehindResult(message)
  * at the deadline. A failure of `work` at or after the deadline (an aborted request) is reported as
  * that ChainBehindResult too.
  */
 async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - Date.now()));
+    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - monotonicMs()));
   });
   const bounded = work.catch((err: unknown) => {
-    throw Date.now() >= deadline ? new ChainBehindResult(message) : err;
+    throw monotonicMs() >= deadline ? new ChainBehindResult(message) : err;
   });
   try {
     return await Promise.race([bounded, late]);
@@ -150,14 +158,14 @@ export async function waitForChainTime(
   options: { timeoutMs?: number; pollMs?: number; deadline?: number } = {},
 ): Promise<bigint> {
   const { timeoutMs = 60_000, pollMs = 1_000 } = options;
-  const deadline = options.deadline ?? Date.now() + timeoutMs;
+  const deadline = options.deadline ?? monotonicMs() + timeoutMs;
   const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
   for (;;) {
-    if (Date.now() >= deadline) throw new ChainBehindResult(behind);
+    if (monotonicMs() >= deadline) throw new ChainBehindResult(behind);
     const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
-    if (Date.now() > deadline) throw new ChainBehindResult(behind);
+    if (monotonicMs() > deadline) throw new ChainBehindResult(behind);
     if (timestamp >= notBefore) return timestamp;
-    const remaining = deadline - Date.now();
+    const remaining = deadline - monotonicMs();
     if (remaining <= 0) throw new ChainBehindResult(behind);
     await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
   }
@@ -200,7 +208,7 @@ export async function settle(args: {
   // is signed, with nothing awaited between them. The hash is then reported, and the final deadline
   // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = monotonicMs() + timeoutMs;
   const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
   const stop = new AbortController();
   let serializedTransaction: Hex;
@@ -209,7 +217,7 @@ export async function settle(args: {
     const bounded = custom(
       {
         request: async ({ method, params }: { method: string; params?: unknown }) => {
-          if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+          if (monotonicMs() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
           return inner.request({ method, params } as Parameters<typeof inner.request>[0]);
         },
       },
@@ -226,7 +234,7 @@ export async function settle(args: {
     const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
     const unsigned = serializeTransaction(request as TransactionSerializable);
     const digest = keccak256(unsigned);
-    if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+    if (monotonicMs() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
     serializedTransaction = serializeTransaction(request as TransactionSerializable, signDigest(digest));
   } finally {
     // Every exit from the bounded path, at the deadline or before it, aborts what it left running,
@@ -236,7 +244,7 @@ export async function settle(args: {
   // The hash is the signed transaction's own; the node's answer is compared with it and never used.
   const txHash = keccak256(serializedTransaction);
   args.onSigned?.(txHash);
-  if (Date.now() >= deadline) throw new ChainBehindResult(notReady);
+  if (monotonicMs() >= deadline) throw new ChainBehindResult(notReady);
   const broadcast = pub.sendRawTransaction({ serializedTransaction });
   const answered = await broadcast;
   if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {

@@ -37,9 +37,9 @@ test('a provider answer that never finishes: both overlapping releases end with 
   const deps = { db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, transport, { timeoutMs: 300 }), releaseKey: w.keys.release };
   const answering = { ...deps, outbound: createOutboundClient(w.vaultDb, w.clock, transport) };
 
-  const t0 = Date.now();
+  const t0 = performance.now();
   const [first, second] = await Promise.all([handleRelease(deps, body()), handleRelease(deps, body())]);
-  const elapsed = Date.now() - t0;
+  const elapsed = performance.now() - t0;
   assert.deepEqual(
     [first, second].map((r) => ({ status: r.status, body: JSON.parse(r.body) })),
     [

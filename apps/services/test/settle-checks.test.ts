@@ -7,16 +7,16 @@ import { test } from 'node:test';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import type { Hex } from 'viem';
 import type { Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, settlementChecks, waitForChainTime, type ReadBack, type SettlementExpectation } from '../src/chain/settle.ts';
+import { ChainBehindResult, monotonicMs, settlementChecks, waitForChainTime, type ReadBack, type SettlementExpectation } from '../src/chain/settle.ts';
 
 test('a block answer that reaches completedAt but arrives after the deadline throws ChainBehindResult at the deadline, without waiting for the answer', { timeout: 10_000 }, async () => {
   // The answer is held until the wait has given up, so a wait that waited for it would never end.
   let answer = (): void => {};
   let entered = 0;
   const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => { entered += 1; answer = () => r({ timestamp: 100n }); }) };
-  const started = Date.now();
+  const started = monotonicMs();
   await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), (err: unknown) => err instanceof ChainBehindResult);
-  const elapsed = Date.now() - started;
+  const elapsed = monotonicMs() - started;
   assert.equal(entered, 1, 'the wait did not enter the held block read, or entered a second one while it was held');
   assert.ok(elapsed >= 15, `the wait gave up ${elapsed} ms after it started, before the 15 ms deadline`);
   answer();
@@ -27,13 +27,13 @@ test('a block answer that reaches completedAt within the deadline returns its ti
   assert.equal(await waitForChainTime(pub, 50n, { timeoutMs: 1_000, pollMs: 5 }), 100n);
 });
 
-test('a chain that stays behind with a poll interval longer than the deadline: the wait lasts until the deadline itself, starts no block read at or after it, then throws ChainBehindResult', async () => {
+test('a chain that stays behind with a poll interval longer than the deadline: the wait lasts until the deadline itself, starts no block read at or after it, then throws ChainBehindResult', { timeout: 10_000 }, async () => {
   // The test sets the deadline itself, so each read is compared with the instant the wait uses.
   const reads: number[] = [];
-  const deadline = Date.now() + 100;
-  const pub = { getBlock: async () => { reads.push(Date.now()); return { timestamp: 10n }; } };
+  const deadline = monotonicMs() + 100;
+  const pub = { getBlock: async () => { reads.push(monotonicMs()); return { timestamp: 10n }; } };
   await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 1_000, deadline }), (err: unknown) => err instanceof ChainBehindResult);
-  const ended = Date.now();
+  const ended = monotonicMs();
   assert.ok(ended >= deadline, `the wait gave up ${deadline - ended} ms before its deadline`);
   // A wait that slept a whole poll interval would end at least 1,000 ms after its first read.
   assert.ok(ended - reads[0]! < 1_000, `the wait slept a whole 1,000 ms poll interval past a 100 ms deadline`);
@@ -73,4 +73,26 @@ test('an event and a transfer for another amount fail eventFee and transferFee',
 
 test('a transfer from another address fails transferFromVault', () => {
   assert.deepEqual(failing(facts({ transfer: { from: addr() } })), ['transferFromVault']);
+});
+
+test('a wall clock that steps 800 ms backward at the first block read: the wait still ends at its 100 ms deadline on the monotonic clock, and no block read starts after it, so the block that reaches completedAt later is never accepted', { timeout: 10_000 }, async (t) => {
+  // Every read before the 100 ms deadline finds the chain behind; a read after it would find it caught up.
+  const wall = Date.now;
+  t.after(() => { Date.now = wall; });
+  const started = monotonicMs();
+  const reads: number[] = [];
+  const pub = {
+    getBlock: async () => {
+      const at = monotonicMs() - started;
+      if (reads.length === 0) {
+        const stepped = wall() - 800;
+        Date.now = () => stepped + (monotonicMs() - started);
+      }
+      reads.push(at);
+      return { timestamp: at >= 100 ? 100n : 10n };
+    },
+  };
+  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 20 }), (err: unknown) => err instanceof ChainBehindResult);
+  assert.ok(monotonicMs() - started >= 100, 'the wait gave up before its deadline');
+  assert.ok(reads.length >= 1 && reads.every((at) => at < 100), `a block read started ${reads.map((at) => Math.round(at)).join(', ')} ms after the wait began`);
 });

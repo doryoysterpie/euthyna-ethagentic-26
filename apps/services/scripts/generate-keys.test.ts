@@ -171,11 +171,11 @@ const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const READY_DEADLINE_MS = 15_000;
 /** Waits until every run has acknowledged its pause; fails when one ends first or the deadline passes. */
 async function allReady(runs: Paused[]): Promise<void> {
-  const until = Date.now() + READY_DEADLINE_MS;
+  const until = performance.now() + READY_DEADLINE_MS;
   for (const [i, p] of runs.entries()) {
     while (!existsSync(join(p.dir, 'ready'))) {
       assert.ok(!p.settled, `writer ${i} ended before acknowledging its pause`);
-      assert.ok(Date.now() < until, `writer ${i} did not acknowledge its pause within ${READY_DEADLINE_MS} ms`);
+      assert.ok(performance.now() < until, `writer ${i} did not acknowledge its pause within ${READY_DEADLINE_MS} ms`);
       await sleep(20);
     }
   }

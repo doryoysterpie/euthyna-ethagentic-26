@@ -13,7 +13,7 @@ import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, keySigner, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
+import { ChainBehindResult, keySigner, monotonicMs, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { startWorld } from './world.ts';
@@ -86,7 +86,7 @@ const PREPARATION = new Set(['eth_estimateGas', 'eth_getTransactionCount', 'eth_
 test('a block on time and wallet preparation reads 2,600 ms slow against a 1,000 ms deadline: ChainBehindResult at the deadline, and no eth_sendRawTransaction ever arrives', async () => {
   let firstBlock = 0;
   const n = await node((method) => {
-    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
+    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = monotonicMs();
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
@@ -101,7 +101,7 @@ test('a block on time and wallet preparation reads 2,600 ms slow against a 1,000
       settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /not ready to send within 1000 ms/.test(err.message),
     );
-    const elapsed = Date.now() - firstBlock;
+    const elapsed = monotonicMs() - firstBlock;
     assert.notEqual(firstBlock, 0, 'no block was read');
     assert.ok(n.calls.some((c) => PREPARATION.has(c.method)), 'no preparation read was made');
     assert.ok(elapsed < 2_000, `the relayer waited ${elapsed} ms after the first block read, past the 1,000 ms deadline`);
@@ -126,9 +126,12 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
     const r = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id: number; method: string; params: unknown[] };
     n.calls.push({ method: r.method, params: r.params });
     let result: unknown;
-    if (r.method === 'eth_chainId') result = hex(manifest.chainId);
-    else if (r.method === 'eth_getBlockByNumber') {
-      if (firstBlock === 0) firstBlock = Date.now();
+    if (r.method === 'eth_chainId') {
+      // Preflight before settle's deadline starts takes 1,200 ms, longer than the deadline itself.
+      await new Promise((ok) => setTimeout(ok, 1_200));
+      result = hex(manifest.chainId);
+    } else if (r.method === 'eth_getBlockByNumber') {
+      if (firstBlock === 0) firstBlock = monotonicMs();
       await held;
       answered = true;
       result = { ...block(hashOf('a')), timestamp: '0x0' };
@@ -136,15 +139,15 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }), () => { if (answered) written.resolve(); });
   });
   try {
-    // The deadline is set inside settle, so it cannot pass sooner than 1,000 ms after settle is called.
-    const called = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 1000 ms$/.test(err.message),
     );
-    const elapsed = Date.now() - called;
+    // The stopwatch starts at the first block read, which settle starts just after its deadline starts,
+    // so it runs at most a few milliseconds behind the deadline; 50 ms covers that.
+    const elapsed = monotonicMs() - firstBlock;
     assert.notEqual(firstBlock, 0, 'no block was read');
-    assert.ok(elapsed >= 1_000, `settle gave up ${elapsed} ms after it was called, before the 1,000 ms deadline`);
+    assert.ok(elapsed >= 950, `settle gave up ${elapsed} ms after its first block read, before the 1,000 ms deadline`);
     // The read is held until release() below, so settle returned without its answer.
     assert.equal(answered, false, 'the block read was answered before the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
@@ -163,7 +166,7 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
   const arrivals: { method: string; at: number }[] = [];
   let started = 0;
   const n = await node((method) => {
-    arrivals.push({ method, at: Date.now() - started });
+    arrivals.push({ method, at: monotonicMs() - started });
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
@@ -172,7 +175,7 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
     return undefined;
   });
   try {
-    started = Date.now();
+    started = monotonicMs();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 1000 ms$/.test(err.message),
@@ -193,7 +196,7 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
 function settlingNode(estimateDelayMs = 0) {
   let firstBlock = 0;
   const started = node((method) => {
-    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
+    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = monotonicMs();
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
@@ -208,8 +211,8 @@ function settlingNode(estimateDelayMs = 0) {
 
 /** Holds the thread for `ms` without yielding: work no signal or timer can interrupt. */
 function hold(ms: number) {
-  const until = Date.now() + ms;
-  while (Date.now() < until);
+  const until = monotonicMs() + ms;
+  while (monotonicMs() < until);
 }
 
 /** A signer stand-in that ignores every deadline: it records each entry, holds the thread, then signs. */
@@ -219,7 +222,7 @@ function stubbornSigner(holdMs: number) {
   return {
     entries,
     sign: (digest: Hex) => {
-      entries.push(Date.now());
+      entries.push(monotonicMs());
       hold(holdMs);
       return real(digest);
     },
@@ -272,7 +275,7 @@ test('a hash callback that holds the thread 2,100 ms against a 1,000 ms deadline
         rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 },
         onSigned: () => {
           hold(2_100);
-          returned = Date.now();
+          returned = monotonicMs();
         },
       }),
       (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
@@ -281,6 +284,30 @@ test('a hash callback that holds the thread 2,100 ms against a 1,000 ms deadline
     await new Promise((ok) => setTimeout(ok, 500));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
+    n.server.close();
+  }
+});
+
+test('a wall clock that steps 800 ms backward while the hash callback holds the thread 1,100 ms against a 1,000 ms deadline: the final check still refuses, and nothing is sent', async (t) => {
+  const n = await settlingNode();
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  try {
+    await assert.rejects(
+      settle({
+        rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 },
+        onSigned: () => {
+          Date.now = () => realNow() - 800;
+          hold(1_100);
+        },
+      }),
+      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
+    );
+    Date.now = realNow;
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
+  } finally {
+    Date.now = realNow;
     n.server.close();
   }
 });
@@ -375,8 +402,8 @@ test('a receipt block whose hash changes during the read-back is refused as reor
 
 test('a poll that wakes at or after the deadline starts no block read: every read starts before the deadline', async () => {
   const starts: number[] = [];
-  const pub = { getBlock: async () => { starts.push(Date.now()); return { timestamp: 0n }; } };
-  const deadline = Date.now() + 200;
+  const pub = { getBlock: async () => { starts.push(monotonicMs()); return { timestamp: 0n }; } };
+  const deadline = monotonicMs() + 200;
   await assert.rejects(waitForChainTime(pub, 1n, { timeoutMs: 200, pollMs: 1_000, deadline }), ChainBehindResult);
   assert.ok(starts.length >= 1, 'no block was read');
   assert.deepEqual(starts.filter((t) => t >= deadline).map((t) => `a block read started ${t - deadline} ms after the deadline`), []);
