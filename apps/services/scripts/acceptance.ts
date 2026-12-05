@@ -133,7 +133,7 @@ const SERVICE_TESTS: Partial<Record<Case, string[]>> = {
 let serviceTotals = '';
 
 function servicesStage() {
-  const r = run(process.execPath, ['--test', '--test-reporter=tap', 'test/**/*.test.ts'], {
+  const r = run(process.execPath, ['--test', '--test-concurrency=3', '--test-reporter=tap', 'test/**/*.test.ts'], {
     cwd: servicesDir,
     env: { ...process.env, CONTRACTS_OUT: join(contractsDir, 'out') },
   });
@@ -195,7 +195,7 @@ function verify(rpc: string, bundlePath: string, txHash: string): Report {
   try {
     const report = JSON.parse(r.stdout) as Report;
     const stages = [report.stage1, report.stage2, report.stage3];
-    if (stages.some((s) => !['PASS', 'FAIL', 'INDETERMINATE'].includes(s.status) || !Array.isArray(s.failures))) throw new Error();
+    if (stages.some((s) => !['PASS', 'FAIL'].includes(s.status) || !Array.isArray(s.failures))) throw new Error();
     if (r.status !== (stages.every((s) => s.status === 'PASS') ? 0 : 1)) throw new Error();
     return report;
   } catch {
@@ -208,10 +208,10 @@ function expectStages(c: Case, label: string, report: Report, expected: [Expect,
   (['stage1', 'stage2', 'stage3'] as const).forEach((key, i) => {
     const want = expected[i]!;
     const got = report[key];
-    const codes = got.failures.map((f) => (f.subject ? `${f.code}@${f.subject}` : f.code));
+    const count = got.failures.length;
     const named = (want: string) => got.failures.some((f) => (want.includes('@') ? `${f.code}@${f.subject}` === want : f.code === want));
     if (want === 'ANY') record(c, `${label} Stage ${i + 1} (not asserted)`, true);
-    else if (want === 'PASS') record(c, `${label} Stage ${i + 1} PASS`, got.status === 'PASS' && codes.length === 0, 'unexpected verification result');
+    else if (want === 'PASS') record(c, `${label} Stage ${i + 1} PASS`, got.status === 'PASS' && count === 0, 'unexpected verification result');
     else {
       const ok = got.status === 'FAIL' && want.fail.every(named);
       record(c, `${label} Stage ${i + 1} FAIL with ${want.fail.join(', ')}`, ok, ok ? undefined : 'expected failure code missing');
