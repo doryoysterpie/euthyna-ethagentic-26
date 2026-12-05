@@ -46,7 +46,7 @@ async function buy(alpha: { fee: string; fields: readonly string[] }, beta: { fe
   const store = openStore(':memory:');
   migrateBuyerStore(store);
   const { orderId } = w.newOrder(scenarioInvoice);
-  const out = await runOrder({ domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store }, orderId as Hex);
+  const out = await runOrder({ domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store }, orderId as Hex, { keepResponses: true });
   assert.equal(out.outcome, 'SETTLEABLE');
   return { orderId, answer: JSON.parse(JSON.stringify(out)) as Record<string, any> };
 }
@@ -92,6 +92,10 @@ case "$key" in
   *:*:set-policy) printf '%s' "$input" > "$state"; printf '%s\\n' "$input" ;;
   *:*:show-policy) if [ -f "$state" ]; then cat "$state"; else echo null; fi ;;
   *:*:create-order) printf '%s' "$input" > "${dir}/create-order.input"; echo '{"orderId":"${buyer.orderId}"}' ;;
+  *:vault-release:show-reservation) echo '{"state":"DELIVERED","names":${JSON.stringify(ALLOWED)}}' ;;
+  *:provider-alpha:deliveries) echo '{"deliveries":["stub-delivery"],"results":1}' ;;
+  *:provider-beta:deliveries) echo '{"deliveries":[],"results":0}' ;;
+  *:vault-release:scan) case "$input" in *stub-delivery*) echo '{"hits":${JSON.stringify(ALLOWED.flatMap((name) => [`value of ${name}`, `value salt of ${name}`]).sort())}}' ;; *) echo '{"hits":[]}' ;; esac ;;
   *:buyer-agent:*) cat "${dir}/buyer.json" ;;
   *) echo '{}' ;;
 esac
@@ -168,6 +172,7 @@ const ALL = [
   'provider-alpha set-policy', 'provider-alpha show-policy', 'provider-beta set-policy', 'provider-beta show-policy',
   'vault-release set-policy', 'vault-release show-policy', 'vault-release create-order', 'buyer-agent run-order',
 ];
+const THROUGH_HOLDINGS = [...ALL, 'buyer-agent cat /data/buyer/*', 'buyer-agent ', 'vault-release scan', 'vault-release show-reservation', 'provider-alpha deliveries', 'vault-release scan', 'provider-beta deliveries', 'vault-release scan', 'vault-release scan', 'vault-release scan'];
 const lost = (why: string) => `the set-policy answer is unusable (${why}); `;
 
 for (const [mode, said, ran] of [
@@ -200,14 +205,14 @@ for (const [mode, said, ran] of [
 
 test('a set-policy answer lost after the policy was written: the read-back confirms it and the run goes on to the chain', () => {
   const r = run('alpha-lost');
-  assert.deepEqual(r.commands, ALL);
+  assert.deepEqual(r.commands, THROUGH_HOLDINGS);
   assert.match(r.stderr, /^run-order order4: settle: /);
   assert.ok(!r.stderr.includes(MARKER), 'container output reached the host');
 });
 
 test('a bundle that passes every pre-settle check reaches the chain step (the control for the stops below)', () => {
   const r = run('ok');
-  assert.deepEqual(r.commands, ALL);
+  assert.deepEqual(r.commands, THROUGH_HOLDINGS);
   assert.match(r.stderr, /^run-order order4: settle: /);
 });
 
