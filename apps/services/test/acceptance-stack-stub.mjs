@@ -1,11 +1,21 @@
-import { appendFileSync, existsSync, unlinkSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import child from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 
+const manifest = join(process.env.STUB_DEPLOY_PATH ?? process.cwd(), 'manifest.json');
+const copyFile = fs.copyFileSync;
+let deployed = false;
+fs.copyFileSync = (src, dest, mode) => {
+  if (src !== manifest) return copyFile(src, dest, mode);
+  if (!deployed) throw Error('deployment missing');
+  fs.writeFileSync(dest, JSON.stringify({ chainId: 31337, fixture: 'local deployment' }));
+};
 child.spawn = () => ({ kill() {} });
 globalThis.fetch = async () => Response.json({ result: '0x7a69' });
 child.spawnSync = (cmd, args, opts) => {
   if (cmd === process.execPath && args[0] === 'scripts/deploy-local.ts') {
+    deployed = Number(process.env.STUB_DEPLOY_STATUS ?? 0) === 0;
     const arg = args.indexOf('--out-root');
     if (process.env.STUB_DEPLOYMENTS) appendFileSync(process.env.STUB_DEPLOYMENTS, JSON.stringify(arg < 0 ? null : args[arg + 1]) + '\n');
     return { status: Number(process.env.STUB_DEPLOY_STATUS ?? 0),
