@@ -248,3 +248,17 @@ test('a proposed rationale containing a bare or prefixed digest falls back witho
     assert.ok(!/[0-9a-f]{64}/i.test(o.bundle.decisionRationale), 'unsafe rationale recorded');
   }
 });
+
+test('a valid proposal arriving exactly at the deadline selects the timeout fallback', async t => {
+  const input = { orderId: B32 as Hex, maxFee: 5000000n, allowedFields: ALLOWED,
+    quotes: [{ provider: 'alpha', quoteHash: B32 as Hex, fee: 3000000n, requiredFields: ALLOWED }] };
+  let now = 100;
+  t.mock.method(performance, 'now', () => now);
+  const proposer: QuoteProposer = { async propose() {
+    now += MODEL_TIMEOUT_MS;
+    return { selectedQuoteHash: B32, rationale: 'selected quote' };
+  } };
+  const decision = await decideWithModel(proposer, input);
+  assert.equal(decision.model, 'timeout', 'answer at deadline accepted');
+  assert.equal(decision.source, 'rule');
+});
