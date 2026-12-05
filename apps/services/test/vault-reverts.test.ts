@@ -92,6 +92,10 @@ const submit = (bundle: WireAuditBundle) =>
 
 async function assertReverts(bundle: WireAuditBundle, errorName: string) {
   await chain.alignBlockTime(w.clock);
+  await assertBlockRevert(bundle, errorName);
+}
+
+async function assertBlockRevert(bundle: WireAuditBundle, errorName: string) {
   await assert.rejects(createPublicClient({ transport: http(chain.rpcUrl) }).simulateContract({
     address: chain.manifest!.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [envelopeOf(bundle)],
   }), (err: unknown) => {
@@ -204,10 +208,6 @@ test('T5e: a valid envelope submitted one second after mandate expiry reverts Ma
   const bundle = await betaWon();
   const expiry = parseSigned('Mandate', bundle.records.mandate).message.expiry;
   await mineBlockAt(expiry + 1n);
-  await assert.rejects(submit(bundle), (err: unknown) => {
-    const revert = err instanceof BaseError ? err.walk((e) => e instanceof ContractFunctionRevertedError) : null;
-    assert.ok(revert instanceof ContractFunctionRevertedError, 'missing contract revert');
-    assert.equal(revert.data?.errorName, 'MandateExpired');
-    return true;
-  });
+  await assert.rejects(submit(bundle), { message: "the chain's latest block is past the mandate's expiry" });
+  await assertBlockRevert(bundle, 'MandateExpired');
 });
