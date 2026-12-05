@@ -98,7 +98,7 @@ test('Order #2: a first request for customer_name is refused with no effect, the
 test('Order #5: a substituted payee account gives a signed MISMATCH, the fee is still settleable, the bank holds', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
-  const { orderId } = w.newOrder({ ...fixture.invoice, payee_account_ref: 'INST003-TR20491-ACCT0000666' });
+  const { orderId } = w.newOrder({ ...scenarioInvoice, payee_account_ref: 'INST003-TR20491-ACCT0000666' });
   const out = await runOrder(deps, orderId as Hex);
   assert.equal(out.outcome, 'SETTLEABLE');
   if (out.outcome !== 'SETTLEABLE') return;
@@ -112,12 +112,12 @@ test('Order #5: a substituted payee account gives a signed MISMATCH, the fee is 
 test('kept responses: nothing the buyer received carries a field value or a value salt', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
-  const { orderId } = w.newOrder();
+  const { orderId } = w.newOrder(scenarioInvoice);
   const out = await runOrder(deps, orderId as Hex, { keepResponses: true });
   assert.ok((out.responses?.length ?? 0) >= 6);
   const order = readOrder(w.vaultDb, orderId);
   assert.ok(order);
-  assert.deepEqual(findLeaks(out.responses!.join('\n'), [...invoiceValueNeedles(parseInvoice(fixture.invoice)), ...saltNeedles(order.salts)]), []);
+  assert.deepEqual(findLeaks(out.responses!.join('\n'), [...invoiceValueNeedles(parseInvoice(scenarioInvoice)), ...saltNeedles(order.salts)]), []);
 });
 
 test('a halted order measures the outbound count across quote collection', async (t) => {
