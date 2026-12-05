@@ -10,21 +10,25 @@
 // quoting it. An audit bundle holding an invoice value stops at the pre-settle checks.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
-import type { Hex } from 'viem';
+import { keccak256, type Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { pinsOf } from '../src/chain/manifest.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
+import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'run-order.ts');
+const USAGE = 'usage: run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 const contractsOut = resolve(import.meta.dirname, '../../../contracts/out');
 const MARKER = 'stub-answer-marker';
 const VALUE = 'Northgate Freight Services';
@@ -95,7 +99,9 @@ esac
   );
   chmodSync(join(bin, 'docker'), 0o755);
   const domain = ((typeof buyer.answer === 'string' ? JSON.parse(buyer.answer) : buyer.answer) as { bundle: { domain: { chainId: number; verifyingContract: string } } }).bundle.domain;
-  const manifest = join(dir, 'manifest.json');
+  const deployment = join(dir, 'deployment');
+  mkdirSync(deployment);
+  const manifest = join(deployment, 'manifest.json');
   writeFileSync(
     manifest,
     JSON.stringify({
@@ -103,13 +109,13 @@ esac
       bankAuthority: w.pinned.bankAuthority, releaseAuthority: w.pinned.releaseAuthority, buyerAgent: w.pinned.buyerAgent, providers: pinsOf(w.pinned),
     }),
   );
-  return { dir, bin, manifest, runs: join(dir, 'runs'), log };
+  return { dir, bin, deployment, runs: join(dir, 'runs'), log };
 }
 
 function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string } = {}) {
   const s = setUp(options.buyer ?? alphaWins);
   const extra = options.invoice === undefined ? [] : ['--invoice', options.invoice];
-  const r = spawnSync(process.execPath, [script, 'order4', '--manifest', s.manifest, '--contracts-out', contractsOut, '--out', s.runs, '--rpc', 'http://127.0.0.1:9', ...extra], {
+  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', contractsOut, '--out', s.runs, '--rpc', 'http://127.0.0.1:9', ...extra], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
     encoding: 'utf8',
   });
@@ -243,15 +249,82 @@ for (const [what, args] of [
 ] as const) {
   test(`${what}: exit 2 with the usage line, before any command, without quoting the argument`, () => {
     const s = setUp(alphaWins);
-    const r = spawnSync(process.execPath, [script, ...args, '--manifest', s.manifest], { env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [script, ...args, '--deployment', s.deployment], { env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' }, encoding: 'utf8' });
     assert.equal(r.status, 2);
     assert.equal(r.stdout, '');
-    assert.equal(r.stderr, 'usage: run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]\n');
+    assert.equal(r.stderr, `${USAGE}\n`);
     assert.ok(!existsSync(s.log), 'a command ran');
   });
 }
 
+test('no --deployment: exit 2 with the usage line, before any command', () => {
+  const s = setUp(alphaWins);
+  const r = spawnSync(process.execPath, [script, 'order4'], { env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' }, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr, `${USAGE}\n`);
+  assert.ok(!existsSync(s.log), 'a command ran');
+});
+
 test('create-order receives the JSON of the checked invoice', () => {
   const r = run('ok');
   assert.deepEqual(JSON.parse(readFileSync(join(r.dir, 'create-order.input'), 'utf8')), scenarioInvoice);
+});
+
+test('a settlement whose receipt shows a revert: the signed transaction hash is printed on stdout before the broadcast, the run stops at settle, and no run file is written', { timeout: 60_000 }, async () => {
+  const s = setUp(alphaWins);
+  const answer = (method: string, params: unknown[]): unknown => {
+    const hex = (n: bigint | number) => `0x${BigInt(n).toString(16)}`;
+    const h = (c: string) => `0x${c.repeat(64)}`;
+    const completedAt = BigInt(parseSigned('VerificationResult', alphaWins.answer.bundle.records.result).message.completedAt);
+    if (method === 'eth_chainId') return hex(alphaWins.answer.bundle.domain.chainId);
+    if (method === 'eth_blockNumber') return '0x10';
+    if (method === 'eth_getBlockByNumber') {
+      return {
+        number: '0x10', hash: h('a'), parentHash: h('0'), timestamp: hex(completedAt), baseFeePerGas: '0x1', gasLimit: '0x1c9c380', gasUsed: '0x0', difficulty: '0x0', extraData: '0x',
+        logsBloom: `0x${'0'.repeat(512)}`, miner: `0x${'0'.repeat(40)}`, mixHash: h('0'), nonce: '0x0000000000000000', receiptsRoot: h('0'), sha3Uncles: h('0'), size: '0x1',
+        stateRoot: h('0'), totalDifficulty: '0x0', transactions: [], transactionsRoot: h('0'), uncles: [],
+      };
+    }
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_getTransactionCount') return '0x0';
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
+    if (method === 'eth_sendRawTransaction') return keccak256(params[0] as Hex);
+    if (method === 'eth_getTransactionReceipt') {
+      return {
+        transactionHash: params[0], transactionIndex: '0x0', blockHash: h('a'), blockNumber: '0x10', from: `0x${'1'.repeat(40)}`, to: alphaWins.answer.bundle.domain.verifyingContract,
+        cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', contractAddress: null, logs: [], logsBloom: `0x${'0'.repeat(512)}`, status: '0x0', type: '0x2',
+      };
+    }
+    return undefined;
+  };
+  let sent = '';
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const r = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id: number; method: string; params: unknown[] };
+    if (r.method === 'eth_sendRawTransaction') sent = r.params[0] as string;
+    const result = answer(r.method, r.params);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }));
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()));
+  try {
+    const rpc = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const child = spawn(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', contractsOut, '--out', s.runs, '--rpc', rpc], {
+      env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    const status = await new Promise<number | null>((ok) => child.on('close', ok));
+    assert.notEqual(sent, '', 'nothing was broadcast');
+    assert.equal(status, 1);
+    assert.deepEqual(stdout.trim().split('\n').map((l) => JSON.parse(l)), [{ scenario: 'order4', orderId: alphaWins.orderId, settlementTx: keccak256(sent as Hex) }]);
+    assert.equal(stderr, 'run-order order4: settle: failed (Error)\n');
+    assert.equal(existsSync(s.runs), false, 'a run file was written');
+  } finally {
+    server.close();
+  }
 });

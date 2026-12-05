@@ -1,12 +1,12 @@
 // CLI order runner, run on the host beside the compose stack:
-//   node scripts/run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR]
+//   node scripts/run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR]
 //                             [--invoice PATH] [--out DIR]
 // Sets the provider quote policies and the bank policy for the scenario, creates the order inside
 // vault-release, runs the buyer inside buyer-agent, checks the outcome, settles the five records on
 // chain as the relayer, reads the settlement back, checks it, and saves AuditBundle.json, the decoded
-// calldata and the settlement facts under <out>/<scenario>-<orderId>/. The RPC URL and the manifest
-// are inputs; the relayer key is RELAYER_PRIVATE_KEY, or the local development account on chain 31337
-// only.
+// calldata and the settlement facts under <out>/<scenario>-<orderId>/. The RPC URL and the deployment
+// directory deploy-local printed (its manifest.json is read) are inputs; the relayer key is
+// RELAYER_PRIVATE_KEY, or the local development account on chain 31337 only.
 //
 // The invoice is read, refused if any number in it does not read back exactly, checked as the vault
 // reads it (every value encodable, so no unpaired surrogate), checked to be scannable by the leak
@@ -20,9 +20,11 @@
 // is used. Before settleOrder is sent, the bundle and the manifest must pass verifyctl's Stages 1
 // and 2 (src/chain/run-checks.ts), and the winner, the fee, the created order, an audit bundle with
 // no invoice value and calldata with no needle are checked; after it, the read-back checks and
-// verifyctl's Stage 3 on the settlement transaction run. The run files are written only when every
-// check passes, into a new directory published only if nothing is at its path; a failed flush after
-// that is reported as such, exit 1. An error is reported as `run-order <scenario>: <step>:
+// verifyctl's Stage 3 on the settlement transaction run. The settlement transaction's hash is printed
+// on stdout as soon as it is signed, before it is broadcast, so it is printed whatever happens
+// afterwards. The run files are written only when every check passes, into a new directory the run
+// creates itself, and are published only if each file read back is the file written; a failed flush
+// is reported as such, exit 1. An error is reported as `run-order <scenario>: <step>:
 // <reason>`, where the reason never quotes a container's output, the invoice, an RPC answer or an
 // argument. An unknown option, a second positional argument or an --rpc that is not an http or
 // https URL exits 2 with the usage line.
@@ -62,7 +64,7 @@ const SCENARIOS = {
 } as const;
 
 const root = resolve(import.meta.dirname, '../../..');
-const USAGE = 'usage: run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+const USAGE = 'usage: run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 /** Exits 2 with the usage line; the arguments given are never printed. */
 function usage(): never {
   console.error(USAGE);
@@ -74,7 +76,7 @@ try {
     allowPositionals: true,
     options: {
       rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
-      manifest: { type: 'string', default: resolve(root, 'deployment-manifest.anvil.json') },
+      deployment: { type: 'string' },
       'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
       invoice: { type: 'string', default: resolve(import.meta.dirname, '../scenarios/invoice.json') },
       out: { type: 'string', default: resolve(import.meta.dirname, '../out') },
@@ -85,7 +87,7 @@ try {
 }
 const { values, positionals } = parsed;
 const name = positionals[0];
-if ((name !== 'order1' && name !== 'order4') || positionals.length !== 1 || !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
+if ((name !== 'order1' && name !== 'order4') || positionals.length !== 1 || values.deployment === undefined || !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
 const scenario = SCENARIOS[name];
 
 /** A stop whose reason is safe to print: it names a step and a cause, never a value. */
@@ -208,7 +210,7 @@ function failed(checks: Record<string, boolean>): string[] {
 }
 
 async function main(): Promise<number> {
-  const manifest: Manifest = await at('manifest', () => loadManifest(values.manifest));
+  const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
   const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
 
@@ -260,7 +262,9 @@ async function main(): Promise<number> {
 
   // The relayer settles and reads back; the read-back is bound to the signed records.
   const account = relayerAccount(manifest.chainId);
-  const settlement = await at('settle', () => settle({ rpcUrl: values.rpc, manifest, vaultAbi, account, bundle }));
+  const settlement = await at('settle', () =>
+    settle({ rpcUrl: values.rpc, manifest, vaultAbi, account, bundle, onSigned: (txHash) => console.log(JSON.stringify({ scenario: name, orderId, settlementTx: txHash })) }),
+  );
   const facts = await at('read back', () => readBack({ rpcUrl: values.rpc, manifest, vaultAbi, bundle, txHash: settlement.txHash }));
   const post = await at('post-settle checks', () =>
     postSettleChecks({ rpcUrl: values.rpc, manifest, bundle, settlement, facts, expectation: pre.expectation, calldata: pre.calldata, createdOrderId: orderId }),
@@ -273,12 +277,25 @@ async function main(): Promise<number> {
   if (ok) {
     const decoded = decodeSettleCalldata(vaultAbi, settlement.calldata);
     const asJson = (v: unknown) => `${JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x), 2)}\n`;
+    // Each file read back must parse as JSON, and the settlement facts must name this transaction.
+    const readsBack = (file: string, text: string): boolean => {
+      try {
+        const v = JSON.parse(text) as { txHash?: unknown };
+        return file !== 'settlement.json' || v.txHash === settlement.txHash;
+      } catch {
+        return false;
+      }
+    };
     ({ flushed } = await at('save run files', () =>
-      saveRunFiles(dir, {
-        'AuditBundle.json': asJson(bundle),
-        'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
-        'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: pre.winner, bankStatus: outcome.bankStatus, ...facts, checks }),
-      }),
+      saveRunFiles(
+        dir,
+        {
+          'AuditBundle.json': asJson(bundle),
+          'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
+          'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: pre.winner, bankStatus: outcome.bankStatus, ...facts, checks }),
+        },
+        readsBack,
+      ),
     ));
   }
   console.log(

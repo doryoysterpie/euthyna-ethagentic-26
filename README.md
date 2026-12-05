@@ -27,25 +27,31 @@ With the stack down:
 docker compose down
 rm -rf docker/secrets
 pnpm keys:generate
-pnpm stack:up
+EUTHYNA_DEPLOYMENT_DIR=<the deployment directory> pnpm stack:up
 ```
 
 A killed writer may leave a staging directory. A new generation reclaims staging owned by a dead process before publishing. With an existing key set, generation refuses before cleanup. If the generator reports unconfirmed durability, the set has been published.
 
 ### Running the stack
 
+With Anvil running on port 8545:
+
 ```bash
 nvm use
 pnpm install
 pnpm keys:generate
 pnpm test
+pnpm --filter @euthyna/shared build
+pnpm --filter @euthyna/verifier build
+(cd contracts && forge soldeer install && forge build)
+export EUTHYNA_DEPLOYMENT_DIR="$(node apps/services/scripts/deploy-local.ts)"
 docker compose build
 pnpm stack:up
 pnpm check:isolation
 docker compose down -v
 ```
 
-`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `docker/chain.env` and `docker/secrets/<service>.env` into each service’s environment. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+`deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. It refuses a path that already exists, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `chain.env`, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. The order runner takes the same directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
 
 `pnpm check:isolation` checks the running stack in this order:
 

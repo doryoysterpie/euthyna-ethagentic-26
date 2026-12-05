@@ -488,9 +488,13 @@ test('umask 077 preserves the documented file modes', withRoot((root) => {
   assertComplete(root);
 }));
 
-/** Renders Compose in `root` with every COMPOSE_ variable cleared, and checks each service's env files. */
-function assertKeyFiles(root: string): void {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('COMPOSE_')));
+/**
+ * Renders Compose in `root` with every COMPOSE_ variable cleared and EUTHYNA_DEPLOYMENT_DIR set to
+ * `deployment` (cleared when undefined), and checks each service's env files.
+ */
+function assertKeyFiles(root: string, deployment?: string): void {
+  const env: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('COMPOSE_') && k !== 'EUTHYNA_DEPLOYMENT_DIR'));
+  if (deployment !== undefined) env.EUTHYNA_DEPLOYMENT_DIR = deployment;
   const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8', env });
   assert.equal(r.status, 0);
   const services = JSON.parse(r.stdout).services;
@@ -498,13 +502,17 @@ function assertKeyFiles(root: string): void {
     const files = services[role].env_file;
     const docker = join(realpathSync(root), 'docker');
     assert.deepEqual(files.map((file: {path: string; required?: boolean}) => [file.path, file.required ?? true]), [
-      [join(docker, 'domain.env'), true], [join(docker, 'chain.env'), false], [join(docker, 'secrets', role + '.env'), true],
+      [join(docker, 'domain.env'), true], [join(deployment ?? join(docker, 'no-deployment'), 'chain.env'), false], [join(docker, 'secrets', role + '.env'), true],
     ]);
   }
 }
 
-test('rendered Compose maps each service to its distinct required key file; the only optional file is the shared chain.env', withRoot((root) => {
+test('rendered Compose maps each service to its distinct required key file; the only optional file is the shared chain.env, under docker/no-deployment when EUTHYNA_DEPLOYMENT_DIR is unset', withRoot((root) => {
   assertKeyFiles(root);
+}));
+
+test("rendered Compose reads the shared chain.env from EUTHYNA_DEPLOYMENT_DIR when it is set", withRoot((root) => {
+  assertKeyFiles(root, join(root, '.deployments', '31337-0xdeployment'));
 }));
 
 test('the rendered Compose check ignores a COMPOSE_FILE in the environment that adds an env file', withRoot((root) => {
@@ -517,6 +525,39 @@ test('the rendered Compose check ignores a COMPOSE_FILE in the environment that 
     if (saved === undefined) delete process.env.COMPOSE_FILE;
     else process.env.COMPOSE_FILE = saved;
   }
+}));
+
+for (const [what, value] of [['unset', undefined], ['naming a directory with no chain.env', 'empty-deployment']] as const) {
+  test(`EUTHYNA_DEPLOYMENT_DIR ${what} prevents the launcher invoking Docker`, withRoot((root) => {
+    mkdirSync(secrets(root));
+    mkdirSync(join(root, 'empty-deployment'));
+    const invoked = join(root, 'invoked');
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'docker'), '#!/bin/sh\ntouch "$INVOKED"\n', {mode: 0o755});
+    const env: Record<string, string | undefined> = { ...process.env, PATH: bin + ':' + process.env.PATH, INVOKED: invoked };
+    delete env.EUTHYNA_DEPLOYMENT_DIR;
+    if (value !== undefined) env.EUTHYNA_DEPLOYMENT_DIR = join(root, value);
+    const result = keep(spawnSync('sh', [join(root, 'docker', 'up.sh')], { encoding: 'utf8', env }) as Run);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr, 'stack:up refused: EUTHYNA_DEPLOYMENT_DIR does not name a deployment directory holding chain.env. Set it to the directory deploy-local printed.\n');
+    assert.equal(existsSync(invoked), false);
+  }));
+}
+
+test('a deployment directory holding chain.env lets the launcher invoke Docker', withRoot((root) => {
+  mkdirSync(secrets(root));
+  mkdirSync(join(root, 'deployment'));
+  writeFileSync(join(root, 'deployment', 'chain.env'), 'RECORD_CHAIN_ID=31337\n');
+  const invoked = join(root, 'invoked');
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'docker'), '#!/bin/sh\ntouch "$INVOKED"\n', {mode: 0o755});
+  const result = keep(spawnSync('sh', [join(root, 'docker', 'up.sh')], {
+    encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, INVOKED: invoked, EUTHYNA_DEPLOYMENT_DIR: join(root, 'deployment') },
+  }) as Run);
+  assert.equal(result.status, 0);
+  assert.equal(existsSync(invoked), true);
 }));
 
 test('a linked secrets directory prevents the launcher invoking Docker', withRoot((root) => {

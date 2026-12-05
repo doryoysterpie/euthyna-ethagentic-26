@@ -1,6 +1,7 @@
 # Four services from one image. Each runs as its own non-root UID with every capability dropped,
 # and owns one 0700 directory on the shared named volume at /data.
 # Generate keys first: pnpm keys:generate. Each service reads its own env file from docker/secrets.
+# The deployment's chain.env is read from EUTHYNA_DEPLOYMENT_DIR, the directory deploy-local printed.
 
 name: euthyna
 
@@ -50,7 +51,7 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
-      - path: docker/chain.env
+      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
         required: false
       - path: docker/secrets/vault-release.env
         required: true
@@ -63,7 +64,7 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
-      - path: docker/chain.env
+      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
         required: false
       - path: docker/secrets/buyer-agent.env
         required: true
@@ -76,7 +77,7 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
-      - path: docker/chain.env
+      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
         required: false
       - path: docker/secrets/provider-alpha.env
         required: true
@@ -89,7 +90,7 @@ services:
     env_file:
       - path: docker/domain.env
         required: true
-      - path: docker/chain.env
+      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
         required: false
       - path: docker/secrets/provider-beta.env
         required: true
