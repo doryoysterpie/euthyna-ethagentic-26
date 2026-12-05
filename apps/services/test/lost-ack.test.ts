@@ -154,7 +154,8 @@ test('T9a case 1: after quote expiry, overlapping retries fetch the stored ack, 
     assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n);
     const verified = JSON.parse(v1.text) as { result: unknown; opening: { verdictCode: number; resultOutcomeSalt: Hex } };
 
-    // Settlement reads the five signed records only; the mandate opening here is a placeholder.
+    const stored = readOrder(w.vaultDb, o.orderId);
+    assert.ok(stored, 'stored mandate missing');
     const bundle: WireAuditBundle = {
       records: {
         mandate: o.body.mandate as WireAuditBundle['records']['mandate'],
@@ -167,7 +168,7 @@ test('T9a case 1: after quote expiry, overlapping retries fetch the stored ack, 
         result: verified.result as WireAuditBundle['records']['result'],
       },
       openings: {
-        mandate: { allowedNames: ALLOWED, mandatePolicySalt: `0x${'00'.repeat(32)}` },
+        mandate: { allowedNames: [...stored.allowedFields], mandatePolicySalt: stored.mandatePolicySalt },
         alpha: { requiredNames: o.qa.opening.requiredFields, quoteFieldsSalt: o.qa.opening.quoteFieldsSalt },
         beta: { requiredNames: o.qb.opening.requiredFields, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt },
         result: verified.opening,
