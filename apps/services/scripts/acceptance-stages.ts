@@ -454,7 +454,7 @@ async function outage(rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) 
         const off = departures(r);
         record(c, `${s.scenario}: verifyctl stages ${EXPECTED[mode].stages.join(', ')}, exit ${EXPECTED[mode].exitZero ? '0' : 'nonzero'}, endpoint use and status lines as the mode requires`, off.length === 0, off.join('; ') || undefined);
       }
-      writeFileSync(join(dir, `${s.scenario}-outage.json`), `${JSON.stringify(results, null, 2)}\n`);
+      writeFileAtomic(join(dir, `${s.scenario}-outage.json`), `${JSON.stringify(results, null, 2)}\n`);
     }
   } finally {
     await sw.close();
