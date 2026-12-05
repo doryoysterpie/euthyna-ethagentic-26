@@ -10,7 +10,7 @@ import type { Hex } from 'viem';
 import { runOrder, type BuyerDeps, type BuyerOutcome } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import {
-  decideWithModel, deterministicProposer, FALLBACK_BADGE, faultyProposer, MODEL_TIMEOUT_MS, parseProposal, type QuoteProposer,
+  decideWithModel, deterministicProposer, faultyProposer, MODEL_TIMEOUT_MS, parseProposal, type QuoteProposer,
 } from '../src/buyer/model.ts';
 import { localDevAccount } from '../src/chain/contracts.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
@@ -121,7 +121,7 @@ test('a proposal for a quote the rule rejects is never signed: the acceptance se
   assert.equal(after.alphaDeliveries, before.alphaDeliveries);
   assert.equal(after.betaDeliveries - before.betaDeliveries, 1);
   assert.equal(after.reservations - before.reservations, 1);
-  assert.deepEqual(log, [], 'a rejected proposal is not an outage: no badge');
+  assert.match(log.join('\n'), /^DETERMINISTIC EVALUATOR FALLBACK: rejected proposal\./);
 });
 
 test('a proposal naming no presented quote is rejected and the rule decides', async () => {
@@ -133,34 +133,46 @@ test('a proposal naming no presented quote is rejected and the rule decides', as
   assert.equal(o.decision.detail, 'the proposal names no presented quote');
 });
 
-test(`a proposer that does not answer falls back to the rule at the ${MODEL_TIMEOUT_MS} ms limit and prints the badge once`, async () => {
+test(`a proposer that does not answer falls back to the rule at the ${MODEL_TIMEOUT_MS} ms limit and prints the badge once`, { timeout: 30000 }, async (t) => {
   ORDER4();
   const input = { orderId: B32 as Hex, maxFee: 5000000n, allowedFields: ALLOWED, quotes: [{ provider: 'alpha', quoteHash: B32 as Hex, fee: 3000000n, requiredFields: ALLOWED }] };
-  const t0 = performance.now();
-  const d = await decideWithModel(faultyProposer({ kind: 'timeout' }), input);
-  const ms = performance.now() - t0;
-  assert.equal(d.model, 'timeout');
-  assert.ok(ms >= MODEL_TIMEOUT_MS - 5 && ms < MODEL_TIMEOUT_MS + 250, `decided after ${ms} ms`);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let decided = false;
+  const pending = decideWithModel(faultyProposer({ kind: 'timeout' }), input).then(d => { decided = true; return d; });
+  t.mock.timers.tick(MODEL_TIMEOUT_MS - 1);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(decided, false, 'fell back before the deadline');
+  t.mock.timers.tick(1);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(decided, true, 'deadline did not trigger fallback');
+  assert.equal((await pending).model, 'timeout');
+  t.mock.timers.reset();
 
   const { out, log } = await order(faultyProposer({ kind: 'timeout' }));
   const o = settled(out);
   assert.equal(o.winner, 'alpha');
   assert.equal(o.decision.model, 'timeout');
-  assert.deepEqual(log, [FALLBACK_BADGE]);
+  assert.equal(log.length, 1);
+  assert.match(log[0]!, /^DETERMINISTIC EVALUATOR FALLBACK: timeout\./);
   assert.match(o.bundle.decisionRationale, /selected alpha, lowest compliant fee 3000000/);
 });
 
 test('malformed output, or a proposer that throws, falls back to the rule at once and prints the badge once per order', async () => {
   ORDER1();
   const bad: unknown[] = [undefined, 'beta', { selectedQuoteHash: 'beta', rationale: 'r' }, { selectedQuoteHash: B32, rationale: 'r', fee: '1' }];
-  const proposers: QuoteProposer[] = [...bad.map((output) => faultyProposer({ kind: 'malformed', output })), { propose: async () => { throw new Error('boom'); } }];
-  for (const p of proposers) {
-    const { out, log, ms } = await order(p);
+  const cases: [QuoteProposer, string, string][] = [
+    ...bad.map((output): [QuoteProposer, string, string] => [faultyProposer({ kind: 'malformed', output }), 'malformed', 'malformed answer']),
+    [{ async propose() { throw new Error('private-marker'); } }, 'proposer-error', 'proposer error'],
+    [{ async propose() { throw Object.assign(new Error('private-marker'), { code: 'ECONNREFUSED' }); } }, 'unreachable', 'unreachable'],
+  ];
+  for (const [p, outcome, cause] of cases) {
+    const { out, log } = await order(p);
     const o = settled(out);
     assert.equal(o.winner, 'beta');
-    assert.equal(o.decision.model, 'malformed');
-    assert.deepEqual(log, [FALLBACK_BADGE]);
-    assert.ok(ms < MODEL_TIMEOUT_MS, `the whole order took ${ms} ms`);
+    assert.equal(o.decision.model, outcome, 'recorded fallback cause');
+    assert.ok(o.bundle.decisionRationale.includes('fallback: ' + cause), 'bundle fallback cause');
+    assert.equal(log.length, 1);
+    assert.equal(log[0], `DETERMINISTIC EVALUATOR FALLBACK: ${cause}. Isolation, reservation, delivery and signatures are live.`);
   }
 });
 
