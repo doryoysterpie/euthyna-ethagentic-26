@@ -12,8 +12,13 @@ import { ChainBehindResult, settlementChecks, waitForChainTime, type ReadBack, t
 test('a block answer that reaches completedAt but arrives after the deadline throws ChainBehindResult at the deadline, without waiting for the answer', { timeout: 10_000 }, async () => {
   // The answer is held until the wait has given up, so a wait that waited for it would never end.
   let answer = (): void => {};
-  const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => { answer = () => r({ timestamp: 100n }); }) };
+  let entered = 0;
+  const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => { entered += 1; answer = () => r({ timestamp: 100n }); }) };
+  const started = Date.now();
   await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), (err: unknown) => err instanceof ChainBehindResult);
+  const elapsed = Date.now() - started;
+  assert.equal(entered, 1, 'the wait did not enter the held block read, or entered a second one while it was held');
+  assert.ok(elapsed >= 15, `the wait gave up ${elapsed} ms after it started, before the 15 ms deadline`);
   answer();
 });
 
