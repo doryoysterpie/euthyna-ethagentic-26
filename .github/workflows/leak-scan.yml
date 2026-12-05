@@ -15,10 +15,10 @@ jobs:
           persist-credentials: false
       - name: Check every commit
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git merge-base origin/main "$TIP"); fi
+          if [[ -z "$BASE" ]]; then BASE=$(git merge-base origin/main "$TIP"); fi
           scripts/leak-scan "$BASE..$TIP"
       - name: Exercise the leak gates
         run: python3 -B -m unittest discover -s scripts -p 'test_leak_scan.py'
