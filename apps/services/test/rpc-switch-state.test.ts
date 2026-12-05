@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { startRpcSwitch } from '../scripts/rpc-switch.ts';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { startControl, startRpcSwitch } from '../scripts/rpc-switch.ts';
 
 test('the switch addresses each numbered endpoint and updates all endpoints together', async t => {
   const sw = await startRpcSwitch('http://127.0.0.1:1', [0, 0]);
@@ -76,4 +79,75 @@ test('the switch preserves upstream status, binary bytes and the declared or def
   }
   assert.equal(received, 2, 'both upstream responses must be read');
   assert.equal(sw.view()[0]!.forwarded, 2);
+});
+
+test('the control server reports both states, changes the requested endpoint and refuses other routes', async t => {
+  const sw = await startRpcSwitch('http://127.0.0.1:1', [0, 0]);
+  t.after(() => sw.close());
+  const server = await startControl(sw, 0);
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const control = 'http://127.0.0.1:' + address.port;
+  const initial = sw.urls.map(url => ({ url, state: 'up', received: 0, forwarded: 0 }));
+  const changed = initial.map((endpoint, i) => i === 1 ? { ...endpoint, state: 'down' } : endpoint);
+  const change = JSON.stringify({ endpoint: 2, state: 'down' });
+  const refusedChange = JSON.stringify({ endpoint: 1, state: 'stall' });
+
+  async function check(method: string, path: string, status: number, expected: unknown, body?: string) {
+    const response = await fetch(control + path, { method, body: body ?? null, signal: AbortSignal.timeout(5000) });
+    assert.ok(response.status === status, method + ' ' + path + ' returned the wrong status');
+    assert.ok(response.headers.get('content-type') === 'application/json', 'control response must identify JSON');
+    assert.ok(isDeepStrictEqual(await response.json(), expected), method + ' ' + path + ' returned the wrong body');
+  }
+
+  await check('GET', '/state', 200, initial);
+  await check('POST', '/set', 200, changed, change);
+  for (const [method, path] of [['POST', '/state'], ['GET', '/set'], ['GET', '/unknown'], ['POST', '/unknown']] as const) {
+    await check(method, path, 404, { error: 'not found' }, method === 'POST' ? refusedChange : undefined);
+  }
+  await check('GET', '/state', 200, changed);
+});
+
+test('the command prints the control reply and propagates a refused state change', async t => {
+  const requests: Array<{ method: string | undefined; path: string | undefined; body: string }> = [];
+  const control = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    requests.push({ method: req.method, path: req.url, body });
+    const accepted = requests.length < 4;
+    res.writeHead(accepted ? 200 : 400).end(accepted ? '  []  ' : '{"error":"refused"}');
+  });
+  control.listen(0, '127.0.0.1');
+  await once(control, 'listening');
+  t.after(() => new Promise<void>((resolve, reject) => {
+    control.close(error => error ? reject(error) : resolve());
+    control.closeAllConnections();
+  }));
+  const address = control.address();
+  assert.ok(address && typeof address !== 'string');
+  const script = fileURLToPath(new URL('../scripts/rpc-switch.ts', import.meta.url));
+
+  for (const [args, method, path, expected, code] of [
+    [['show'], 'GET', '/state', null, 0],
+    [['set', '2', 'down'], 'POST', '/set', { endpoint: 2, state: 'down' }, 0],
+    [['set', 'all', 'up'], 'POST', '/set', { endpoint: 'all', state: 'up' }, 0],
+    [['set', '8', 'down'], 'POST', '/set', { endpoint: 8, state: 'down' }, 1],
+  ] as const) {
+    const count = requests.length;
+    const result = await new Promise<{ code: number | string | null; stdout: string; stderr: string }>(resolve => {
+      execFile(process.execPath, [script, ...args, '--control', String(address.port)], { timeout: 10000 },
+        (error, stdout, stderr) => resolve({ code: error ? error.code ?? null : 0, stdout, stderr }));
+    });
+    assert.ok(requests.length === count + 1, 'command must reach the control server once');
+    const request = requests[count]!;
+    assert.ok(request.method === method && request.path === path, 'command used the wrong control route');
+    assert.ok(expected ? isDeepStrictEqual(JSON.parse(request.body), expected) : request.body === '', 'command sent the wrong state change');
+    assert.ok(result.code === code, 'command exit did not match the response');
+    assert.ok(result.stdout === (code ? '{"error":"refused"}\n' : '[]\n'), 'command did not print the control reply');
+    assert.ok(result.stderr === '', 'unexpected command error output');
+  }
 });
