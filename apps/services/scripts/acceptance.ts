@@ -119,7 +119,7 @@ const SERVICE_TESTS: Partial<Record<Case, string[]>> = {
     'a request naming a different acceptance: 403 BINDING_MISMATCH, no effect',
   ],
   T10c: [
-    'an unknown provider signer: 403 RECIPIENT_MISMATCH, no effect',
+    'a quote from a signer that is not a pinned provider: 403 BINDING_MISMATCH, no effect',
     'a wrong payout address: 403 RECIPIENT_MISMATCH for the other provider\'s address and for an outside one',
   ],
   T10d: ['a delivery address in the body is never contacted'],
