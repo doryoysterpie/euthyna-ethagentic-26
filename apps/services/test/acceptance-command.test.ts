@@ -158,3 +158,21 @@ test('two container runs with the same output directory publish under different 
   assert.ok(roots.length === 2 && roots.every(root => typeof root === 'string' && root.startsWith(out + '/') && existsSync(root)) &&
     roots[0] !== roots[1], 'container runs reused the deployment root');
 });
+
+for (const [label, deployEnv] of [
+  ['a relative publication path', { STUB_DEPLOY_PATH: 'publication' }],
+  ['a failed deployment with an absolute publication path', { STUB_DEPLOY_STATUS: '7' }],
+] as const) {
+  test('container acceptance refuses ' + label + ' before building', t => {
+    const out = mkdtempSync(join(tmpdir(), 'deploy-result-'));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const log = join(out, 'commands');
+    const result = spawnSync(process.execPath, ['--import', join(import.meta.dirname, 'acceptance-stack-stub.mjs'),
+      join(import.meta.dirname, '../scripts/acceptance.ts'), '--partial', '--stages', 'containers', '--out', out],
+    { encoding: 'utf8', env: { ...process.env, ...deployEnv, STUB_COMMANDS: log } });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /local deployment failed/, 'deployment refusal missing');
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(!calls.some(call => call.args[0] === 'compose' && call.args[1] === 'build'), 'built after deployment refusal');
+  });
+}
