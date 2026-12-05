@@ -10,7 +10,7 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import { bytesToHex, type Address, type Hex } from 'viem';
-import { readClock, type Clock } from '../clock.ts';
+import { readClock, withinSeconds, type Clock } from '../clock.ts';
 import { isFieldName } from '../records/leaves.ts';
 import { digestOf, fitsUint, IntegerRangeError, parseSigned, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { writeTransaction } from '../store.ts';
@@ -87,14 +87,14 @@ export interface CreateOrderDeps {
 
 /**
  * Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. The
- * clock read must lie in 0..2^63 - 1 and the expiry must fit uint64; otherwise it throws and stores nothing.
+ * clock read and the expiry must lie in 0..2^63 - 1 (MAX_SECONDS); otherwise it throws before signing and stores nothing.
  */
 export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: Invoice): { orderId: Hex; mandateHash: Hex } {
   const orderId = random32();
   const salts = Object.fromEntries(invoiceFields.map((n) => [n, random32()])) as Record<FieldName, Hex>;
   const mandatePolicySalt = random32();
   const issuedAt = readClock(deps.clock);
-  if (!fitsUint('uint64', issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is outside uint64');
+  if (!withinSeconds(issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is above 2^63 - 1');
   const message: Mandate = {
     orderId,
     buyerAgent: deps.buyerAgent,

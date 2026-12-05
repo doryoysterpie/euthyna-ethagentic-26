@@ -52,6 +52,7 @@ test('a refused numeric policy throws, keeps the previous policy, and /quote sti
     ['save time -10 with TTL 1, an expiry of -9', policy('1', 1), -10n],
     ['save time -1', policy('1', 600), -1n],
     ['save time 2^63', policy('1', 600), MAX_SECONDS + 1n],
+    ['save time 2^63 - 1 with TTL 1, an expiry of 2^63', policy('1', 1), MAX_SECONDS],
     ['policy not an object', null],
   ];
   for (const [name, raw, at] of refused) {
@@ -116,14 +117,14 @@ function quoteDirect(deps: ProviderServiceDeps) {
   return handleQuote(deps, { mandate: directMandate });
 }
 
-test('a save at time 0 and at time 2^63 - 1 is accepted', () => {
-  for (const at of [0n, MAX_SECONDS]) {
+test('a save at time 0 and at 2^63 - 1 less the TTL is accepted', () => {
+  for (const at of [0n, MAX_SECONDS - BigInt(Number.MAX_SAFE_INTEGER)]) {
     setQuotePolicy(db(), policy('3', Number.MAX_SAFE_INTEGER), at);
     assert.deepEqual(readQuotePolicy(db()), policy('3', Number.MAX_SAFE_INTEGER), `save at ${at}`);
   }
 });
 
-test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and saves no quote; at 0, before the mandate was issued, 403 TIMESTAMP_ORDER and no quote; at the mandate time and 2^63 - 1 it signs a quote', () => {
+test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and saves no quote; at 0, before the mandate was issued, 403 TIMESTAMP_ORDER and no quote; at the mandate time and at 2^63 - 1 less the TTL it signs a quote', () => {
   setQuotePolicy(db(), policy('7', Number.MAX_SAFE_INTEGER), w.clock.nowSeconds());
   const quotes = () => Number((db().prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n);
   const at = (t: bigint): ProviderServiceDeps => ({
@@ -141,7 +142,7 @@ test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and sav
   const early = quoteDirect(at(0n));
   assert.deepEqual({ status: early.status, body: JSON.parse(early.body) }, { status: 403, body: { code: 'TIMESTAMP_ORDER' } }, 'clock 0');
   assert.equal(quotes(), beforeZero, 'clock 0: a quote was saved');
-  for (const t of [issuedAt, MAX_SECONDS]) {
+  for (const t of [issuedAt, MAX_SECONDS - BigInt(Number.MAX_SAFE_INTEGER)]) {
     const r = quoteDirect(at(t));
     assert.equal(r.status, 200, `clock ${t}: ${r.body}`);
     const q = parseSigned('QuoteEnvelope', JSON.parse(r.body).quote).message;

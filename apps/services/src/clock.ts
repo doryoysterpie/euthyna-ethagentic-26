@@ -14,13 +14,18 @@ export const TEST_CLOCK_VARIABLE = 'TEST_CLOCK_OFFSET_SECONDS';
 export const MIN_SECONDS = 0n;
 export const MAX_SECONDS = (1n << 63n) - 1n;
 
+/** True when `t` lies in MIN_SECONDS..MAX_SECONDS, the bound on every time the services sign or store. */
+export function withinSeconds(t: bigint): boolean {
+  return t >= MIN_SECONDS && t <= MAX_SECONDS;
+}
+
 /** The clock read a time outside MIN_SECONDS..MAX_SECONDS; the caller must refuse with no effect. */
 export class ClockOutOfRange extends Error {}
 
 /** Reads `clock` and throws ClockOutOfRange unless the time lies in MIN_SECONDS..MAX_SECONDS. */
 export function readClock(clock: Clock): bigint {
   const now = clock.nowSeconds();
-  if (now < MIN_SECONDS || now > MAX_SECONDS) throw new ClockOutOfRange(`the clock read ${now}, outside ${MIN_SECONDS}..${MAX_SECONDS}`);
+  if (!withinSeconds(now)) throw new ClockOutOfRange(`the clock read ${now}, outside ${MIN_SECONDS}..${MAX_SECONDS}`);
   return now;
 }
 
