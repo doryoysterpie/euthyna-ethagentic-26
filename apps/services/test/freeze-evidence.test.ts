@@ -146,6 +146,37 @@ test('a late digest failure preserves the published index and files', () => {
   untouched(s);
 });
 
+test('receipt cache selection ignores unrelated files in the outage directory', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  writeFileSync(join(s.from, 'outage', 'order1', 'transport.json'), '{}');
+  assert.equal(freeze(s).status, 0, 'unrelated outage file counted as a receipt cache');
+  const cached = readFileSync(join(s.to, 'order1-beta-match-settled.receipt-cache.json'), 'utf8');
+  assert.equal(JSON.parse(cached).orderId, '1');
+});
+
+for (const issue of ['absent directory', 'two receipt caches', 'different order', 'non-string order'] as const) {
+  test('receipt cache rejection names the fault for ' + issue, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+    const dir = join(s.from, 'outage', 'order1');
+    const cache = join(dir, 'sample.receipt-cache.json');
+    if (issue === 'absent directory') rmSync(dir, { recursive: true });
+    if (issue === 'two receipt caches') writeFileSync(join(dir, 'other.receipt-cache.json'), readFileSync(cache));
+    if (issue === 'different order') writeFileSync(cache, JSON.stringify({ orderId: '4' }));
+    if (issue === 'non-string order') {
+      writeFileSync(cache, JSON.stringify({ orderId: 1 }));
+      writeFileSync(join(s.from, 'order1-0x1234', 'AuditBundle.json'), JSON.stringify({ records: { mandate: { message: { orderId: 1 } } } }));
+    }
+    const r = freeze(s);
+    const msg = issue === 'absent directory' || issue === 'two receipt caches' ? 'expected one receipt cache' : 'receipt cache order mismatch';
+    assert.equal(r.status, 1, 'invalid receipt cache accepted');
+    assert.ok(r.stderr.split('\n').includes('Error: order1-beta-match-settled: ' + msg), 'receipt cache fault not identified');
+    assert.ok(!r.stderr.includes(s.from), 'receipt cache error echoed the source path');
+    untouched(s);
+  });
+}
+
 for (const [label, marker] of [
   ['macOS path', ['', 'Users', 'fixture', 'file'].join('/')],
   ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
