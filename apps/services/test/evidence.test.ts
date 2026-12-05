@@ -60,7 +60,9 @@ test('the Sepolia set\'s manifest is the repository\'s deployment-manifest.sepol
   const committed = readFileSync(join(REPO, 'deployment-manifest.sepolia.json'));
   const frozen = readFileSync(join(ROOT, 'sepolia', 'manifest.json'));
   assert.ok(committed.equals(frozen), 'the two manifests differ');
-  assert.equal((JSON.parse(frozen.toString('utf8')) as { chainId: number }).chainId, 11155111);
+  const manifest = JSON.parse(frozen.toString('utf8')) as { chainId: number; settlementVault: string };
+  assert.equal(manifest.chainId, 11155111);
+  assert.ok(manifest.settlementVault.toLowerCase() === '0xd1a4cf045f90eaa3880aa8dcd29b14a217c739bf', 'unexpected Sepolia settlement vault');
 });
 
 /** git in the repository: its exit status and its trimmed standard output. */
@@ -76,7 +78,7 @@ test('the Sepolia set names the commit that produced it and a tag a reader can f
   assert.match(commit, /^[0-9a-f]{40}$/, 'the producing commit is not a full SHA-1');
   assert.match(tag, /^[A-Za-z0-9._-]+$/, 'the tag is not a plain tag name');
   const tagged = git('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`);
-  assert.equal(tagged.status, 0, `the tag ${tag} does not exist in this repository`);
+  assert.equal(tagged.status, 0, 'missing evidence tag; run git fetch --tags');
   assert.match(tagged.out, /^[0-9a-f]{40}$/, `the tag ${tag} resolves to no commit`);
   assert.equal(git('merge-base', '--is-ancestor', commit, tagged.out).status, 0, `the producing commit is not reachable from ${tag}`);
   const cited = index.files.flatMap((e) => [...e.source.matchAll(/\b[0-9a-f]{7,40}\b/g)].map((m) => ({ file: e.file, ref: m[0], source: e.source })));
