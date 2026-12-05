@@ -11,6 +11,15 @@ import { test } from 'node:test';
 import { generatePrivateKey } from 'viem/accounts';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'sepolia-rehearse.ts');
+function assertRedacted(lower: string, markers: string[]) {
+  for (const secret of markers) assert.ok(!lower.includes(secret.toLowerCase()), 'private input reached the output');
+}
+
+test('a redaction assertion names only the failed check', () => {
+  assert.throws(() => assertRedacted('fixture-marker', ['fixture-marker']),
+    (error: Error) => error.message === 'private input reached the output', 'redaction failure repeated the input');
+});
+
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !['FORK_RPC_URL', 'SEPOLIA_RPC_URL', 'DEPLOYER_PRIVATE_KEY', 'RELAYER_PRIVATE_KEY'].includes(k)));
 
 function outDir() {
@@ -53,6 +62,6 @@ test('live mode whose RPC fails: exit 1, and no URL, key-bearing path or key in 
   assert.deepEqual(steps.map((s) => [s.step, s.ok]), [['run', false]]);
   for (const text of [r.stdout, r.stderr, summary]) {
     const lower = text.toLowerCase();
-    for (const secret of ['127.0.0.1:9', pathKey, deployer.slice(2), relayer.slice(2)]) assert.ok(!lower.includes(secret.toLowerCase()), `${secret} reached the output`);
+    assertRedacted(lower, ['127.0.0.1:9', pathKey, deployer.slice(2), relayer.slice(2)]);
   }
 });
