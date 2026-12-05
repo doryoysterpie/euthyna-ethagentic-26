@@ -142,3 +142,19 @@ test('cleanup preserves an image that existed before the run', t => {
   assert.ok(commands.includes('compose down -v'), 'did not reach cleanup');
   assert.ok(existsSync(prior), 'cleanup removed a pre-existing image');
 });
+
+test('two container runs with the same output directory publish under different roots', t => {
+  const out = mkdtempSync(join(tmpdir(), 'repeat-deployment-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const log = join(out, 'deployments.jsonl');
+  for (let i = 0; i < 2; i++) {
+    const run = spawnSync(process.execPath, ['--import', join(import.meta.dirname, 'acceptance-stack-stub.mjs'),
+      join(import.meta.dirname, '../scripts/acceptance.ts'), '--partial', '--stages', 'containers', '--out', out],
+    { encoding: 'utf8', env: { ...process.env, STUB_COMMANDS: join(out, 'commands'), STUB_DEPLOYMENTS: log } });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /docker compose up -d --wait exited 1/, 'did not reach stack startup');
+  }
+  const roots = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.ok(roots.length === 2 && roots.every(root => typeof root === 'string' && root.startsWith(out + '/') && existsSync(root)) &&
+    roots[0] !== roots[1], 'container runs reused the deployment root');
+});
