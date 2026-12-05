@@ -89,3 +89,18 @@ test('a malformed deliveries order is refused before opening the store', () => {
   assert.equal(r.stdout, '');
   assert.equal(existsSync(storePath(dataRoot, 'provider-beta')), false, 'refusal created a store');
 });
+
+test('deliveries returns the requested order fields and counts only its stored results', () => {
+  const { dataRoot, run } = setup('provider-beta');
+  const id = '0x' + 'ab'.repeat(32);
+  assert.equal(run(['check-count']).status, 0);
+  const db = openStore(storePath(dataRoot, 'provider-beta'));
+  const put = db.prepare('INSERT INTO deliveries (delivery_id, order_id, fields_json, ack_json) VALUES (?, ?, ?, ?)');
+  put.run('one', id, '["vendor_id"]', '{}');
+  put.run('two', 'another-order', '["different"]', '{}');
+  db.prepare('INSERT INTO results (delivery_id, result_json, opening_json) VALUES (?, ?, ?)').run('one', '{}', '{}');
+  db.close();
+  const r = run(['deliveries', id]);
+  assert.equal(r.status, 0);
+  assert.ok(r.stdout.trim() === JSON.stringify({ deliveries: [['vendor_id']], results: 1 }), 'order delivery summary');
+});
