@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cachePathFor, runMode } from '../scripts/outage.ts';
+import { cachePathFor, runMode, runnerSettled } from '../scripts/outage.ts';
 import { startRpcSwitch } from '../scripts/rpc-switch.ts';
 
 test('failover needs a newly written receipt cache and preserves the previous one on refusal', async () => {
@@ -51,3 +51,14 @@ for (const fault of ['none', 'child failure', 'empty file', 'directory']) {
     assert.ok(!readdirSync(out).some(name => name.startsWith('.cache-')), 'staged receipt remained');
   });
 }
+
+test('a settled result requires exactly one complete transaction hash string', () => {
+  const tx = '0x' + 'Ab'.repeat(32);
+  const check = (txHash: unknown) => runnerSettled({
+    status: 0, stdout: JSON.stringify({ scenario: 'order1', ok: true, txHash }),
+  });
+  assert.equal(check(tx), true, 'complete transaction missing');
+  for (const invalid of [[tx], 'prefix' + tx, tx + 'suffix']) {
+    assert.equal(check(invalid), false, 'invalid transaction accepted');
+  }
+});
