@@ -289,6 +289,7 @@ async function afterStaging(name: string, scenario: Scenario, manifest: Manifest
   // The buyer's side runs where the buyer key lives.
   const outcome = await at('buyer run-order', () => parseBuyerOutcome(answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId, '--keep-responses', ...(scenario.firstRequest ? ['--first-request', scenario.firstRequest.join(',')] : [])]))));
   function inspectHoldings() {
+    if (!scan(orderId, canonicalValue(invoice, 'vendor_id')).includes('value of vendor_id')) throw new Stop('scan missed the control value');
     if (!Array.isArray(outcome.responses) || outcome.responses.length === 0) throw new Stop('missing buyer responses');
     const store = run('docker', ['compose', 'exec', '-T', 'buyer-agent', 'sh', '-ec', 'cat /data/buyer/*']);
     if (!store) throw new Stop('empty buyer store');
