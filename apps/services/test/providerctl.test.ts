@@ -80,3 +80,12 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
     assert.equal(r.stderr.trim(), 'usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
   }
 });
+
+test('a malformed deliveries order is refused before opening the store', () => {
+  const { run, dataRoot } = setup('provider-beta');
+  const r = run(['deliveries', 'private-marker']);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'providerctl: deliveries needs an order id');
+  assert.equal(r.stdout, '');
+  assert.equal(existsSync(storePath(dataRoot, 'provider-beta')), false, 'refusal created a store');
+});
