@@ -7,15 +7,13 @@
 // transaction hash). The world's clock starts at T0, so the chain's time moves forward to T0 when it
 // settles: run it after every other settlement on that chain.
 
-import { publishSet } from '../src/chain/outputs.ts';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { saveRunFiles } from '../src/chain/outputs.ts';
 import { parseArgs } from 'node:util';
 import { createPublicClient, createTestClient, http, type Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { deployLocal, localDevAccount } from '../src/chain/contracts.ts';
-import type { Manifest } from '../src/chain/manifest.ts';
+import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -29,7 +27,7 @@ const rpcUrl = values.rpc;
 let manifest: Manifest | undefined;
 const w = await startWorld({
   deployVault: async (pinned) => {
-    manifest = await deployLocal(rpcUrl, CONTRACTS_OUT, pinned);
+    manifest = { ...(await deployLocal(rpcUrl, CONTRACTS_OUT, pinned)), providers: pinsOf(pinned) };
     return manifest.settlementVault;
   },
 });
@@ -52,11 +50,11 @@ try {
   await testClient.mine({ blocks: 1 });
   const s = await settle({ rpcUrl, manifest: manifest!, vaultAbi, account: localDevAccount(31337), bundle: out.bundle });
 
-  mkdirSync(values.out, { recursive: true });
-  publishSet([
-    [join(values.out, 'rogue-authority-bundle.json'), `${JSON.stringify(out.bundle, null, 2)}\n`],
-    [join(values.out, 'rogue-authority-settlement.json'), `${JSON.stringify({ orderId, settlementVault: manifest!.settlementVault, txHash: s.txHash }, null, 2)}\n`],
-  ]);
+  const published = saveRunFiles(values.out, {
+    'rogue-authority-bundle.json': `${JSON.stringify(out.bundle, null, 2)}\n`,
+    'rogue-authority-settlement.json': `${JSON.stringify({ orderId, settlementVault: manifest!.settlementVault, txHash: s.txHash }, null, 2)}\n`,
+  });
+  if (!published.flushed) throw new Error('the rogue run files were published but not flushed');
   console.log(JSON.stringify({ orderId, settlementVault: manifest!.settlementVault, txHash: s.txHash }));
 } finally {
   w.close();
