@@ -19,8 +19,8 @@ const hex = (t: string) => stringToHex(t).slice(2);
 
 test('every line item leaf, whatever its type, is a needle of its own', () => {
   const needles = invoiceValueNeedles(withItem({ description: 'Refrigerated pallet haul', quantity: 1200, unit_price: '6150.25' }));
-  for (const [label, text] of [['description', 'Refrigerated pallet haul'], ['quantity', '1200'], ['unit_price', '6150.25']]) {
-    assert.ok(needles.some((n) => n.label === `value of line_items[0].${label}` && n.text === text), `line item ${label}`);
+  for (const [entry, text] of [[0, 'Refrigerated pallet haul'], [1, '1200'], [2, '6150.25']] as const) {
+    assert.ok(needles.some((n) => n.label === `value of line_items[0] entry ${entry}` && n.text === text), `line item entry ${entry}`);
   }
 });
 
@@ -46,17 +46,18 @@ test('a value holding quotation marks is found inside JSON, where it is escaped,
 
 test('a number leaf is found as text and as hex', () => {
   const needles = invoiceValueNeedles(withItem({ description: 'Refrigerated pallet haul', quantity: 1200, unit_price: '6150.25' }));
-  const q = needles.filter((n) => n.label === 'value of line_items[0].quantity');
-  assert.deepEqual(findLeaks(`${filler}1200${filler}`, q), [{ label: 'value of line_items[0].quantity', form: 'text' }]);
-  assert.deepEqual(findLeaks(`${filler}${hex('1200')}${filler}`, q), [{ label: 'value of line_items[0].quantity', form: 'hex' }]);
+  const q = needles.filter((n) => n.label === 'value of line_items[0] entry 1');
+  assert.deepEqual(findLeaks(`${filler}1200${filler}`, q), [{ label: 'value of line_items[0] entry 1', form: 'text' }]);
+  assert.deepEqual(findLeaks(`${filler}${hex('1200')}${filler}`, q), [{ label: 'value of line_items[0] entry 1', form: 'hex' }]);
 });
 
 for (const [what, item, label] of [
-  ['a one-digit quantity', { description: 'Refrigerated pallet haul', quantity: 3, unit_price: '6150.25' }, 'value of line_items[0].quantity'],
-  ['a Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', hazardous: false }, 'value of line_items[0].hazardous'],
-  ['a true Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', insured: true }, 'value of line_items[0].insured'],
-  ['a null leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: null }, 'value of line_items[0].unit_price'],
-  ['a three-character string', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6.5' }, 'value of line_items[0].unit_price'],
+  ['a one-digit quantity', { description: 'Refrigerated pallet haul', quantity: 3, unit_price: '6150.25' }, 'value of line_items[0] entry 1'],
+  ['a Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', hazardous: false }, 'value of line_items[0] entry 3'],
+  ['a true Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', insured: true }, 'value of line_items[0] entry 3'],
+  ['a null leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: null }, 'value of line_items[0] entry 2'],
+  ['a three-character string', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6.5' }, 'value of line_items[0] entry 2'],
+  ['a short value under a key that is an invoice value', { 'Harbourline Cartage Ltd': 'x', description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25' }, 'value of line_items[0] entry 0'],
 ] as const) {
   test(`an invoice holding ${what} is refused as unscannable, naming the leaf and not its value`, () => {
     const bad = withItem(item as Record<string, unknown>);
@@ -64,6 +65,14 @@ for (const [what, item, label] of [
     assert.throws(() => invoiceValueNeedles(bad), (err: unknown) => err instanceof UnscannableInvoice && err.labels.length === 1 && err.labels[0] === label);
   });
 }
+
+test('no needle label and no refusal message carries a key taken from the invoice', () => {
+  const key = 'Harbourline Cartage Ltd';
+  const keyed = withItem({ [key]: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25' });
+  assert.ok(invoiceValueNeedles(keyed).every((n) => !n.label.includes(key)));
+  const short = withItem({ [key]: 'x', quantity: '3 pallets', unit_price: '6150.25' });
+  assert.throws(() => invoiceValueNeedles(short), (err: unknown) => err instanceof UnscannableInvoice && !err.message.includes(key));
+});
 
 test('the scenario invoice is scannable, and text that holds none of its values gives no hit', () => {
   assert.deepEqual(unscannableLeaves(invoice), []);

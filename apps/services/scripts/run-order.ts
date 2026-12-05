@@ -1,5 +1,5 @@
 // CLI order runner, run on the host beside the compose stack:
-//   node scripts/run-order.ts <order1|order4> [--rpc URL] [--manifest PATH] [--contracts-out DIR]
+//   node scripts/run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR]
 //                             [--invoice PATH] [--out DIR]
 // Sets the provider quote policies and the bank policy for the scenario, creates the order inside
 // vault-release, runs the buyer inside buyer-agent, checks the outcome, settles the five records on
@@ -8,20 +8,23 @@
 // are inputs; the relayer key is RELAYER_PRIVATE_KEY, or the local development account on chain 31337
 // only.
 //
-// The invoice is read, checked as the vault reads it (every value encodable, so no unpaired
-// surrogate), checked to be scannable by the leak scanner, and sent to the vault as the JSON of that
-// checked invoice. Every container answer is read as JSON and checked before the run goes on. Each
-// policy is set and then read back with show-policy and compared field by field with the policy set;
-// an answer to set-policy that is lost or unusable is never read as "nothing was written": the read-
-// back decides, and the stop names what it found. Each acknowledgement is compared field by field
-// with what was set. The buyer's answer is checked for its full shape (src/buyer/outcome.ts) before
-// any field is used. Every check that does not need the chain (the winner, taken from the signed
-// acceptance and the manifest's pins, the fee, the created order, the signed records' payout and
-// fee, an audit bundle with no invoice value, calldata with no needle) runs before settleOrder is
-// sent; the read-back checks run after. The run files are written only when every check passes, into
-// a new directory renamed into place; a failed flush after the rename is reported as such, exit 1. An
-// error is reported as `run-order <scenario>: <step>: <reason>`, where the reason never quotes a
-// container's output, the invoice, or an RPC answer.
+// The invoice is read, refused if any number in it does not read back exactly, checked as the vault
+// reads it (every value encodable, so no unpaired surrogate), checked to be scannable by the leak
+// scanner, and sent to the vault as the JSON of that checked invoice. Every container answer is read
+// as JSON and checked before the run goes on. Each policy is set and then read back with show-policy
+// and compared field by field with the policy set; an answer to set-policy that is lost or unusable
+// is never read as "nothing was written": the read-back decides, and the stop names what it found. A
+// provider's acknowledgement must be the policy set, field by field; the bank's must name exactly
+// the policy file bankctl writes. The buyer's answer is checked for its full shape
+// (src/buyer/outcome.ts) before any field is used. Before settleOrder is sent, the bundle and the
+// manifest must pass verifyctl's Stages 1 and 2 (src/chain/run-checks.ts), and the winner, the fee,
+// the created order, an audit bundle with no invoice value and calldata with no needle are checked;
+// the read-back checks run after. The run files are written only when every check passes, into a new
+// directory published only if nothing is at its path; a failed flush after that is reported as such,
+// exit 1. An error is reported as `run-order <scenario>: <step>: <reason>`, where the reason never
+// quotes a container's output, the invoice, an RPC answer or an argument. An unknown option, a
+// second positional argument or an --rpc that is not an http or https URL exits 2 with the usage
+// line.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -41,6 +44,8 @@ import { parseInvoice } from '../src/vault/orders.ts';
 
 const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 const BANK_POLICY = { allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 };
+/** The bank policy file bankctl writes in the vault-release container (DATA_DIR=/data, docker/Dockerfile). */
+const BANK_POLICY_FILE = '/data/vault/bank-policy.json';
 const SCENARIOS = {
   order1: {
     alpha: { fee: '2000000', requiredFields: [...invoiceFields], quoteTtlSeconds: 600 },
@@ -55,21 +60,30 @@ const SCENARIOS = {
 } as const;
 
 const root = resolve(import.meta.dirname, '../../..');
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
-    manifest: { type: 'string', default: resolve(root, 'deployment-manifest.anvil.json') },
-    'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
-    invoice: { type: 'string', default: resolve(import.meta.dirname, '../scenarios/invoice.json') },
-    out: { type: 'string', default: resolve(import.meta.dirname, '../out') },
-  },
-});
-const name = positionals[0];
-if (name !== 'order1' && name !== 'order4') {
-  console.error('usage: run-order.ts <order1|order4> [--rpc URL] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]');
+const USAGE = 'usage: run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+/** Exits 2 with the usage line; the arguments given are never printed. */
+function usage(): never {
+  console.error(USAGE);
   process.exit(2);
 }
+let parsed;
+try {
+  parsed = parseArgs({
+    allowPositionals: true,
+    options: {
+      rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
+      manifest: { type: 'string', default: resolve(root, 'deployment-manifest.anvil.json') },
+      'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
+      invoice: { type: 'string', default: resolve(import.meta.dirname, '../scenarios/invoice.json') },
+      out: { type: 'string', default: resolve(import.meta.dirname, '../out') },
+    },
+  });
+} catch {
+  usage();
+}
+const { values, positionals } = parsed;
+const name = positionals[0];
+if ((name !== 'order1' && name !== 'order4') || positionals.length !== 1 || !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
 const scenario = SCENARIOS[name];
 
 /** A stop whose reason is safe to print: it names a step and a cause, never a value. */
@@ -124,11 +138,18 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {
     throw new Stop('the file cannot be read');
   }
   let raw: unknown;
+  let inexact = false;
   try {
-    raw = JSON.parse(text);
+    // A number whose source text is not what the number reads back as (an integer beyond 2^53, a
+    // trailing zero, an exponent) would reach the vault as another value; it is refused.
+    raw = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
+      if (typeof value === 'number' && context?.source !== JSON.stringify(value)) inexact = true;
+      return value;
+    });
   } catch {
     throw new Stop('the file is not JSON');
   }
+  if (inexact) throw new Stop('the file holds a number that does not read back exactly');
   let invoice: Invoice;
   try {
     invoice = parseInvoice(raw);
@@ -195,10 +216,7 @@ async function main(): Promise<number> {
     );
   }
   await at('bank set-policy', () =>
-    setPolicy('vault-release', 'src/vault/bankctl.ts', BANK_POLICY, (a) => {
-      const keys = Object.keys(a);
-      return keys.length === 1 && keys[0] === 'policyFile' && typeof a.policyFile === 'string' && /^\/\S+\.json$/.test(a.policyFile);
-    }),
+    setPolicy('vault-release', 'src/vault/bankctl.ts', BANK_POLICY, (a) => sorted(a) === sorted({ policyFile: BANK_POLICY_FILE })),
   );
   const orderId = await at('create-order', () => {
     const id = answer(compose('vault-release', ['src/vault/bankctl.ts', 'create-order'], invoiceText)).orderId;
