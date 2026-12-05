@@ -108,6 +108,7 @@ function viaStub(answer: typeof stubAnswer): () => void {
 // Every integer field of every signed record type, read from recordTypes: its least and greatest
 // values are signed and parsed from the wire; the value one below and one above are refused by the
 // signing check and by the wire parser. Types of up to 48 bits are numbers, wider ones bigints.
+// Every uint64 field is a time, so its greatest value is MAX_SECONDS, not 2^64 - 1.
 const integerFields = (Object.keys(recordTypes) as RecordName[]).flatMap((record) =>
   (recordTypes[record] as unknown as Array<{ name: string; type: string }>)
     .filter((f) => /^u?int[0-9]+$/.test(f.type))
@@ -132,12 +133,14 @@ test('the integer fields read from recordTypes include QuoteEnvelope.requiredFie
     assert.ok(names.includes(expected), `${expected} missing from ${names.join(', ')}`);
   }
   assert.equal(integerFields.filter((f) => f.signed).length, 0, 'a signed integer type would need its own bounds');
+  const notTimes = integerFields.filter((f) => f.type === 'uint64' && !/(At|Expiry|^expiry)$/.test(f.name));
+  assert.deepEqual(notTimes, [], 'a uint64 field that is not a time would need its own bound');
 });
 
 for (const f of integerFields) {
   test(`${f.record}.${f.name} (${f.type}): both endpoints sign and parse; one below and one above are refused by the signing check and the wire parser`, () => {
     const lo = f.signed ? -(1n << BigInt(f.bits - 1)) : 0n;
-    const hi = f.signed ? (1n << BigInt(f.bits - 1)) - 1n : (1n << BigInt(f.bits)) - 1n;
+    const hi = f.signed ? (1n << BigInt(f.bits - 1)) - 1n : f.type === 'uint64' ? MAX_SECONDS : (1n << BigInt(f.bits)) - 1n;
     const asValue = (v: bigint) => (f.bits <= 48 ? Number(v) : v);
     const message = (v: bigint) => ({ ...zeroMessage(f.record), [f.name]: asValue(v) }) as never;
     for (const v of [lo, hi]) {
@@ -265,7 +268,7 @@ test('POST /orders/{orderId}/result with the clock out of range: 503 CLOCK_OUT_O
   assert.equal(ok.status, 200, `control: in range, the status is recorded: ${ok.text}`);
 });
 
-test('createOrder with the clock at -10, -1 or 2^63 throws and stores nothing; at 0 and 2^63 - 1 it signs a Mandate', () => {
+test('createOrder with the clock at -10, -1 or 2^63 throws and stores nothing; at 0 and at 2^63 - 1 less the TTL it signs a Mandate', () => {
   const policy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: Number.MAX_SAFE_INTEGER });
   const create = (t: bigint) =>
     createOrder({ db: w.vaultDb, clock: manualClock(t), domain: w.domain, buyerAgent: w.pinned.buyerAgent, bankKey: w.keys.bank }, policy, parseInvoice(fixture.invoice));
@@ -274,7 +277,7 @@ test('createOrder with the clock at -10, -1 or 2^63 throws and stores nothing; a
     assert.throws(() => create(t), Error, `clock ${t}`);
     assert.deepEqual(storeChange(before, w.snapshot()), {}, `clock ${t}: storage changed`);
   }
-  for (const t of [0n, MAX_SECONDS]) {
+  for (const t of [0n, MAX_SECONDS - BigInt(Number.MAX_SAFE_INTEGER)]) {
     const { orderId } = create(t);
     const m = readOrder(w.vaultDb, orderId)!.mandate.message;
     assert.deepEqual([m.issuedAt, m.expiry], [t, t + BigInt(Number.MAX_SAFE_INTEGER)], `clock ${t}`);

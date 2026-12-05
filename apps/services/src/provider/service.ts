@@ -14,7 +14,7 @@ import {
   type VerificationResult,
 } from '@euthyna/shared';
 import { bytesToHex, type Hex } from 'viem';
-import { ClockOutOfRange, MAX_SECONDS, MIN_SECONDS, readClock, type Clock } from '../clock.ts';
+import { ClockOutOfRange, readClock, withinSeconds, type Clock } from '../clock.ts';
 import type { Pinned, ProviderIdentity } from '../config.ts';
 import { commitmentFromLeaves, isFieldName, leafFor, type FieldValue } from '../records/leaves.ts';
 import { digestOf, fitsUint, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
@@ -82,8 +82,8 @@ export const CHECK_INPUTS: readonly FieldName[] = ['vendor_id', 'payee_account_r
 /**
  * Parses a quote policy and checks every numeric field against the signed type it is written into:
  * fee is the QuoteEnvelope's uint256 fee; quoteTtlSeconds is a positive safe integer. With `now`
- * given, now (the quotedAt) must lie in MIN_SECONDS..MAX_SECONDS and quoteExpiry = now +
- * quoteTtlSeconds must fit the QuoteEnvelope's uint64.
+ * given, now (the quotedAt) and quoteExpiry = now + quoteTtlSeconds must both lie in
+ * MIN_SECONDS..MAX_SECONDS, checked before anything is signed.
  */
 export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
@@ -99,11 +99,9 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
   if (typeof p.quoteTtlSeconds !== 'number' || !Number.isSafeInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
   }
-  if (now !== undefined && (now < MIN_SECONDS || now > MAX_SECONDS)) {
-    throw new Error('policy clock must be within the supported range');
-  }
-  if (now !== undefined && !fitsUint('uint64', now + BigInt(p.quoteTtlSeconds))) {
-    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry within uint64');
+  if (now !== undefined && !withinSeconds(now)) throw new Error('policy clock must be within the supported range');
+  if (now !== undefined && !withinSeconds(now + BigInt(p.quoteTtlSeconds))) {
+    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry at or below 2^63 - 1');
   }
   return {
     fee: BigInt(p.fee),
