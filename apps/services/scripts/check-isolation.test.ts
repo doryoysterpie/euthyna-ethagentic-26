@@ -37,13 +37,21 @@ const HELD: Record<Service, string> = {
   'provider-beta': `PROVIDER_SIGNER_PRIVATE_KEY=${addr(5)}`,
 };
 
-// The stub reads command output and status from files in the fixture.
+// The stub reads command output and status from files in the fixture. The running vault-release
+// container was created from fixture-image; the service's tag now names another image, which the
+// stub refuses to run.
 const STUB = `#!/bin/sh
-if [ "$*" = "compose images -q vault-release" ]; then
+if [ "$*" = "compose ps -q vault-release" ]; then
+  cat "$STUB_DIR/container-id"
+  exit "$(cat "$STUB_DIR/container-status")"
+elif [ "$*" = "inspect --format {{.Image}} fixture-container" ]; then
   cat "$STUB_DIR/image-id"
   exit "$(cat "$STUB_DIR/image-status")"
+elif [ "$*" = "compose images -q vault-release" ]; then
+  echo retagged-image
 elif [ "$1" = run ]; then
   touch "$STUB_DIR/scan-started"
+  printf '%s' "$7" > "$STUB_DIR/scan-image"
   [ "$2 $3 $4 $5 $6 $7" = "--rm --network none --user 0:0 fixture-image" ] || exit 2
   image_scan=yes
   svc=vault-release; shift 7
@@ -85,6 +93,8 @@ function fixture(): { root: string; stub: string } {
   const root = mkdtempSync(join(tmpdir(), 'isolation-'));
   const stub = join(root, 'stub');
   mkdirSync(stub);
+  writeFileSync(join(stub, 'container-id'), 'fixture-container');
+  writeFileSync(join(stub, 'container-status'), '0');
   writeFileSync(join(stub, 'image-id'), 'fixture-image');
   writeFileSync(join(stub, 'image-status'), '0');
   writeFileSync(join(stub, 'docker'), STUB);
@@ -314,14 +324,21 @@ test('the disposable image scan covers restricted system paths and names an unre
   assert.deepEqual(unreadable.fail, ['FAIL  image: cannot inspect ' + shadow]);
 }));
 
-for (const failure of ['nonzero', 'empty']) {
-  test(`a ${failure} image lookup fails before the scan starts`, withFixture((root, stub) => {
-    writeFileSync(join(stub, failure === 'empty' ? 'image-id' : 'image-status'), failure === 'empty' ? '' : '7');
-    const result = check(root, stub);
-    assert.equal(result.status, 1);
-    assert.deepEqual(result.fail, ['FAIL  image: the PEM scan failed or printed nothing']);
-    assert.equal(existsSync(join(stub, 'scan-started')), false);
-  }));
+test('the scan runs on the image the running vault-release container was created from, while the service tag names another image', withFixture((root, stub) => {
+  assert.equal(check(root, stub).status, 0);
+  assert.equal(readFileSync(join(stub, 'scan-image'), 'utf8'), 'fixture-image');
+}));
+
+for (const lookup of ['container', 'image'] as const) {
+  for (const failure of ['nonzero', 'empty']) {
+    test(`a ${failure} ${lookup} lookup fails before the scan starts`, withFixture((root, stub) => {
+      writeFileSync(join(stub, failure === 'empty' ? `${lookup}-id` : `${lookup}-status`), failure === 'empty' ? '' : '7');
+      const result = check(root, stub);
+      assert.equal(result.status, 1);
+      assert.deepEqual(result.fail, ['FAIL  image: the PEM scan failed or printed nothing']);
+      assert.equal(existsSync(join(stub, 'scan-started')), false);
+    }));
+  }
 }
 
 function stackInstructions(): string {

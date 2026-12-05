@@ -136,7 +136,10 @@ for (const [path, bodies, pkg] of out) {
   else if (pkg !== "") console.log(`VECTOR ${p} ${bodies} ${pkg}`);
   else console.log(`KEY ${p} ${bodies}`);
 }'
-if capture docker compose images -q vault-release &&
+# The scan runs on the image the running vault-release container was created from, read from that
+# container, not on whatever image the service's tag names now.
+if capture docker compose ps -q vault-release &&
+   capture docker inspect --format '{{.Image}}' "$OUT" &&
    capture docker run --rm --network none --user 0:0 "$OUT" node --input-type=module -e "$PEM_SCAN"; then
   complete=1
   while IFS= read -r record; do
