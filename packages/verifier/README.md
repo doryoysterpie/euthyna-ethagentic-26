@@ -10,6 +10,12 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
+The verifier tests use `forge`, `cast` and `anvil` from Foundry. From `packages/verifier`, install the contract dependencies before running the suite.
+
+```bash
+(cd ../../contracts && forge soldeer install) && pnpm test
+```
+
 ## Read the pinned evidence
 
 ```bash

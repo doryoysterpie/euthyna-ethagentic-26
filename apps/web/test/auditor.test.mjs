@@ -14,8 +14,8 @@ const evidenceDir = process.env.AUDITOR_TEST_EVIDENCE_DIR ?? 'test/fixtures/anvi
 const evidence = (name) => readFile(evidenceDir + '/' + name, 'utf8')
 let site, origin, browser, context, node, manifest, settlements, urls, localRpc
 const requests = []
-async function open() {
-  const page = await context.newPage()
+async function open(ctx = context) {
+  const page = await ctx.newPage()
   await page.goto(origin + prefix + '/auditor/')
   return page
 }
@@ -250,8 +250,12 @@ async function tabKey(page) {
 }
 
 test('keyboard reaches and operates every auditor control', async () => {
-  const page = await open()
+  const keyboard = await browser.newContext({ serviceWorkers: 'block' })
   try {
+    logRequests(keyboard, requests)
+    if (browser.browserType().name() === 'chromium')
+      await keyboard.grantPermissions(['clipboard-write'], { origin })
+    const page = await open(keyboard)
     await ready(page, 'order1', 'order1.json')
     const nextControl = await tabKey(page)
     async function tabTo(control) {
@@ -304,7 +308,7 @@ test('keyboard reaches and operates every auditor control', async () => {
       await expect(copy.locator('..').getByRole('status')).toHaveText('Copied')
     }
   } finally {
-    await page.close()
+    await keyboard.close()
   }
 })
 

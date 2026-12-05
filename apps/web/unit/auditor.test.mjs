@@ -98,6 +98,44 @@ test('settlement hashes must be JSON strings even when an array contains a valid
   }
 })
 
+test('cancellation while reading the bundle stops before RPC verification', async () => {
+  const controller = new AbortController()
+  const reason = new Error('cancelled during bundle read')
+  fetchFile.mockResolvedValueOnce({
+    ok: true,
+    text: async () => {
+      controller.abort(reason)
+      return 'bundle'
+    },
+  })
+  verify.mockResolvedValue({ stage3: { status: 'PASS' } })
+  await expect(inspect(evidence, 1, 'sample.json', controller.signal)).rejects.toBe(reason)
+  expect(verify.mock.calls.length, 'RPC calls after cancellation').toBe(0)
+})
+
+test('cancellation during RPC verification stops before returning the report', async () => {
+  const controller = new AbortController()
+  const reason = new Error('cancelled during verification')
+  files['sample.json'] = 'bundle'
+  verify.mockImplementationOnce(async () => {
+    controller.abort(reason)
+    return { stage3: { status: 'PASS' } }
+  })
+  await expect(inspect(evidence, 1, 'sample.json', controller.signal)).rejects.toBe(reason)
+  expect(verify).toHaveBeenCalledTimes(1)
+})
+
+test('RPC verification receives the caller’s abort signal', async () => {
+  const { signal } = new AbortController()
+  files['sample.json'] = 'bundle'
+  verify.mockResolvedValueOnce({ stage3: { status: 'PASS' } })
+  await inspect(evidence, 1, 'sample.json', signal)
+  expect(verify).toHaveBeenCalledTimes(1)
+  const options = verify.mock.calls[0][2]
+  expect(options.mode).toBe('rpc')
+  expect(options.signal, 'RPC verification signal').toBe(signal)
+})
+
 test('live reports use the selected sample and order transaction without reading a cache', async () => {
   files['sample.json'] = 'signed bytes'
   for (const [n, tx] of [
