@@ -17,7 +17,7 @@
 
 import { spawn } from 'node:child_process';
 import { basename, join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { startRpcSwitch, type EndpointView, type RpcSwitch } from './rpc-switch.ts';
 
@@ -92,6 +92,8 @@ export const cachePathFor = (input: OutageInput) => join(input.out, `${basename(
 export async function runMode(sw: RpcSwitch, mode: OutageMode, input: OutageInput): Promise<OutageResult> {
   mkdirSync(input.out, { recursive: true });
   const cache = cachePathFor(input);
+  const pending = mode === 'failover' ? mkdtempSync(join(input.out, '.cache-')) : undefined;
+  const next = pending && join(pending, 'receipt.json');
   const base = ['verify', '--manifest', input.manifest, '--bundle', input.bundle, '--tx', input.tx];
   const viaSwitch = sw.urls.flatMap((u) => ['--rpc', u]);
   let chain: string[];
@@ -99,28 +101,36 @@ export async function runMode(sw: RpcSwitch, mode: OutageMode, input: OutageInpu
     sw.set(1, 'down');
     sw.set(2, 'stall');
     sw.set(3, 'up');
-    chain = [...viaSwitch, '--save-cache', cache];
+    chain = [...viaSwitch, '--save-cache', next!];
   } else {
     sw.set('all', 'down');
     chain = mode === 'cached' ? ['--cache', cache] : viaSwitch;
   }
-  const before = sw.view();
-  // verifyctl runs as a child process, so the switch in this process keeps answering meanwhile.
-  const { status, stdout, stderr } = await spawnAsync(process.execPath, [input.verifyctl, ...base, ...chain]);
-  const after = sw.view();
-  let report: { stage1: Stage; stage2: Stage; stage3: Stage; statusLines: string[] };
   try {
-    report = JSON.parse(stdout);
-  } catch {
-    throw new Error(`verifyctl printed no report in mode ${mode} (exit ${status}, ${stderr === '' ? 'nothing' : 'text'} on stderr)`);
+    const before = sw.view();
+    // verifyctl runs as a child process, so the switch in this process keeps answering meanwhile.
+    const { status, stdout, stderr } = await spawnAsync(process.execPath, [input.verifyctl, ...base, ...chain]);
+    const after = sw.view();
+    let report: { stage1: Stage; stage2: Stage; stage3: Stage; statusLines: string[] };
+    try {
+      report = JSON.parse(stdout);
+    } catch {
+      throw new Error(`verifyctl printed no report in mode ${mode} (exit ${status}, ${stderr === '' ? 'nothing' : 'text'} on stderr)`);
+    }
+    if (next && status === 0) {
+      if (!existsSync(next) || !statSync(next).isFile() || statSync(next).size === 0) throw new Error('receipt cache was not saved');
+      renameSync(next, cache);
+    }
+    return {
+      mode,
+      endpoints: after.map((e, i) => ({ ...e, tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded })),
+      stages: [report.stage1, report.stage2, report.stage3],
+      statusLines: report.statusLines,
+      exitCode: status,
+    };
+  } finally {
+    if (pending) rmSync(pending, { recursive: true, force: true });
   }
-  return {
-    mode,
-    endpoints: after.map((e, i) => ({ ...e, tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded })),
-    stages: [report.stage1, report.stage2, report.stage3],
-    statusLines: report.statusLines,
-    exitCode: status,
-  };
 }
 
 function spawnAsync(cmd: string, args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {

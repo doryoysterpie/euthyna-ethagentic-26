@@ -2,6 +2,7 @@
 // exists and has the listed SHA-256, every file in the directory is listed once, every entry names
 // the index's network and chain, and no file listed as missing is present.
 
+import { checkLog, checkSummary, optionalEvidence, requiredEvidence } from '../scripts/evidence-policy.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -25,7 +26,7 @@ test('every file listed in INDEX.json exists and has its listed SHA-256', () => 
   for (const entry of index.files) {
     assert.ok(existsSync(join(DIR, entry.file)), `${entry.file} is listed but absent`);
     assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.file}: listed hash is not SHA-256 hex`);
-    assert.equal(sha(entry.file), entry.sha256, `${entry.file}: contents differ from the listed SHA-256`);
+    assert.ok(sha(entry.file) === entry.sha256, `${entry.file}: contents differ from the listed SHA-256`);
   }
 });
 
@@ -46,4 +47,15 @@ test('every entry names the network and chain of the index', () => {
     assert.equal(entry.network, index.network, entry.file);
     assert.equal(entry.chainId, index.chainId, entry.file);
   }
+});
+
+test('the frozen cases and parts equal the current acceptance plan', () => {
+  const report = JSON.parse(readFileSync(join(DIR, 'acceptance-summary.json'), 'utf8'));
+  checkSummary(report.summary);
+  checkLog(readFileSync(join(DIR, 'pnpm-test-acceptance.txt'), 'utf8'));
+});
+
+test('the index contains all required files and only the allowed missing entries', () => {
+  assert.deepEqual(index.files.map(f => f.file).sort(), [...requiredEvidence].sort());
+  assert.deepEqual(index.missing, optionalEvidence);
 });
