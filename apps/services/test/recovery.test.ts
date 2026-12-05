@@ -14,6 +14,7 @@ import { localDevAccount } from '../src/chain/contracts.ts';
 import type { WireAuditBundle } from '../src/buyer/flow.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
 import { checkCount } from '../src/provider/store.ts';
+import { readOrder } from '../src/vault/orders.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
 import { startAnvil, vaultAbi, type Chain } from './anvil.ts';
@@ -108,7 +109,8 @@ const toBeta = (since: number, what?: string) => beta.forwarded.slice(since).fil
 
 /** Settles the order from its signed records and returns what beta's payout address received. */
 async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { result: unknown; opening: { verdictCode: number; resultOutcomeSalt: Hex } }) {
-  // Settlement reads the five signed records only; the mandate opening here is a placeholder.
+  const order = readOrder(w.vaultDb, o.orderId);
+  assert.ok(order, 'missing stored mandate opening');
   const bundle: WireAuditBundle = {
     records: {
       mandate: o.body.mandate as WireAuditBundle['records']['mandate'],
@@ -121,7 +123,7 @@ async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { 
       result: verified.result as WireAuditBundle['records']['result'],
     },
     openings: {
-      mandate: { allowedNames: ALLOWED, mandatePolicySalt: `0x${'00'.repeat(32)}` },
+      mandate: { allowedNames: order.allowedFields, mandatePolicySalt: order.mandatePolicySalt },
       alpha: { requiredNames: o.qa.opening.requiredFields, quoteFieldsSalt: o.qa.opening.quoteFieldsSalt },
       beta: { requiredNames: o.qb.opening.requiredFields, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt },
       result: verified.opening,
@@ -220,7 +222,7 @@ test('T9d: the first /deliver never reaches the provider and the mandate expires
       settleOnce(o, row.receiptJson, row.ackJson, {
         result: null, opening: { verdictCode: 0, resultOutcomeSalt: zeroHash },
       }),
-      { message: 'ReleaseReceipt: not a signed record' },
+      { message: 'deliveryAck: expected object' },
     );
     assert.equal(await chain.balanceOf(payout), balanceBefore, 'no payment');
   } finally {
