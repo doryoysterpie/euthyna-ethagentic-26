@@ -5,7 +5,8 @@
 // and passing its check: a file planted or changed during the call, or a manifest that reads back as
 // another deployment, is a failure. A directory flush that fails is reported as published and not
 // flushed. A writer under a file-size limit, or under a directory that takes no new entry, exits
-// nonzero and every other directory reads as before.
+// nonzero and every other directory reads as before. A failed call removes the files it created and
+// the directory it created, which is removed only if nothing else is in it.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,7 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { chainEnvText, saveRunFiles, writeDeployOutputs } from '../src/chain/outputs.ts';
+import { chainEnvText, fillDeployment, releaseDirectory, reserveDeployment, saveRunFiles, writeDeployOutputs } from '../src/chain/outputs.ts';
 
 const outputs = resolve(import.meta.dirname, '..', 'src', 'chain', 'outputs.ts');
 const MANIFEST = { chainId: 31337, settlementVault: '0x00000000000000000000000000000000000000AA' };
@@ -71,13 +72,40 @@ test('writeDeployOutputs leaves every other deployment directory as it was', () 
   assert.deepEqual(readdirSync(r0).sort(), [NAME, '31337-0xother'].sort());
 });
 
-test('writeDeployOutputs when a file appears in the directory during the call: a failure, and that file is left as it was', () => {
+test('writeDeployOutputs when a file appears in the directory during the call: a failure; the files it wrote are removed and the planted file is left as it was', () => {
   const r0 = root();
   assert.throws(
     () => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { step: (what) => { if (what === 'flushed') writeFileSync(join(r0, NAME, 'extra'), 'planted\n'); } }),
     /^Error: the directory read back does not hold exactly the files written$/,
   );
-  assert.equal(read(join(r0, NAME, 'extra')), 'planted\n');
+  assert.deepEqual(snapshot(join(r0, NAME)), { extra: 'planted\n' });
+});
+
+test('writeDeployOutputs failing once manifest.json is written, before chain.env: nothing is left in the deployments directory', () => {
+  const r0 = root();
+  assert.throws(
+    () => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { step: (what) => { if (what === 'wrote manifest.json') throw new Error('stopped after the manifest'); } }),
+    /^Error: stopped after the manifest$/,
+  );
+  assert.deepEqual(readdirSync(r0), []);
+});
+
+test('a reserved deployment directory filled for another deployment: refused, and the reserved directory is removed', () => {
+  const r0 = root();
+  const dir = reserveDeployment(r0, MANIFEST);
+  assert.throws(() => fillDeployment(dir, { ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` }, MANIFEST, readJson), /^Error: the deployment is not the one its directory was reserved for$/);
+  assert.deepEqual(readdirSync(r0), []);
+});
+
+test('releaseDirectory removes an empty reserved directory and leaves one holding a file', () => {
+  const r0 = root();
+  const empty = reserveDeployment(r0, MANIFEST);
+  releaseDirectory(empty);
+  assert.deepEqual(readdirSync(r0), []);
+  const held = reserveDeployment(r0, MANIFEST);
+  writeFileSync(join(held, 'kept'), 'kept\n');
+  releaseDirectory(held);
+  assert.deepEqual(snapshot(held), { kept: 'kept\n' });
 });
 
 test('writeDeployOutputs when a written file is changed during the call: a failure', () => {
@@ -86,6 +114,7 @@ test('writeDeployOutputs when a written file is changed during the call: a failu
     () => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { step: (what) => { if (what === 'flushed') writeFileSync(join(r0, NAME, 'chain.env'), chainEnvText({ ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` })); } }),
     /^Error: a file read back is not the file written$/,
   );
+  assert.deepEqual(readdirSync(r0), []);
 });
 
 for (const [what, reader] of [
@@ -93,8 +122,10 @@ for (const [what, reader] of [
   ['the manifest reads back as another vault', (t: string) => ({ ...readJson(t), settlementVault: `0x${'b'.repeat(40)}` })],
   ['the manifest reads back as another chain', (t: string) => ({ ...readJson(t), chainId: 1 })],
 ] as const) {
-  test(`writeDeployOutputs when ${what}: a failure`, () => {
-    assert.throws(() => writeDeployOutputs(root(), MANIFEST, MANIFEST, reader as (t: string) => { chainId: number; settlementVault: string }), /^Error: a file read back is not the file written$/);
+  test(`writeDeployOutputs when ${what}: a failure, and nothing is left`, () => {
+    const r0 = root();
+    assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, reader as (t: string) => { chainId: number; settlementVault: string }), /^Error: a file read back is not the file written$/);
+    assert.deepEqual(readdirSync(r0), []);
   });
 }
 
@@ -113,6 +144,7 @@ test('writeDeployOutputs under the file-size limit: exit nonzero with EFBIG, and
   assert.notEqual(r.status, 0, 'the write under the limit succeeded');
   assert.match(r.stderr, /EFBIG/);
   assert.deepEqual(snapshot(other.dir), before);
+  assert.deepEqual(readdirSync(r0), [`31337-0x${'c'.repeat(40)}`]);
 });
 
 test('writeDeployOutputs when the deployments directory takes no new entry: exit nonzero with EACCES, and nothing in it changes', () => {
@@ -168,12 +200,12 @@ test('saveRunFiles whose directory flush fails: reported as published and not fl
   assert.deepEqual(snapshot(dir), { 'a.json': 'x\n' });
 });
 
-test('saveRunFiles when a later file fails under the file-size limit: exit nonzero with EFBIG, and nothing beside the run directory', () => {
+test('saveRunFiles when a later file fails under the file-size limit: exit nonzero with EFBIG, and nothing is left', () => {
   const parent = mkdtempSync(join(tmpdir(), 'run-out-'));
   const dir = join(parent, 'order4-0x04');
   const files = JSON.stringify({ 'a.json': 'short\n', 'b.json': `${'x'.repeat(2048)}\n` });
   const r = child(`saveRunFiles(${JSON.stringify(dir)}, ${files});`, 1);
   assert.notEqual(r.status, 0, 'the long write past the limit succeeded');
   assert.match(r.stderr, /EFBIG/);
-  assert.deepEqual(readdirSync(parent), ['order4-0x04']);
+  assert.deepEqual(readdirSync(parent), []);
 });

@@ -4,8 +4,11 @@
 // Deploys MockUSDC and SettlementVault on a local Anvil chain (chain 31337 only), funds the vault with
 // 1,000 mUSDC, and writes the deployment manifest and chain.env (so the services sign records for the
 // deployed vault) into a new directory <out-root>/<chainId>-<vault>, which it creates itself: a
-// directory or file already at that path is refused. Both files are read back before the directory is
-// published. The directory's path is the only line printed on stdout; give it to Compose as
+// directory or file already at that path is refused. Before it sends any transaction it reads the
+// chain ID and the vault address the deployment will produce, and creates that directory; a refusal
+// there sends nothing. A deployment that fails, or produces another vault address, removes the empty
+// directory. Both files are read back before the directory is published, and a failed write removes
+// them and the directory. The directory's path is the only line printed on stdout; give it to Compose as
 // EUTHYNA_DEPLOYMENT_DIR and to the order runner as --deployment. A failed directory flush is reported
 // as published and not flushed, with exit 1. No argument is ever printed: a bad option exits 2 with the
 // usage line, and a failure names its step and the error's kind only.
@@ -13,9 +16,9 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadPinned } from '../src/config.ts';
-import { deployLocal } from '../src/chain/contracts.ts';
+import { deployLocal, predictLocalDeployment } from '../src/chain/contracts.ts';
 import { parseManifest, pinsOf } from '../src/chain/manifest.ts';
-import { writeDeployOutputs } from '../src/chain/outputs.ts';
+import { fillDeployment, releaseDirectory, reserveDeployment } from '../src/chain/outputs.ts';
 
 const root = resolve(import.meta.dirname, '../../..');
 const USAGE = 'usage: deploy-local.ts [--rpc http(s)://...] [--contracts-out DIR] [--addresses PATH] [--out-root DIR]';
@@ -52,6 +55,18 @@ try {
 } catch (err) {
   fail('reading --addresses', err);
 }
+let predicted;
+try {
+  predicted = await predictLocalDeployment(values.rpc);
+} catch (err) {
+  fail('reading the chain through --rpc', err);
+}
+let reserved: string;
+try {
+  reserved = reserveDeployment(resolve(values['out-root']), predicted);
+} catch (err) {
+  fail('creating the deployment directory under --out-root', err);
+}
 let manifest;
 try {
   manifest = await deployLocal(values.rpc, values['contracts-out'], {
@@ -60,13 +75,14 @@ try {
     buyerAgent: pinned.buyerAgent,
   });
 } catch (err) {
+  releaseDirectory(reserved);
   fail('the deployment through --rpc', err);
 }
 // The manifest also pins each provider's signer and payout recipient, the form verifyctl reads.
 const providers = pinsOf(pinned);
 let published;
 try {
-  published = writeDeployOutputs(resolve(values['out-root']), manifest, { ...manifest, providers }, parseManifest);
+  published = fillDeployment(reserved, manifest, { ...manifest, providers }, parseManifest);
 } catch (err) {
   fail('publishing the deployment outputs', err);
 }

@@ -42,7 +42,7 @@ test('a chain that cannot be reached: exit 1 with a fixed message naming --rpc, 
   const r = run(['--rpc', `http://user:${MARKER}@127.0.0.1:9/${MARKER}`]);
   assert.equal(r.status, 1);
   assert.equal(r.stdout, '');
-  assert.equal(r.stderr, 'deploy-local: the deployment through --rpc failed (HttpRequestError)\n');
+  assert.equal(r.stderr, 'deploy-local: reading the chain through --rpc failed (HttpRequestError)\n');
   assert.ok(!r.stderr.includes(MARKER) && !r.stderr.includes('127.0.0.1'), 'the URL was printed');
   assert.equal(r.wrote, false);
 });

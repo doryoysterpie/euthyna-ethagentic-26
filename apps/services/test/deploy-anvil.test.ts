@@ -4,15 +4,15 @@
 // is funded, and nothing is returned to publish. The real artifacts deploy and pass.
 
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createPublicClient, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { DeployedCodeMismatch, deployLocal, localDevAccount } from '../src/chain/contracts.ts';
+import { DeployedCodeMismatch, deployLocal, localDevAccount, predictLocalDeployment } from '../src/chain/contracts.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 let anvil: ChildProcess;
@@ -72,3 +72,53 @@ for (const [what, edit, said] of [
     assert.equal(await nonce(), before + 2, 'a transaction after the two deployments was sent');
   });
 }
+
+// deploy-local reads the chain ID and the vault address the deployment will produce, and creates the
+// deployment directory, before it sends any transaction: a bad --out-root sends nothing.
+const deployScript = resolve(import.meta.dirname, '..', 'scripts', 'deploy-local.ts');
+function deployRun(outRoot: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-run-'));
+  const addresses = join(dir, 'addresses.json');
+  const word = (c: string) => `0x${c.repeat(40)}`;
+  writeFileSync(addresses, JSON.stringify({ ...roles(), providers: { alpha: { signer: word('4'), payout: word('5') }, beta: { signer: word('6'), payout: word('7') } } }));
+  return spawnSync(process.execPath, [deployScript, '--rpc', rpcUrl, '--contracts-out', OUT, '--addresses', addresses, '--out-root', outRoot], { encoding: 'utf8' });
+}
+
+test('deploy-local with an --out-root that is a regular file: exit 1 naming the step, and the deployer nonce is unchanged', async () => {
+  const outRoot = join(mkdtempSync(join(tmpdir(), 'deploy-root-')), 'not-a-directory');
+  writeFileSync(outRoot, 'kept\n');
+  const before = await nonce();
+  const r = deployRun(outRoot);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^deploy-local: creating the deployment directory under --out-root failed \([A-Za-z]+\)\n$/);
+  assert.equal(await nonce(), before, 'a transaction was sent');
+  assert.equal(readFileSync(outRoot, 'utf8'), 'kept\n');
+});
+
+test('deploy-local whose deployment directory already exists: exit 1, the directory is left as it was, and the deployer nonce is unchanged', async () => {
+  const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+  const predicted = await predictLocalDeployment(rpcUrl);
+  const taken = join(outRoot, `${predicted.chainId}-${predicted.settlementVault.toLowerCase()}`);
+  mkdirSync(taken);
+  writeFileSync(join(taken, 'manifest.json'), 'old\n');
+  const before = await nonce();
+  const r = deployRun(outRoot);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, 'deploy-local: creating the deployment directory under --out-root failed (Error)\n');
+  assert.equal(await nonce(), before, 'a transaction was sent');
+  assert.deepEqual(readdirSync(taken), ['manifest.json']);
+  assert.equal(readFileSync(join(taken, 'manifest.json'), 'utf8'), 'old\n');
+});
+
+test('deploy-local into a fresh --out-root: the directory it prints is the one named before the deployment, holding the manifest and chain.env', async () => {
+  const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+  const predicted = await predictLocalDeployment(rpcUrl);
+  const before = await nonce();
+  const r = deployRun(outRoot);
+  assert.equal(r.status, 0, r.stderr);
+  const dir = join(outRoot, `${predicted.chainId}-${predicted.settlementVault.toLowerCase()}`);
+  assert.equal(r.stdout, `${dir}\n`);
+  assert.deepEqual(readdirSync(dir).sort(), ['chain.env', 'manifest.json']);
+  assert.equal(await nonce(), before + 3);
+});
