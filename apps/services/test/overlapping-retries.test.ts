@@ -1,8 +1,9 @@
 // Overlapping retries of one signed ReleaseRequest, in each reservation state. A proxy on beta's
 // route forwards every request; for a chosen /deliver it can drop beta's answer after beta committed
-// (lost acknowledgement), refuse without forwarding (beta holds no record), or hold the request for
-// a while before forwarding (slow provider). Every retry resends the same body bytes.
+// (lost acknowledgement) or refuse without forwarding (beta holds no record).
+// Every retry resends the same body bytes.
 
+import { overlappingPosts } from './retry-barrier.ts';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,20 +16,25 @@ import { ALLOWED, startWorld } from './world.ts';
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
 let proxy: Server;
-type Mode = 'forward' | 'drop' | 'refuse' | 'slow';
+let decision: (() => void) | undefined;
+let holdLookup: Promise<void> | undefined;
+type Mode = 'forward' | 'drop' | 'refuse';
 let next: Mode = 'forward';
 const N = 20;
 const seen = { deliver: 0, ackLookups: 0, all: 0 };
 
 before(async () => {
-  w = await startWorld();
+  w = await startWorld({ onReservationDecision: () => decision?.(), outboundOptions: { timeoutMs: 30_000 } });
   proxy = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const body = Buffer.concat(chunks).toString('utf8');
     seen.all += 1;
     const isDeliver = req.method === 'POST' && req.url === '/deliver';
-    if (req.method === 'GET' && /\/ack$/.test(req.url ?? '')) seen.ackLookups += 1;
+    if (req.method === 'GET' && /\/ack$/.test(req.url ?? '')) {
+      seen.ackLookups += 1;
+      await holdLookup;
+    }
     let mode: Mode = 'forward';
     if (isDeliver) {
       seen.deliver += 1;
@@ -36,7 +42,6 @@ before(async () => {
       next = 'forward';
     }
     if (mode === 'refuse') return void res.destroy(); // beta never sees it
-    if (mode === 'slow') await new Promise((r) => setTimeout(r, 150));
     const upstream = await fetch(`${w.urls.beta}${req.url}`, {
       method: req.method ?? 'GET',
       headers: { 'content-type': 'application/json' },
@@ -58,7 +63,24 @@ after(() => {
 });
 
 const release = (body: unknown) => w.call(`${w.urls.vault}/release`, 'POST', body);
-const overlapping = (body: unknown) => Promise.all(Array.from({ length: N }, () => release(body)));
+async function overlapping(body: unknown) {
+  const allDecided = Promise.withResolvers<void>();
+  holdLookup = allDecided.promise;
+  let decisions = 0;
+  decision = () => { if (++decisions === N) allDecided.resolve(); };
+  let beforeDeadline = true;
+  const deadline = setTimeout(() => { beforeDeadline = false; allDecided.resolve(); }, 15_000);
+  try {
+    const replies = await overlappingPosts(w.urls.vault + '/release', body, N);
+    assert.ok(beforeDeadline && decisions === N, 'reservation decision barrier');
+    return replies;
+  } finally {
+    clearTimeout(deadline);
+    allDecided.resolve();
+    decision = undefined;
+    holdLookup = undefined;
+  }
+}
 const snapshot = () => ({ ...seen, betaDeliveries: w.counts().betaDeliveries, outbound: w.counts().outbound });
 
 async function betaOrder() {
@@ -89,13 +111,13 @@ const allSame = (rs: { status: number; text: string }[], status: number) => {
 test('retry RESERVED, beta holds no record, mandate live: 20 overlapping retries resend once and return identical bytes', async () => {
   const o = await betaOrder();
   await firstAttempt(o, 'refuse');
-  next = 'slow';
   const before = snapshot();
   const rs = await overlapping(o.body);
   allSame(rs, 200);
   const after = snapshot();
   assert.equal(after.deliver - before.deliver, 1, '/deliver sends');
   assert.equal(after.betaDeliveries - before.betaDeliveries, 1);
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
   assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === JSON.stringify(JSON.parse(rs[0]!.text).receipt), 'receipt bytes differ');
 });
 
@@ -112,6 +134,7 @@ test('retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping
     const after = snapshot();
     assert.equal(after.deliver - before.deliver, 0, 'no /deliver after mandate expiry');
     assert.equal(after.betaDeliveries, before.betaDeliveries);
+    assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
     assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === null, 'reservation has a receipt');
   } finally {
     w.clock.advance(-advance);
@@ -128,6 +151,7 @@ test('retry RESERVED, acknowledgement lost, after quote expiry: 20 overlapping r
     const rs = await overlapping(o.body);
     allSame(rs, 200);
     const after = snapshot();
+    assert.equal(after.ackLookups - before.ackLookups, 1, 'one acknowledgement lookup');
     assert.equal(after.deliver - before.deliver, 0, 'no value resent');
     assert.equal(after.betaDeliveries, before.betaDeliveries);
     assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
@@ -144,6 +168,7 @@ test('retry DELIVERED: 20 overlapping retries return the stored bytes and contac
   const rs = await overlapping(o.body);
   allSame(rs, 200);
   assert.ok(rs[0]!.text === first.text, 'stored response bytes differ');
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
   const after = snapshot();
   assert.equal(after.all - before.all, 0, 'requests reached beta');
   assert.equal(after.outbound - before.outbound, 0, 'outbound requests');
@@ -151,10 +176,15 @@ test('retry DELIVERED: 20 overlapping retries return the stored bytes and contac
 
 test('/verify repeated 20 times at once for one deliveryId: identical stored result, the check runs once', async () => {
   const o = await betaOrder();
+  const start = seen.deliver;
   const first = await release(o.body);
+  assert.equal(seen.deliver - start, 1, 'initial /deliver sends');
   const { receipt } = JSON.parse(first.text) as { receipt: unknown };
   const checks = checkCount(w.providerDb.beta);
-  const vs = await Promise.all(Array.from({ length: N }, () => w.call(`${w.urls.beta}/verify`, 'POST', { receipt })));
+  const sends = seen.deliver;
+  const vs = await overlappingPosts(w.urls.beta + '/verify', { receipt }, N);
+  assert.equal(seen.deliver - sends, 0, 'verification sent a delivery');
+  assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
   allSame(vs, 200);
   assert.equal(checkCount(w.providerDb.beta) - checks, 1n);
 });
