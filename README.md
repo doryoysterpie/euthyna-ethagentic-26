@@ -45,4 +45,13 @@ pnpm check:isolation
 docker compose down -v
 ```
 
-`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Each service reads its own env file from `docker/secrets/`. `pnpm check:isolation` checks the running containers: that the vault can open its store and the buyer receives EACCES opening it, service UIDs, capabilities, the key variable names each container holds, and that every key it holds belongs to an address in `docker/secrets/addresses.json`. A check passes only when each command it runs succeeds and prints a result.
+`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env` and `docker/secrets/<service>.env` into each service’s environment. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+
+`pnpm check:isolation` checks the running stack in this order:
+
+1. The vault opens its store, and the buyer receives `EACCES` when opening that store.
+2. Each service runs with its assigned UID and an empty capability bounding set.
+3. Each service holds the expected private-key variable names.
+4. Every service has an unset `TEST_CLOCK_OFFSET_SECONDS`.
+5. The addresses derived from each service’s keys match `docker/secrets/addresses.json`.
+6. A disposable container runs as root with the default capabilities and networking disabled. It scans regular files in the running vault’s image for PEM private-key blocks. The scan skips `/proc`, `/sys`, `/dev` and `/data` and leaves symbolic links alone. It reports header-only text and package-owned blocks. An unreadable path or a key block outside a package fails the check and names the path.

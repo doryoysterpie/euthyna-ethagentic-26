@@ -5,10 +5,11 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
 const SERVICES = ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta'] as const;
@@ -36,17 +37,26 @@ const HELD: Record<Service, string> = {
   'provider-beta': `PROVIDER_SIGNER_PRIVATE_KEY=${addr(5)}`,
 };
 
-// The stub: `docker compose exec -T <service> <command...>`. The kind of command is read from its
-// text; the answer is <dir>/<service>.<kind>.out, and the exit status <dir>/<service>.<kind>.status.
+// The stub reads command output and status from files in the fixture.
 const STUB = `#!/bin/sh
-[ "$1" = compose ] && [ "$2" = exec ] && [ "$3" = -T ] || exit 2
-svc=$4; shift 4
+if [ "$*" = "compose images -q vault-release" ]; then
+  cat "$STUB_DIR/image-id"
+  exit "$(cat "$STUB_DIR/image-status")"
+elif [ "$1" = run ]; then
+  touch "$STUB_DIR/scan-started"
+  [ "$2 $3 $4 $5 $6 $7" = "--rm --network none --user 0:0 fixture-image" ] || exit 2
+  image_scan=yes
+  svc=vault-release; shift 7
+else
+  [ "$1 $2 $3" = "compose exec -T" ] || exit 2
+  svc=$4; shift 4
+fi
 case "$*" in
   *openSync*) kind=open ;;
   "id -u") kind=uid ;;
   *CapBnd*) kind=cap ;;
   *privateKeyToAddress*) kind=held ;;
-  *"PRIVATE KEY-----"*) kind=pem ;;
+  *"PRIVATE KEY-----"*) [ "$image_scan" = yes ] || exit 2; kind=pem ;;
   *TEST_CLOCK_OFFSET_SECONDS*) kind=clock ;;
   *_PRIVATE_KEY*sort*) kind=names ;;
   *) exit 2 ;;
@@ -56,6 +66,7 @@ if [ -f "$STUB_DIR/$svc.$kind.real" ]; then
   if [ "$1" = node ]; then
     export NODE_OPTIONS="--require=$STUB_DIR/fault.cjs"
   fi
+  if [ "$kind" = pem ]; then exec "$@" "$STUB_DIR/image"; fi
   exec "$@"
 fi
 f="$STUB_DIR/$svc.$kind"
@@ -74,6 +85,8 @@ function fixture(): { root: string; stub: string } {
   const root = mkdtempSync(join(tmpdir(), 'isolation-'));
   const stub = join(root, 'stub');
   mkdirSync(stub);
+  writeFileSync(join(stub, 'image-id'), 'fixture-image');
+  writeFileSync(join(stub, 'image-status'), '0');
   writeFileSync(join(stub, 'docker'), STUB);
   chmodSync(join(stub, 'docker'), 0o755);
   for (const s of SERVICES) {
@@ -94,7 +107,7 @@ function apply(stub: string, f: Fault): void {
   if (f.fault !== 'fails after printing its usual answer') rmSync(`${base}.out`);
   if (f.fault !== 'prints nothing') writeFileSync(`${base}.status`, '1');
 }
-function check(root: string, stub: string) {
+function runChecker(root: string, stub: string) {
   const r = spawnSync('sh', [join(repoRoot, 'docker', 'check-isolation.sh')], {
     cwd: root,
     encoding: 'utf8',
@@ -103,8 +116,11 @@ function check(root: string, stub: string) {
   const exposed = (r.stdout + r.stderr).match(/[a-fA-F0-9]{64}/g)?.length ?? 0;
   assert.equal(exposed, 0, '64-hex runs in checker output');
   assert.equal(r.stderr, '', 'checker stderr must be empty');
-  const lines = r.stdout.trim().split('\n');
-  return { status: r.status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
+  return { status: r.status, lines: r.stdout.trim().split('\n') };
+}
+function check(root: string, stub: string) {
+  const { status, lines } = runChecker(root, stub);
+  return { status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
 }
 
 const withFixture = (body: (root: string, stub: string) => void) => () => {
@@ -228,3 +244,143 @@ test(
     assert.equal(r.pass, 24);
   }),
 );
+
+for (const kind of ['file', 'directory', 'metadata'] as const) {
+  test(`the PEM scan fails and names an unreadable ${kind}`, withFixture((root, stub) => {
+    const image = join(stub, 'image');
+    const names = { file: 'private material', directory: 'locked\nfolder', metadata: 'private ' + 'a'.repeat(64) + ' 0x' + 'b'.repeat(64) };
+    const displayed = { file: 'private material', directory: 'locked\\nfolder', metadata: 'private [redacted] [redacted]' };
+    const path = join(image, names[kind]);
+    mkdirSync(image);
+    for (const dir of [root, stub, image]) chmodSync(dir, 0o755);
+    const pemLabel = 'PRIVATE KEY';
+    const header = `-----BEGIN ${pemLabel}-----`;
+    writeFileSync(join(image, 'header'), header);
+    chmodSync(join(image, 'header'), 0o644);
+    if (kind === 'directory') mkdirSync(path);
+    else writeFileSync(path, [header, 'A'.repeat(80), `-----END ${pemLabel}-----`].join('\n'));
+    chmodSync(path, 0);
+    writeFileSync(join(stub, 'vault-release.pem.real'), '');
+    writeFileSync(join(stub, 'fault.cjs'), `
+      if (process.getuid() === 0) {
+        process.setgroups([]);
+        process.setgid(65534);
+        process.setuid(65534);
+      }
+      if (${kind === 'metadata'}) {
+        const fs = require('node:fs');
+        const stat = fs.lstatSync;
+        fs.lstatSync = (name, ...args) => {
+          if (name === ${JSON.stringify(path)}) throw Error('fixture metadata unavailable');
+          return stat(name, ...args);
+        };
+        require('node:module').syncBuiltinESMExports();
+      }`);
+    try {
+      const result = check(root, stub);
+      assert.equal(result.status, 1, 'an incomplete PEM scan must fail');
+      assert.deepEqual(result.fail, [`FAIL  image: cannot inspect ${join(image, displayed[kind])}`]);
+      assert.equal(result.pass, 23, 'only the readable header and the container checks pass');
+    } finally {
+      chmodSync(path, 0o700);
+    }
+  }));
+}
+
+test('the disposable image scan covers restricted system paths and names an unreadable file', withFixture((root, stub) => {
+  const image = join(stub, 'image');
+  for (const name of ['root', 'etc', 'var/lib/apt/lists/partial'])
+    mkdirSync(join(image, name), { recursive: true, mode: 0o700 });
+  const shadow = join(image, 'etc/shadow');
+  writeFileSync(shadow, 'fixture', { mode: 0o600 });
+  writeFileSync(join(image, 'root/header'), '-----BEGIN PRIVATE KEY-----', { mode: 0o600 });
+  writeFileSync(join(stub, 'vault-release.pem.real'), '');
+  const fault = join(stub, 'fault.cjs');
+  writeFileSync(fault, '');
+  const clean = check(root, stub);
+  assert.equal(clean.last, 'isolation check: all passed');
+  assert.equal(clean.status, 0);
+  assert.ok(existsSync(join(stub, 'scan-started')), 'the image scan must run');
+  writeFileSync(fault, `
+    const fs = require('node:fs');
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...args) => {
+      if (path === ${JSON.stringify(shadow)}) throw Object.assign(Error(), { code: 'EACCES' });
+      return read(path, ...args);
+    };
+    require('node:module').syncBuiltinESMExports();`);
+  const unreadable = check(root, stub);
+  assert.equal(unreadable.status, 1);
+  assert.deepEqual(unreadable.fail, ['FAIL  image: cannot inspect ' + shadow]);
+}));
+
+for (const failure of ['nonzero', 'empty']) {
+  test(`a ${failure} image lookup fails before the scan starts`, withFixture((root, stub) => {
+    writeFileSync(join(stub, failure === 'empty' ? 'image-id' : 'image-status'), failure === 'empty' ? '' : '7');
+    const result = check(root, stub);
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.fail, ['FAIL  image: the PEM scan failed or printed nothing']);
+    assert.equal(existsSync(join(stub, 'scan-started')), false);
+  }));
+}
+
+function stackInstructions(): string {
+  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+  const section = readme.split(/^### Running the stack$/m)[1]?.split(/^#{1,3} /m)[0];
+  assert.ok(section, 'README must contain the running stack instructions');
+  return section;
+}
+
+test('README service files match the resolved compose services', () => {
+  const files = stackInstructions().match(/Compose loads (.+?) into each service’s environment\. ([^\n]+)/);
+  assert.ok(files, 'README must describe the service environment files and mounts');
+  const templates = files[1]!.split(/,? and |, /).map(path => path.replace(/^`(.+)`$/, '$1'));
+  const mounts = Array.from(files[2]!.matchAll(/`([^`]+)` (read-only|read-write) at `([^`]+)`/g),
+    ([, source, mode, target]) => ({ source, target, readOnly: mode === 'read-only' }));
+  assert.ok(mounts.length && [...files[2]!.matchAll(/`[^`]+`/g)].length === mounts.length * 2,
+    'README must describe each mount source, access mode and target');
+  const compose = spawnSync('docker', ['compose', '-f', 'docker-compose.yml', 'config',
+    '--no-env-resolution', '--no-path-resolution', '--format', 'json'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.ok(compose.status === 0 && compose.stdout.trim(), 'could not read the resolved Compose file set');
+  type ServiceFiles = {
+    env_file?: { path: string }[];
+    volumes?: { type: string; source: string; target: string; read_only?: boolean }[];
+  };
+  const services: Record<string, ServiceFiles> = JSON.parse(compose.stdout).services;
+  const running = Object.entries(services).filter(([name]) => name !== 'data-init');
+  assert.ok(running.length, 'Compose must define running services');
+  for (const [name, service] of running) {
+    const fromReadme = templates.map(file => file.replace('<service>', name));
+    const fromCompose = (service.env_file ?? []).map(file => file.path.replace(/^\.\//, ''));
+    assert.ok(fromCompose.length && isDeepStrictEqual(fromReadme, fromCompose),
+      'README service environment files differ from Compose');
+    const binds = (service.volumes ?? []).filter(volume => volume.type === 'bind').map(volume => ({
+      source: volume.source.replace(/^\.\//, ''), target: volume.target, readOnly: volume.read_only === true,
+    }));
+    assert.ok(isDeepStrictEqual(mounts, binds), 'README service file mount differs from Compose');
+  }
+});
+
+test('README isolation steps match the running checker in order', withFixture((root, stub) => {
+  const intro = stackInstructions().split('`pnpm check:isolation` checks the running stack in this order:')[1];
+  assert.ok(intro, 'README must introduce the ordered isolation steps');
+  const documented = [...intro.matchAll(/^(\d+)\. (.+)$/gm)];
+  const phases = [
+    { text: /vault opens its store.*buyer receives `EACCES`/, output: /opens its own store|opening .* fails with EACCES/, count: 2 },
+    { text: /assigned UID.*empty capability bounding set/, output: /runs as UID|empty capability bounding set/, count: SERVICES.length * 2 },
+    { text: /expected private-key variable names/, output: /holds only:/, count: SERVICES.length },
+    { text: /unset `TEST_CLOCK_OFFSET_SECONDS`/, output: /has no test clock offset/, count: SERVICES.length },
+    { text: /addresses derived.*match `docker\/secrets\/addresses\.json`/, output: /holds the keys in docker\/secrets/, count: SERVICES.length },
+    { text: /disposable container runs as root.*networking disabled.*scans regular files.*PEM private-key blocks/, output: /^PASS  image:/, count: PEM_LINES.length + 1 },
+  ];
+  assert.equal(documented.length, phases.length, 'README isolation step count differs from the checker');
+  const { status, lines } = runChecker(root, stub);
+  assert.ok(status === 0 && lines.pop() === 'isolation check: all passed', 'the isolation checker must reach its success summary');
+  for (const [index, phase] of phases.entries()) {
+    const [, number, description] = documented[index]!;
+    assert.ok(Number(number) === index + 1 && phase.text.test(description!), 'README isolation steps differ from the checker order');
+    const group = lines.splice(0, phase.count);
+    assert.ok(group.length === phase.count && group.every(line => phase.output.test(line)), 'executed checks differ from the README isolation steps');
+  }
+  assert.equal(lines.length, 0, 'README must describe every executed isolation check');
+}));

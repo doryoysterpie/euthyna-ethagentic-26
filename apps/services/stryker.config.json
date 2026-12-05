@@ -10,6 +10,6 @@
   "jsonReporter": { "fileName": "out/stryker/mutation.json" },
   "thresholds": { "high": 95, "low": 90, "break": null },
   "ignorePatterns": ["tsconfig.json"],
-  "tempDirName": "../../out",
+  "tempDirName": "out/stryker/sandboxes",
   "cleanTempDir": "always"
 }

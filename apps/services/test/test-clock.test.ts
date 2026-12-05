@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { createPublicClient, createTestClient, createWalletClient, getContractAddress, http, type Abi, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount, privateKeyToAddress } from 'viem/accounts';
@@ -27,7 +28,7 @@ import { readReservation } from '../src/vault/reservations.ts';
 import { ALLOWED, fixture } from './world.ts';
 
 const OFFSET = 30n * 86_400n;
-const repo = resolve(import.meta.dirname, '..', '..', '..');
+const repo = fileURLToPath(new URL('../../../', import.meta.resolve('@euthyna/shared')));
 const artifact = (name: string) => JSON.parse(readFileSync(join(repo, 'contracts', 'out', `${name}.sol`, `${name}.json`), 'utf8')) as { abi: Abi; bytecode: { object: Hex } };
 
 let anvil: ChildProcess;

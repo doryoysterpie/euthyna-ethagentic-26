@@ -19,8 +19,8 @@ set -u
 
 fail=0
 cr=$(printf '\r')
-pass() { echo "PASS  $1"; }
-flunk() { echo "FAIL  $1"; fail=1; }
+pass() { printf "PASS  %s\n" "$1"; }
+flunk() { printf "FAIL  %s\n" "$1"; fail=1; }
 
 # capture <command...>: runs the command; OUT holds its output without a trailing carriage return. Fails when
 # the command fails or prints nothing.
@@ -111,17 +111,16 @@ const block = /-----BEGIN ([A-Z ]*)PRIVATE KEY-----([\s\S]{0,12000}?)-----END \1
 const out = [];
 const walk = (dir) => {
   let names;
-  try { names = readdirSync(dir); } catch { return; }
+  try { names = readdirSync(dir); } catch { out.push([dir, null]); return; }
   for (const n of names) {
     const p = dir === "/" ? `/${n}` : `${dir}/${n}`;
     if (skip.has(p)) continue;
     let st;
-    try { st = lstatSync(p, { throwIfNoEntry: false }); } catch { continue; }
-    if (st === undefined) continue;
+    try { st = lstatSync(p); } catch { out.push([p, null]); continue; }
     if (st.isDirectory()) { walk(p); continue; }
     if (!st.isFile()) continue;
     let text;
-    try { text = readFileSync(p).toString("latin1"); } catch { continue; }
+    try { text = readFileSync(p).toString("latin1"); } catch { out.push([p, null]); continue; }
     if (!text.includes("PRIVATE KEY-----")) continue;
     const bodies = [...text.matchAll(block)].filter((m) => /[A-Za-z0-9+\/=]{64,}/.test(m[2].replace(/\\n|\s/g, ""))).length;
     let pkg = "";
@@ -129,27 +128,36 @@ const walk = (dir) => {
     out.push([p, bodies, pkg]);
   }
 };
-walk("/");
-for (const [p, bodies, pkg] of out) {
-  if (bodies === 0) console.log(`HEADER ${p}`);
+walk(process.argv[1] ?? "/");
+for (const [path, bodies, pkg] of out) {
+  const p = JSON.stringify(path).slice(1, -1).replace(/(?:0x)?[a-fA-F0-9]{64,}/g, "[redacted]");
+  if (bodies === null) console.log(`UNREADABLE ${p}`);
+  else if (bodies === 0) console.log(`HEADER ${p}`);
   else if (pkg !== "") console.log(`VECTOR ${p} ${bodies} ${pkg}`);
   else console.log(`KEY ${p} ${bodies}`);
 }'
-if capture docker compose exec -T vault-release node --input-type=module -e "$PEM_SCAN"; then
-  pems=$OUT
-  echo "$pems" | while read -r kind path n pkg; do
-    case "$kind" in
-      HEADER) pass "image: $path holds PEM private-key header text with no key body" ;;
-      VECTOR) pass "image: $path holds $n PEM key blocks installed by Debian package $pkg: public library test vectors, not a service credential" ;;
+if capture docker compose images -q vault-release &&
+   capture docker run --rm --network none --user 0:0 "$OUT" node --input-type=module -e "$PEM_SCAN"; then
+  complete=1
+  while IFS= read -r record; do
+    details=${record#* }
+    case "$record" in
+      "HEADER "*) pass "image: $details holds PEM private-key header text with no key body" ;;
+      "VECTOR "*)
+        pkg=${details##* }; entry=${details% *}
+        pass "image: ${entry% *} holds ${entry##* } PEM key blocks installed by Debian package $pkg: public library test vectors, not a service credential" ;;
+      "KEY "*)
+        flunk "image: ${details% *} holds ${details##* } PEM private key blocks outside any package"
+        complete=0 ;;
+      "UNREADABLE "*)
+        flunk "image: cannot inspect $details"
+        complete=0 ;;
+      *) flunk "image: unexpected PEM scan record"; complete=0 ;;
     esac
-  done
-  keys=$(echo "$pems" | grep '^KEY ' || true)
-  if [ -z "$keys" ]; then
-    pass "image: no PEM private key outside a Debian package"
-  else
-    echo "$keys" | while read -r kind path n; do echo "FAIL  image: $path holds $n PEM private key blocks outside any package"; done
-    fail=1
-  fi
+  done <<EOF
+$OUT
+EOF
+  if [ "$complete" -eq 1 ]; then pass "image: no PEM private key outside a Debian package"; fi
 else
   flunk "image: the PEM scan failed or printed nothing"
 fi

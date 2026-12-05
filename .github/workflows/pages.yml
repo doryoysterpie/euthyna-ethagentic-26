@@ -16,6 +16,10 @@ on:
 permissions: {}
 
 jobs:
+  check-pages-build:
+    uses: ./.github/workflows/check-pages-build.yml
+    permissions:
+      contents: read
   build:
     if: ${{ !inputs.browsers && !inputs.browser_suite }}
     runs-on: ubuntu-latest
@@ -25,7 +29,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ruby apps/web/test/pages-build.rb
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.14.0
@@ -84,7 +87,7 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, check-pages-build]
     runs-on: ubuntu-latest
     permissions:
       pages: write

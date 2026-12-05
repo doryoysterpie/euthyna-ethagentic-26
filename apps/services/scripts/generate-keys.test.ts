@@ -405,6 +405,30 @@ for (const renamed of [false, true]) {
   }));
 }
 
+test('a failed destination lookup after helper failure reports unknown publication state', withRoot((root) => {
+  const checkpoint = join(root, 'helper-failed');
+  const lookup = join(root, 'lookup-attempted');
+  writeFileSync(join(root, 'docker', 'publish-keys.py'),
+    'from pathlib import Path\nPath(__file__).parents[1].joinpath("helper-failed").touch()\nraise SystemExit(7)\n');
+  const env = preload(root, `
+    const stat = fs.lstatSync;
+    fs.lstatSync = (path, ...args) => {
+      if (path === ${JSON.stringify(secrets(realpathSync(root)))} && fs.existsSync(${JSON.stringify(checkpoint)})) {
+        fs.writeFileSync(${JSON.stringify(lookup)}, '');
+        throw Error('private-lookup-operand');
+      }
+      return stat(path, ...args);
+    };`);
+  const result = run(root, [], env);
+  assert.ok(existsSync(lookup), 'the failed helper must reach the destination lookup');
+  assert.equal(result.status, 1);
+  assert.ok(result.stdout === '', 'the failed lookup must leave stdout empty');
+  assert.ok(result.stderr === 'keys:generate failed: the publication state could not be confirmed.\n',
+    'the lookup failure must report unknown publication state in fixed text');
+  assert.equal(existsSync(secrets(root)), false);
+  assert.deepEqual(temps(root), []);
+}));
+
 test('a parent flush failure reports the published set and its unconfirmed durability', withRoot((root) => {
   const env = preload(root, `
     const sync = fs.fsyncSync;
