@@ -51,7 +51,9 @@ pnpm check:isolation
 docker compose down -v
 ```
 
-`deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. It refuses a path that already exists, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `chain.env`, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. Compose mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host. The order runner takes the same deployment directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`.
+`deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. It refuses a path that already exists, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `chain.env`, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. Compose mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+
+The order runner takes the same deployment directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`.
 
 `pnpm check:isolation` checks the running stack in this order:
 
