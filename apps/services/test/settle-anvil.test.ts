@@ -14,7 +14,7 @@ import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
 import { preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
@@ -232,22 +232,50 @@ test('the relayer gives up with ChainBehindResult when the chain stays behind th
   assert.equal(await pub.readContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settledOrders', args: [orderId] }), false);
 });
 
-test('the pre-settle checks pass for a bundle as signed, and each fails alone for another created order, another fee, a needle in the calldata, an invoice value in the bundle, or another expected winner; a manifest whose pins differ from the selected provider fails every check that relies on the records', async () => {
+test('the pre-settle checks pass for a bundle as signed, and each fails alone for another created order, another fee, a needle in the calldata, an invoice value in the bundle, or another expected winner; a manifest whose pins differ from the selected provider fails verifyctl Stage 1 or 2 and every check that relies on the records', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const { orderId, bundle } = await buy();
   const invoice = parseInvoice(scenarioInvoice);
   const base = { manifest, bundle, createdOrderId: orderId as Hex, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [...fieldNameNeedles(invoiceFields), ...invoiceValueNeedles(invoice), ...VERDICT_NEEDLES] };
-  const failing = (over: Partial<typeof base>) => Object.entries(preSettleChecks({ ...base, ...over }).checks).filter(([, ok]) => !ok).map(([k]) => k);
-  assert.deepEqual(failing({}), []);
-  assert.deepEqual(failing({ createdOrderId: `0x${'4'.repeat(64)}` }), ['orderId']);
-  assert.deepEqual(failing({ expect: { winner: 'alpha', fee: 3_000_001n } }), ['fee']);
-  assert.deepEqual(failing({ expect: { winner: 'beta', fee: 3_000_000n } }), ['winner']);
+  const failing = async (over: Partial<typeof base>) => Object.entries((await preSettleChecks({ ...base, ...over })).checks).filter(([, ok]) => !ok).map(([k]) => k);
+  assert.deepEqual(await failing({}), []);
+  assert.deepEqual(await failing({ createdOrderId: `0x${'4'.repeat(64)}` }), ['orderId']);
+  assert.deepEqual(await failing({ expect: { winner: 'alpha', fee: 3_000_001n } }), ['fee']);
+  assert.deepEqual(await failing({ expect: { winner: 'beta', fee: 3_000_000n } }), ['winner']);
   const other = `0x${'5'.repeat(40)}` as Hex;
   const pinned = (change: object) => ({ ...manifest, providers: { ...manifest.providers, alpha: { ...manifest.providers.alpha, ...change } } });
-  const relying = ['winner', 'recordsAgree', 'orderId', 'fee', 'calldataClean'];
-  assert.deepEqual(failing({ manifest: pinned({ payoutRecipient: other }) }), relying);
-  assert.deepEqual(failing({ manifest: pinned({ signer: other }) }), relying);
-  assert.deepEqual(failing({ calldataNeedles: [{ label: 'the order id', text: orderId.slice(2, 40) }] }), ['calldataClean']);
-  assert.deepEqual(failing({ bundle: { ...bundle, decisionRationale: `${bundle.decisionRationale}; ${invoice.vendor_name}` } }), ['bundleHoldsNoValue']);
+  const relying = ['winner', 'orderId', 'fee', 'calldataClean'];
+  assert.deepEqual(await failing({ manifest: pinned({ payoutRecipient: other }) }), ['stage2', ...relying]);
+  assert.deepEqual(await failing({ manifest: pinned({ signer: other }) }), ['stage1', ...relying]);
+  assert.deepEqual(await failing({ calldataNeedles: [{ label: 'the order id', text: orderId.slice(2, 40) }] }), ['calldataClean']);
+  assert.deepEqual(await failing({ bundle: { ...bundle, decisionRationale: `${bundle.decisionRationale}; ${invoice.vendor_name}` } }), ['bundleHoldsNoValue']);
+});
+
+test('a manifest naming another losing signer, bank authority, release authority or buyer, or a bundle with another result-opening salt, fails verifyctl Stage 1 or 2 on the host: the pre-settle checks fail and settle sends nothing', async (t) => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId, bundle } = await buy();
+  const invoice = parseInvoice(scenarioInvoice);
+  const other = `0x${'7'.repeat(40)}` as Hex;
+  const salted = structuredClone(bundle);
+  salted.openings.result.resultOutcomeSalt = `0x${'9'.repeat(64)}`;
+  const cases: [string, Manifest, WireAuditBundle, string][] = [
+    ['the losing provider\'s signer', { ...manifest, providers: { ...manifest.providers, beta: { ...manifest.providers.beta, signer: other } } }, bundle, 'stage1'],
+    ['the bank authority', { ...manifest, bankAuthority: other }, bundle, 'stage1'],
+    ['the release authority', { ...manifest, releaseAuthority: other }, bundle, 'stage1'],
+    ['the buyer', { ...manifest, buyerAgent: other }, bundle, 'stage1'],
+    ['the result-opening salt', manifest, salted, 'stage2'],
+  ];
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337);
+  for (const [label, m, b, stage] of cases) await t.test(label, async () => {
+    const p = await preSettleChecks({ manifest: m, bundle: b, createdOrderId: orderId, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [] });
+    assert.deepEqual(Object.entries(p.checks).filter(([, ok]) => !ok).map(([k]) => k), [stage, 'winner', 'orderId', 'fee', 'calldataClean'], label);
+    assert.equal(p.calldata, undefined, label);
+    const nonce = await pub.getTransactionCount({ address: relayer.address });
+    await alignBlockTime();
+    await assert.rejects(settle({ rpcUrl, manifest: m, vaultAbi, account: relayer, bundle: b }), (err: unknown) => err instanceof LocalChecksFailed && err.message.startsWith(`verifyctl ${stage === 'stage1' ? 'Stage 1' : 'Stage 2'} fails:`), label);
+    assert.equal(await pub.getTransactionCount({ address: relayer.address }), nonce, label);
+  });
 });
