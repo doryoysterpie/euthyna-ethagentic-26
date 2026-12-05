@@ -240,7 +240,7 @@ for (const [what, args] of [
     const r = spawnSync(process.execPath, [script, ...args, '--manifest', s.manifest], { env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' }, encoding: 'utf8' });
     assert.equal(r.status, 2);
     assert.equal(r.stdout, '');
-    assert.equal(r.stderr, 'usage: run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]\n');
+    assert.equal(r.stderr, 'usage: run-order.ts <order1|order2|order3|order4|order5|all> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]\n');
     assert.ok(!existsSync(s.log), 'a command ran');
   });
 }
