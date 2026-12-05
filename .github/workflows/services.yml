@@ -1,0 +1,56 @@
+name: Services and contracts
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !*.env
+            !**/.env*
+            !**/docker/secrets/
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: node --test apps/services/test/ci-acceptance.test.ts
+      - run: pnpm --filter @euthyna/shared build
+      - run: forge soldeer install && forge build
+        working-directory: contracts
+      - run: forge test
+        working-directory: contracts
+        env:
+          FOUNDRY_PROFILE: hardening
+      - run: pnpm --filter @euthyna/services typecheck
+      - name: Run the services suite
+        run: node apps/services/scripts/ci-test-command.ts services
+      - name: Run the key tests
+        run: node apps/services/scripts/ci-test-command.ts keys
+      - name: Add the pinned runner when absent
+        run: |
+          if [[ ! -f apps/services/scripts/acceptance-stages.ts ]]; then
+            runner=920a3b8d4ac6f6625209c03daf4a7d7a5bc8d693
+            git fetch --no-tags origin "$runner"
+            git -c user.name=ci -c user.email=ci@localhost merge --no-commit --no-ff "$runner"
+            pnpm install --frozen-lockfile
+          fi
+      - name: Run the non-Docker acceptance stages
+        run: node apps/services/scripts/ci-acceptance.ts
