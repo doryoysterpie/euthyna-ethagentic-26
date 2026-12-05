@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir, userInfo } from 'node:os';
+import { hostname, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -151,7 +151,15 @@ for (const [label, marker] of [
   ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
   ['Windows path', ['C:', 'Users', 'fixture', 'file'].join(String.fromCharCode(92))],
   ['account name', userInfo().username],
-]) {
+  ['temporary path', ['', 'tmp', 'sample'].join('/')],
+  ['system cache path', ['', 'var', 'folders', 'sample'].join('/')],
+  ['private path', ['', 'private', 'sample'].join('/')],
+  ['drive path', ['D:', 'sample', 'report.txt'].join(String.fromCharCode(92))],
+  ['encoded path', '%2F' + ['tmp', 'sample'].join('%2F')],
+  ['machine hostname', hostname()],
+  ['local hostname', ['station', 'local'].join('.')],
+  ['email address', 'operator' + '@' + 'example.org'],
+] as const) {
   test('the freeze refuses a payload containing a ' + label, t => {
     const s = setUp();
     t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
