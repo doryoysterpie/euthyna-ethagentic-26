@@ -47,7 +47,7 @@ export function parseProposal(raw: unknown): Proposal {
   if (keys.length !== 2 || !keys.includes('rationale') || !keys.includes('selectedQuoteHash')) throw new MalformedProposal('unexpected proposal fields');
   const { selectedQuoteHash, rationale } = raw as Record<string, unknown>;
   if (typeof selectedQuoteHash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(selectedQuoteHash)) throw new MalformedProposal('selectedQuoteHash');
-  if (typeof rationale !== 'string' || rationale.trim() === '' || rationale.length > RATIONALE_MAX_LENGTH) throw new MalformedProposal('rationale');
+  if (typeof rationale !== 'string' || rationale.trim() === '' || rationale.length > RATIONALE_MAX_LENGTH || /[0-9a-f]{64}/i.test(rationale)) throw new MalformedProposal('rationale');
   return { selectedQuoteHash: selectedQuoteHash.toLowerCase() as Hex, rationale };
 }
 

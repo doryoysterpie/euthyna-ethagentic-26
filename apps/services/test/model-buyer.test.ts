@@ -73,7 +73,7 @@ test('the proposal schema: exactly a 32-byte quote hash and a non-empty rational
     { selectedQuoteHash: B32, rationale: '   ' },
     { selectedQuoteHash: B32, rationale: 'x'.repeat(281) },
     { selectedQuoteHash: B32, rationale: 7 },
-  ]) assert.throws(() => parseProposal(raw), JSON.stringify(raw));
+  ]) assert.throws(() => parseProposal(raw), 'invalid proposal accepted');
   assert.equal(parseProposal({ selectedQuoteHash: B32, rationale: 'x'.repeat(280) }).rationale.length, 280);
 });
 
@@ -97,7 +97,7 @@ test('quotes changed at runtime with the lowest-fee stub still give beta, NO_ELI
   assert.equal(o4.winner, 'alpha');
   assert.equal(o4.decision.source, 'model');
   assert.equal(o4.decision.model, 'used');
-  assert.equal(o4.bundle.decisionRationale, 'stub: lowest fee, alpha at 3000000');
+  assert.equal(o4.bundle.decisionRationale, 'model: stub: lowest fee, alpha at 3000000');
   assert.equal(o4.bundle.records.acceptance.message.selectedQuoteHash, quoteHashOf(o4, 'alpha'));
 
   // The rationale is unsigned: settlement and its anchor read only the signed records.
@@ -171,7 +171,9 @@ test('the bundle records the stub selecting beta and the rule selecting alpha af
     [faultyProposer({ kind: 'malformed', output: null }), 'rule', 'alpha', 3_000_000n],
   ] as const) {
     const out = settled((await order(proposer)).out);
-    assert.equal(out.bundle.decision?.source, source, 'bundle chooser');
+    assert.deepEqual(Object.keys(out.bundle).sort(), ['decisionRationale', 'domain', 'openings', 'records'], 'verifier bundle keys');
+    assert.ok(out.bundle.decisionRationale.startsWith(source + ': '), 'bundle chooser');
+    assert.equal(out.decision.source, source);
     assert.equal(out.winner, winner);
     const payout = w.pinned.providers[winner].payout;
     const before = await chain.balanceOf(payout);
@@ -221,4 +223,16 @@ test('a result returned after the deadline falls back even before the timer call
   const o = settled((await order(p, 5)).out);
   assert.equal(o.decision.model, 'timeout', 'late result');
   assert.equal(o.winner, 'alpha');
+});
+
+test('a proposed rationale containing a bare or prefixed digest falls back without echoing it', async () => {
+  ORDER4();
+  for (const prefixed of [false, true]) {
+    const o = settled((await order({ async propose(input) {
+      const q = input.quotes.find(q => q.provider === 'beta')!;
+      return { selectedQuoteHash: q.quoteHash, rationale: prefixed ? q.quoteHash : q.quoteHash.slice(2) };
+    } })).out);
+    assert.equal(o.decision.source, 'rule', 'unsafe rationale was accepted');
+    assert.ok(!/[0-9a-f]{64}/i.test(o.bundle.decisionRationale), 'unsafe rationale recorded');
+  }
 });
