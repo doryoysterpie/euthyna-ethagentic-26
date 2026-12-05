@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -204,6 +204,29 @@ test('saveRunFiles when an empty run directory appears after the files are writt
   assert.equal(statSync(dir).ino, ino);
   assert.deepEqual(readdirSync(dir), []);
   assert.deepEqual(readdirSync(dirname(dir)), ['order4-0x05']);
+});
+
+test('saveRunFiles when the rename into place fails for a reason other than an existing directory: refused, no run directory, the written files left aside untouched', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'run-out-'));
+  const dir = join(parent, 'order4-0x06');
+  const aside = mkdtempSync(join(tmpdir(), 'run-aside-'));
+  let moved = '';
+  assert.throws(
+    () =>
+      saveRunFiles(dir, { 'a.json': 'new\n' }, {
+        step: (what) => {
+          if (what !== 'written') return;
+          const [temp] = readdirSync(parent);
+          moved = join(aside, temp!);
+          renameSync(join(parent, temp!), moved);
+        },
+      }),
+    /^Error: the run directory could not be published$/,
+  );
+  assert.notEqual(moved, '', 'the written step was never reached');
+  assert.equal(existsSync(dir), false);
+  assert.deepEqual(readdirSync(parent), []);
+  assert.deepEqual(snapshot(moved), { 'a.json': 'new\n' });
 });
 
 test('saveRunFiles when the first file is written and a later one fails: exit nonzero, no run directory and nothing beside it', () => {
