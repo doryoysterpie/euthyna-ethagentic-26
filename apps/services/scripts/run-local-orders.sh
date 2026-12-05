@@ -20,7 +20,9 @@ export COMPOSE_PROJECT_NAME="accept-$run_id"
 export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
 stop_stack() {
   docker compose rm -sfv && docker compose down -v --rmi local || return 1
-  if docker image inspect "$EUTHYNA_IMAGE" >/dev/null 2>&1; then
+  local remaining
+  remaining=$(docker image ls -q --filter "reference=$EUTHYNA_IMAGE") || return 1
+  if [[ -n "$remaining" ]]; then
     docker image rm "$EUTHYNA_IMAGE"
   fi
 }
