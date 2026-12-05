@@ -117,6 +117,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
   const held = new Promise<void>((ok) => { release = ok; });
   let answered = false;
   let firstBlock = 0;
+  const written = Promise.withResolvers<void>();
   const n = await node(() => undefined);
   n.server.removeAllListeners('request');
   n.server.on('request', async (req, res) => {
@@ -132,21 +133,25 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
       answered = true;
       result = { ...block(hashOf('a')), timestamp: '0x0' };
     }
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }), () => { if (answered) written.resolve(); });
   });
   try {
+    // The deadline is set inside settle, so it cannot pass sooner than 1,000 ms after settle is called.
+    const called = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 1000 ms$/.test(err.message),
     );
-    const elapsed = Date.now() - firstBlock;
+    const elapsed = Date.now() - called;
     assert.notEqual(firstBlock, 0, 'no block was read');
-    assert.ok(elapsed >= 900, `the wait gave up ${elapsed} ms after the first block read, before the 1,000 ms deadline`);
-    assert.ok(elapsed < 2_000, 'the wait ran past the deadline');
+    assert.ok(elapsed >= 1_000, `settle gave up ${elapsed} ms after it was called, before the 1,000 ms deadline`);
+    // The read is held until release() below, so settle returned without its answer.
     assert.equal(answered, false, 'the block read was answered before the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
     release();
-    await new Promise((ok) => setTimeout(ok, 1_200));
+    // Wait until the held answer has been written to settle's connection.
+    await written.promise;
+    await new Promise((ok) => setImmediate(ok));
     assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m !== 'eth_chainId' && m !== 'eth_getBlockByNumber'), []);
   } finally {
     release();

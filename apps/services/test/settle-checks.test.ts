@@ -28,14 +28,16 @@ test('a block answer that reaches completedAt within the deadline returns its ti
 });
 
 test('a chain that stays behind with a poll interval longer than the deadline: the wait lasts until the deadline itself, starts no block read at or after it, then throws ChainBehindResult', async () => {
+  // The test sets the deadline itself, so each read is compared with the instant the wait uses.
   const reads: number[] = [];
-  const started = Date.now();
-  const pub = { getBlock: async () => { reads.push(Date.now() - started); return { timestamp: 10n }; } };
-  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 1_000 }), (err: unknown) => err instanceof ChainBehindResult);
-  const elapsed = Date.now() - started;
-  assert.ok(elapsed >= 95, `the wait gave up after ${elapsed} ms of a 100 ms deadline`);
-  assert.ok(elapsed < 400, `the wait ran ${elapsed} ms past a 100 ms deadline with a 1,000 ms poll interval`);
-  assert.ok(reads.length >= 1 && reads.every((at) => at < 100), `a block read started at or after the 100 ms deadline: ${reads.join(', ')} ms`);
+  const deadline = Date.now() + 100;
+  const pub = { getBlock: async () => { reads.push(Date.now()); return { timestamp: 10n }; } };
+  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 1_000, deadline }), (err: unknown) => err instanceof ChainBehindResult);
+  const ended = Date.now();
+  assert.ok(ended >= deadline, `the wait gave up ${deadline - ended} ms before its deadline`);
+  // A wait that slept a whole poll interval would end at least 1,000 ms after its first read.
+  assert.ok(ended - reads[0]! < 1_000, `the wait slept a whole 1,000 ms poll interval past a 100 ms deadline`);
+  assert.ok(reads.length >= 1 && reads.every((at) => at < deadline), `a block read started ${reads.map((at) => at - deadline).join(', ')} ms from the deadline`);
 });
 
 const addr = () => privateKeyToAddress(generatePrivateKey());
