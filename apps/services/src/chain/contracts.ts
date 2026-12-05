@@ -5,6 +5,7 @@ import {
   createPublicClient,
   createWalletClient,
   getAddress,
+  getContractAddress,
   http,
   type Abi,
   type Address,
@@ -68,6 +69,19 @@ export async function checkDeployedCode(
 export function localDevAccount(chainId: number) {
   if (chainId !== 31337) throw new Error(`the local development account is for chain 31337 only, not ${chainId}`);
   return mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 0 });
+}
+
+/**
+ * The chain ID and SettlementVault address deployLocal will produce, read before it sends anything:
+ * MockUSDC is created at the development account's next nonce and the vault at the one after, so the
+ * vault's address follows from that account and nonce. Reads only; refuses any chain but 31337.
+ */
+export async function predictLocalDeployment(rpcUrl: string): Promise<{ chainId: number; settlementVault: Address }> {
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const chainId = await pub.getChainId();
+  const from = localDevAccount(chainId).address;
+  const nonce = await pub.getTransactionCount({ address: from, blockTag: 'pending' });
+  return { chainId, settlementVault: getContractAddress({ from, nonce: BigInt(nonce) + 1n }) };
 }
 
 export interface LocalDeployRoles {
