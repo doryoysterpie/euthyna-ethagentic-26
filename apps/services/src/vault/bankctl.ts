@@ -3,6 +3,9 @@
 //   bankctl set-policy   < policy.json    replaces the bank policy file (mode 0600) atomically
 //   bankctl show-policy                   prints the bank policy's three fields, or null when there is no file
 //   bankctl create-order < invoice.json   signs a Mandate for the invoice and stores the order
+//   bankctl show-reservation <orderId>    prints the reservation state for the order, or null
+//   bankctl scan <orderId> < text         prints which of the order's nine values and nine value salts
+//                                         occur in the text (as text or hex): labels only, never a value
 //
 // Output carries the order id and the Mandate digest only.
 
@@ -12,7 +15,9 @@ import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
 import { writeFileAtomic } from '../files.ts';
 import { storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
-import { createOrder, parseBankPolicy, parseInvoice } from './orders.ts';
+import { findLeaks, invoiceValueNeedles, saltNeedles } from '../chain/leak.ts';
+import { createOrder, parseBankPolicy, parseInvoice, readOrder } from './orders.ts';
+import { readReservation } from './reservations.ts';
 import { migrateVaultStore } from './schema.ts';
 
 const dataRoot = process.env.DATA_DIR ?? '/data';
@@ -77,8 +82,29 @@ function main(command: string | undefined): void {
       console.log(JSON.stringify(created));
       return;
     }
+    case 'show-reservation':
+    case 'scan': {
+      const orderId = process.argv[3];
+      if (orderId === undefined || !/^0x[0-9a-fA-F]{64}$/.test(orderId)) throw new Error(`${command} needs an order id`);
+      const db = openStore(storePath(dataRoot, 'vault-release'));
+      migrateVaultStore(db);
+      try {
+        if (command === 'show-reservation') {
+          const row = readReservation(db, orderId.toLowerCase() as `0x${string}`);
+          console.log(JSON.stringify(row === undefined ? null : { state: row.state, names: row.names, hasReceipt: row.receiptJson !== null }));
+          return;
+        }
+        const order = readOrder(db, orderId);
+        if (order === undefined) throw new Error('unknown order');
+        const hits = findLeaks(readFileSync(0, 'utf8'), [...invoiceValueNeedles(order.invoice), ...saltNeedles(order.salts)]);
+        console.log(JSON.stringify({ hits: hits.map((h) => h.label).sort() }));
+      } finally {
+        db.close();
+      }
+      return;
+    }
     default:
-      console.error('usage: bankctl set-policy < policy.json | bankctl show-policy | bankctl create-order < invoice.json');
+      console.error('usage: bankctl set-policy < policy.json | show-policy | create-order < invoice.json | show-reservation <orderId> | scan <orderId> < text');
       process.exit(2);
   }
 }

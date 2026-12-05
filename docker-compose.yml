@@ -5,7 +5,7 @@
 name: euthyna
 
 x-service: &service
-  image: euthyna-services:local
+  image: ${EUTHYNA_IMAGE:-euthyna-services:local}
   pull_policy: never
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
@@ -28,7 +28,7 @@ x-service: &service
 services:
   # One-shot: creates the per-service directories, then exits.
   data-init:
-    image: euthyna-services:local
+    image: ${EUTHYNA_IMAGE:-euthyna-services:local}
     build:
       context: .
       dockerfile: docker/Dockerfile
