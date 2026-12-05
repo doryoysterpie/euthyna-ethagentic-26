@@ -89,3 +89,16 @@ test('a requested name that is not an invoice field is refused 403 OPENING_MISMA
   const names = [ALLOWED[0]!, 'not_a_field'];
   assert.equal(code(o.body(a, w.requestFor(a, ALLOWED, o.salt, { requestedFieldsCommit: commitFieldSet(o.salt, names as FieldName[]) }), undefined, undefined, names)), '403 OPENING_MISMATCH');
 });
+
+test('release accepts equal signed times, a quote at expiry and a fee at the mandate cap', async () => {
+  const { mandate, qa, qb } = await w.freshOrder();
+  const at = mandate.message.issuedAt;
+  const quote = w.forgeQuote({ ...qb.quote.message, fee: mandate.message.maxFee, quotedAt: at, quoteExpiry: at }, w.keys.beta);
+  const quotes = [qa.quote, quote];
+  const acceptance = w.accept(mandate, quote, quotes, { acceptedAt: at });
+  const quoteFieldsSalt = qb.opening.quoteFieldsSalt;
+  const request = w.requestFor(acceptance, ALLOWED, quoteFieldsSalt, { requestedAt: at });
+  const result = check(w.releaseBody({ mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt }));
+  assert.ok(result.ok, 'equal signed limits were refused');
+  assert.ok(result.winning.message.fee === mandate.message.maxFee, 'wrong quote was selected at the cap');
+});
