@@ -292,6 +292,25 @@ test('publication succeeds when its empty staging directory has already been rem
   assert.ok(readdirSync(s.to).includes('INDEX.json'), 'published index missing');
 });
 
+for (const kind of ['missing', 'directory', 'empty'] as const) {
+  test('the freeze names the required manifest when its source is ' + kind, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+    const filename = 'deployment-manifest.anvil.json';
+    const path = join(s.from, filename);
+    rmSync(path);
+    if (kind === 'directory') mkdirSync(path);
+    if (kind === 'empty') writeFileSync(path, '');
+    const run = freeze(s);
+    assert.equal(run.status, 1, 'invalid manifest published');
+    const errors = run.stderr.split('\n').filter(line => line.startsWith('Error:'));
+    assert.ok(errors.length === 1 && errors[0] === 'Error: ' + filename + ': missing or empty input',
+      'manifest fault not identified');
+    assert.ok(!run.stderr.includes(s.from), 'manifest diagnostic echoed its source');
+    untouched(s);
+  });
+}
+
 for (const [label, marker] of [
   ['macOS path', ['', 'Users', 'fixture', 'file'].join('/')],
   ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
