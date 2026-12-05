@@ -8,14 +8,13 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'freeze-evidence.ts');
 const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
-function setUp(statuses: string[] = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'freeze-evidence-'));
+function setUp(statuses: string[] = [], dir = mkdtempSync(join(tmpdir(), 'freeze-evidence-'))) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(
@@ -142,8 +141,192 @@ test('a late digest failure preserves the published index and files', () => {
     require('node:module').syncBuiltinESMExports();`);
   const r = freeze(s, { NODE_OPTIONS: '--require=' + preload });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /file written differs/);
+  assert.match(r.stderr, /^Error: order1-beta-match-settled\.calldata\.json: the file written differs from its source$/m,
+    'short copy did not identify the affected file');
   untouched(s);
+});
+
+test('receipt cache selection ignores unrelated files in the outage directory', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  writeFileSync(join(s.from, 'outage', 'order1', 'transport.json'), '{}');
+  assert.equal(freeze(s).status, 0, 'unrelated outage file counted as a receipt cache');
+  const cached = readFileSync(join(s.to, 'order1-beta-match-settled.receipt-cache.json'), 'utf8');
+  assert.equal(JSON.parse(cached).orderId, '1');
+});
+
+for (const issue of ['absent directory', 'two receipt caches', 'different order', 'non-string order'] as const) {
+  test('receipt cache rejection names the fault for ' + issue, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+    const dir = join(s.from, 'outage', 'order1');
+    const cache = join(dir, 'sample.receipt-cache.json');
+    if (issue === 'absent directory') rmSync(dir, { recursive: true });
+    if (issue === 'two receipt caches') writeFileSync(join(dir, 'other.receipt-cache.json'), readFileSync(cache));
+    if (issue === 'different order') writeFileSync(cache, JSON.stringify({ orderId: '4' }));
+    if (issue === 'non-string order') {
+      writeFileSync(cache, JSON.stringify({ orderId: 1 }));
+      writeFileSync(join(s.from, 'order1-0x1234', 'AuditBundle.json'), JSON.stringify({ records: { mandate: { message: { orderId: 1 } } } }));
+    }
+    const r = freeze(s);
+    const msg = issue === 'absent directory' || issue === 'two receipt caches' ? 'expected one receipt cache' : 'receipt cache order mismatch';
+    assert.equal(r.status, 1, 'invalid receipt cache accepted');
+    assert.ok(r.stderr.split('\n').includes('Error: order1-beta-match-settled: ' + msg), 'receipt cache fault not identified');
+    assert.ok(!r.stderr.includes(s.from), 'receipt cache error echoed the source path');
+    untouched(s);
+  });
+}
+
+function inject(s: ReturnType<typeof setUp>, statements: string) {
+  const path = join(s.bin, 'publication.cjs');
+  writeFileSync(path, "const fs = require('node:fs'); const path = require('node:path');\n" +
+    statements + "\nrequire('node:module').syncBuiltinESMExports();\n");
+  return { NODE_OPTIONS: '--require=' + path };
+}
+
+test('publishing to a new destination reports every indexed file and optional entry', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  rmSync(s.to, { recursive: true });
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'new evidence directory was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8'));
+  const summary = JSON.parse(run.stdout);
+  assert.deepEqual(summary, { to: '(outside the repository)', files: index.files.length,
+    missing: index.missing.map((entry: { file: string }) => entry.file) }, 'publication summary differs from index');
+});
+
+test('a failed publication restores the original directory and releases the lock', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next') throw Error('injected publication failure');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1, 'publication failure was accepted');
+  assert.ok(run.stderr.includes('injected publication failure'), 'publication did not reach the rename');
+  untouched(s);
+  assert.equal(readFileSync(join(s.to, 'kept.txt'), 'utf8'), 'the evidence before the run\n');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock') || name.startsWith('.freeze-')), 'staging data remained');
+  assert.equal(freeze(s).status, 0, 'retry could not publish');
+});
+
+test('a failed restore keeps the previous directory available for recovery', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next' || path.basename(from) === 'previous') throw Error('injected restore failure');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes('injected restore failure'), 'restore did not reach the rename');
+  const backups = readdirSync(parent).filter(name => name.startsWith('.freeze-'));
+  assert.equal(backups.length, 1, 'previous directory was removed');
+  assert.equal(readFileSync(join(parent, backups[0]!, 'previous', 'kept.txt'), 'utf8'), 'the evidence before the run\n');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock')), 'publication lock remained');
+});
+
+test('a short index write cannot replace the published directory', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  const env = inject(s, `const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, ...args) => write(file, path.basename(file) === 'INDEX.json' ? '' : data, ...args);`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1, 'empty index published');
+  assert.match(run.stderr, /^Error: incomplete evidence index$/m, 'index failure not identified');
+  untouched(s);
+});
+
+test('a failed first publication returns the rename error and releases the lock', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  rmSync(s.to, { recursive: true });
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next') throw Error('initial publication failed');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /^Error: initial publication failed$/m, 'original rename error was replaced');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock') || name.startsWith('.freeze-')),
+    'failed first publication left staging files');
+});
+
+test('publication succeeds when its empty staging directory has already been removed', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const remove = fs.rmSync;
+    fs.rmSync = (name, options) => {
+      if (path.basename(name).startsWith('.freeze-')) {
+        remove(name, { recursive: true });
+        process.stderr.write('removed empty staging directory\\n');
+      }
+      return remove(name, options);
+    };`);
+  const run = freeze(s, env);
+  assert.match(run.stderr, /^removed empty staging directory$/m, 'cleanup was never reached');
+  assert.equal(run.status, 0, 'completed publication reported a cleanup failure');
+  assert.ok(readdirSync(s.to).includes('INDEX.json'), 'published index missing');
+});
+
+for (const kind of ['missing', 'directory', 'empty'] as const) {
+  test('the freeze names the required manifest when its source is ' + kind, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+    const filename = 'deployment-manifest.anvil.json';
+    const path = join(s.from, filename);
+    rmSync(path);
+    if (kind === 'directory') mkdirSync(path);
+    if (kind === 'empty') writeFileSync(path, '');
+    const run = freeze(s);
+    assert.equal(run.status, 1, 'invalid manifest published');
+    const errors = run.stderr.split('\n').filter(line => line.startsWith('Error:'));
+    assert.ok(errors.length === 1 && errors[0] === 'Error: ' + filename + ': missing or empty input',
+      'manifest fault not identified');
+    assert.ok(!run.stderr.includes(s.from), 'manifest diagnostic echoed its source');
+    untouched(s);
+  });
+}
+
+test('the index lists every published payload once with its network and source', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'valid evidence was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8')) as {
+    files: { file: string; network: string; chainId: number; source: string }[];
+  };
+  const payloads = readdirSync(s.to).filter(name => name !== 'INDEX.json').sort();
+  assert.ok(payloads.includes('forge-test-vv.txt'), 'forge transcript missing');
+  assert.deepEqual(index.files.map(entry => entry.file).sort(), payloads, 'index differs from published files');
+  for (const entry of index.files) {
+    assert.ok(entry.network === 'local-anvil' && entry.chainId === 31337, 'index network differs');
+    assert.ok(typeof entry.source === 'string' && entry.source.length > 0, 'index source missing');
+  }
+  assert.equal(index.files.find(entry => entry.file === 'forge-test-vv.txt')?.source, 'forge test -vv',
+    'forge transcript source differs');
+});
+
+test('an input under a double-dot-prefixed directory keeps its repository-relative source', t => {
+  const repo = resolve(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(repo, '..freeze-input-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const s = setUp([], dir);
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'valid evidence was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8'));
+  const name = 'deployment-manifest.anvil.json';
+  const entry = index.files.find((file: { file: string }) => file.file === name);
+  assert.ok(entry?.source === join(basename(dir), basename(s.from), name), 'repository source was hidden');
 });
 
 for (const [label, marker] of [
@@ -179,3 +362,22 @@ test('both forge runs can write their checkout-local signature cache', t => {
   assert.equal(run.status, 0, 'forge cache is outside the checkout or unwritable');
   assert.equal(readFileSync(join(s.contracts, 'cache', 'freeze-home', '.foundry', 'cache', 'calls'), 'utf8'), 'call\ncall\n');
 });
+
+for (const [fault, command, message] of [
+  ['whitespace output', "printf '  \\n'; exit 0", 'forge test -vv printed no results'],
+  ['exit 7', "echo partial; exit 7", 'forge test -vv exited 7; nothing was frozen'],
+  ['a signal', 'kill -TERM $$', 'forge test -vv exited without a status; nothing was frozen'],
+]) {
+  test('the full contract transcript refuses ' + fault, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+    const stub = join(s.bin, 'forge');
+    const hook = 'if [ "$2" = "-vv" ]; then echo reached > "$CONTRACTS_DIR/checkpoint"; ' + command + '; fi';
+    writeFileSync(stub, readFileSync(stub, 'utf8').replace('#!/bin/sh', () => '#!/bin/sh\n' + hook));
+    const run = freeze(s);
+    assert.equal(readFileSync(join(s.contracts, 'checkpoint'), 'utf8'), 'reached\n', 'full contract run was not reached');
+    assert.equal(run.status, 1, 'incomplete contract transcript was published');
+    assert.ok(run.stderr.split('\n').includes('Error: ' + message), 'contract failure was not identified');
+    untouched(s);
+  });
+}

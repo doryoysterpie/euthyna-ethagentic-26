@@ -14,7 +14,7 @@ import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledName
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, statSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { recordTypes, type RecordName } from '@euthyna/shared';
 import { digestOf, parseSigned } from '../src/records/wire.ts';
@@ -40,7 +40,7 @@ const sha = (path: string) => createHash('sha256').update(readFileSync(path)).di
 /** A path relative to the repository; a path outside it is never written into the index. */
 const rel = (p: string) => {
   const r = relative(repoRoot, p);
-  return r.startsWith('..') || isAbsolute(r) ? '(outside the repository)' : r;
+  return r === '..' || r.startsWith('..' + sep) || isAbsolute(r) ? '(outside the repository)' : r;
 };
 
 /** Writes one evidence file and indexes it only if what is on disk is exactly what was meant to be written. */
