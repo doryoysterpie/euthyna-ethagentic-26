@@ -56,7 +56,7 @@ for (const dir of sets) {
     assert.ok(index.files.length > 0, 'the index lists no files');
     for (const entry of index.files) {
       assert.ok(existsSync(join(dir, entry.file)), `${entry.file} is listed but absent`);
-      assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${entry.file}: listed hash is not SHA-256 hex`);
+      assert.ok(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.file}: listed hash is not SHA-256 hex`);
       assert.equal(sha(entry.file), entry.sha256, `${entry.file}: contents differ from the listed SHA-256`);
     }
   });
@@ -74,8 +74,8 @@ for (const dir of sets) {
 
   test(`${name}: every entry names the network and chain of the index`, () => {
     for (const entry of index.files) {
-      assert.equal(entry.network, index.network, entry.file);
-      assert.equal(entry.chainId, index.chainId, entry.file);
+      assert.ok(entry.network === index.network, entry.file + ': network differs');
+      assert.ok(entry.chainId === index.chainId, entry.file + ': chain differs');
     }
   });
 }
