@@ -10,7 +10,9 @@ import {
   findOrCreateResult,
   migrateProviderStore,
   readDelivery,
+  readQuote,
   readQuotePolicy,
+  saveQuote,
   writeQuotePolicy,
 } from '../src/provider/store.ts';
 
@@ -83,4 +85,28 @@ test('the quote policy is replaced at runtime and read back', () => {
   writeQuotePolicy(db, { fee: '4000000' });
   writeQuotePolicy(db, { fee: '6500000' });
   assert.deepEqual(readQuotePolicy(db), { fee: '6500000' });
+});
+
+test('a new delivery returns the complete stored record', () => {
+  const db = store();
+  try {
+    const fresh = { orderId: 'order', fieldsJson: '[]', ackJson: '{}' };
+    const result = findOrCreateDelivery(db, 'delivery', () => fresh);
+    assert.deepEqual(result.delivery, { deliveryId: 'delivery', ...fresh }, 'incomplete delivery record');
+  } finally {
+    db.close();
+  }
+});
+
+test('a quote digest returns its first stored record and opening', () => {
+  const db = store();
+  try {
+    const quote = { quoteHash: 'quote', orderId: 'order', quoteJson: 'first', openingJson: 'opening' };
+    assert.equal(readQuote(db, quote.quoteHash), undefined, 'unknown quote returned a record');
+    saveQuote(db, quote);
+    saveQuote(db, { ...quote, quoteJson: 'second', openingJson: 'other' });
+    assert.deepEqual(readQuote(db, quote.quoteHash), quote, 'stored quote or opening changed');
+  } finally {
+    db.close();
+  }
 });
