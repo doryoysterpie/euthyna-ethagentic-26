@@ -47,3 +47,19 @@ test('an addresses file in the layout keys:generate writes yields one route per 
   const routes = routesFromAddressesFile(path, { alpha: 'http://provider-alpha:8080', beta: 'http://provider-beta:8080' });
   assert.deepEqual(routes.map((r) => r.baseUrl).sort(), ['http://provider-alpha:8080', 'http://provider-beta:8080']);
 });
+
+test('replacing the route table drops retired routes and rolls back a failed replacement', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  migrateVaultStore(db);
+  const route = (signer: string) => ({ providerSigner: signer, baseUrl: 'http://local.invalid', payoutAddress: 'payout' });
+  const retired = route('retired');
+  const active = route('active');
+  seedRoutes(db, [retired]);
+  seedRoutes(db, [active]);
+  assert.ok(lookupRoute(db, retired.providerSigner) === undefined, 'retired route remained');
+  assert.deepEqual(lookupRoute(db, active.providerSigner), active);
+  assert.throws(() => seedRoutes(db, [retired, retired]), /UNIQUE constraint/);
+  assert.ok(lookupRoute(db, retired.providerSigner) === undefined, 'failed replacement left a new route');
+  assert.deepEqual(lookupRoute(db, active.providerSigner), active, 'failed replacement lost the active route');
+});

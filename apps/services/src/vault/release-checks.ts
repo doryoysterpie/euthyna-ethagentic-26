@@ -116,6 +116,7 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
   const quoteSigners = body.quotes.map((q) => q.message.providerSigner.toLowerCase()).sort();
   const quoteHashes = body.quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.message));
   if (
+    mandate.buyerAgent.toLowerCase() !== ctx.pinned.buyerAgent.toLowerCase() ||
     winning === undefined ||
     quoteSigners.join() !== pinnedSigners.join() ||
     consideredQuotesRoot(quoteHashes) !== acceptance.consideredQuotesRoot ||
