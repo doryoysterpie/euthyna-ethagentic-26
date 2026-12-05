@@ -28,7 +28,7 @@ import { openStore } from '../src/store.ts';
 import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'run-order.ts');
-const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> --deployment DIR [--rpc http(s)://...]... [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 const contractsOut = resolve(import.meta.dirname, '../../../contracts/out');
 const MARKER = 'stub-answer-marker';
 const VALUE = 'Northgate Freight Services';
