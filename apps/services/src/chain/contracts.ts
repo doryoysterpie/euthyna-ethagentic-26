@@ -13,19 +13,54 @@ import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
 import type { ChainManifest } from './manifest.ts';
 
 // Contract ABIs and bytecode come from the Foundry build output of contracts/ (an input path),
-// so the runner never carries its own copy of the contract interface.
+// so the runner never carries its own copy of the contract interface. After each deployment the
+// runtime code at the new address must equal the artifact's deployed bytecode, with the bytes of
+// each immutable value masked in both; otherwise the deployment stops before anything is funded or
+// published.
 
 export interface Artifact {
   readonly abi: Abi;
   readonly bytecode: Hex;
+  readonly deployedBytecode: Hex;
+  /** Byte ranges of immutable values in the deployed bytecode, filled in at construction. */
+  readonly immutableRanges: readonly { start: number; length: number }[];
 }
 
 export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC'): Artifact {
   const raw = JSON.parse(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), 'utf8')) as {
     abi: Abi;
     bytecode: { object: Hex };
+    deployedBytecode?: { object?: Hex; immutableReferences?: Record<string, { start: number; length: number }[]> };
   };
-  return { abi: raw.abi, bytecode: raw.bytecode.object };
+  return {
+    abi: raw.abi,
+    bytecode: raw.bytecode.object,
+    deployedBytecode: raw.deployedBytecode?.object ?? '0x',
+    immutableRanges: Object.values(raw.deployedBytecode?.immutableReferences ?? {}).flat(),
+  };
+}
+
+/** Runtime code as lower-case hex with each immutable range set to zero bytes. */
+function masked(code: Hex, ranges: Artifact['immutableRanges']): string {
+  const hex = code.slice(2).toLowerCase().split('');
+  for (const { start, length } of ranges) hex.fill('0', 2 * start, Math.min(hex.length, 2 * (start + length)));
+  return hex.join('');
+}
+
+export class DeployedCodeMismatch extends Error {}
+
+/** Refuses unless the runtime code at `address` is non-empty and equals the artifact's deployed bytecode, immutables masked. */
+export async function checkDeployedCode(
+  pub: { getCode: (args: { address: Address }) => Promise<Hex | undefined> },
+  address: Address,
+  name: string,
+  artifact: Artifact,
+): Promise<void> {
+  const code = await pub.getCode({ address });
+  if (code === undefined || code === '0x') throw new DeployedCodeMismatch(`${name}: no runtime code at the deployed address`);
+  if (artifact.deployedBytecode === '0x' || masked(code, artifact.immutableRanges) !== masked(artifact.deployedBytecode, artifact.immutableRanges)) {
+    throw new DeployedCodeMismatch(`${name}: the runtime code is not the artifact's deployed bytecode`);
+  }
 }
 
 /** The well-known first development account of a local Anvil node. Refused on any other chain. */
@@ -41,8 +76,9 @@ export interface LocalDeployRoles {
 }
 
 /**
- * Deploys MockUSDC and SettlementVault on a local Anvil chain, mints 1,000 mUSDC (1_000_000_000 base
- * units) to the vault, checks the balance, and returns the manifest. Refuses any chain but 31337.
+ * Deploys MockUSDC and SettlementVault on a local Anvil chain, checks each one's runtime code against
+ * its artifact (checkDeployedCode), mints 1,000 mUSDC (1_000_000_000 base units) to the vault, checks
+ * the balance, and returns the manifest. Refuses any chain but 31337.
  */
 export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
   const pub = createPublicClient({ transport: http(rpcUrl) });
@@ -59,6 +95,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
     return getAddress(receipt.contractAddress);
   };
   const usdcAddress = await deployed(await wallet.deployContract({ abi: usdc.abi, bytecode: usdc.bytecode }));
+  await checkDeployedCode(pub, usdcAddress, 'MockUSDC', usdc);
   const vaultAddress = await deployed(
     await wallet.deployContract({
       abi: vault.abi,
@@ -66,6 +103,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
       args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress],
     }),
   );
+  await checkDeployedCode(pub, vaultAddress, 'SettlementVault', vault);
   const mint = await wallet.writeContract({ address: usdcAddress, abi: usdc.abi, functionName: 'mint', args: [vaultAddress, 1_000_000_000n] });
   await pub.waitForTransactionReceipt({ hash: mint });
   const balance = (await pub.readContract({ address: usdcAddress, abi: usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })) as bigint;
