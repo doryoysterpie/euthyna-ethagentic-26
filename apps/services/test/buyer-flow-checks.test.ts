@@ -511,7 +511,7 @@ for (const [bound, ttl, jump, code, subject] of [
 /**
  * Runs the buyer in a world whose clock reads `belowMax` seconds before 2^63 - 1, both providers
  * quoting for `ttl` seconds, with the buyer's clock reading `jump` seconds ahead from its `from`th
- * read on; expects the refusal and that nothing was stored or sent.
+ * read on; expects the refusal, that the buyer's signer was never called, and that nothing was stored or sent.
  */
 async function nearTheEnd(
   belowMax: bigint,
@@ -536,8 +536,12 @@ async function nearTheEnd(
       migrateBuyerStore(store);
       let reads = 0;
       const clock = { nowSeconds: () => (++reads >= jump.from ? near.clock.nowSeconds() + jump.by : near.clock.nowSeconds()) };
-      const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: pa.url, beta: near.urls.beta }, store };
-      await refused(runOrder(d, orderId as Hex), code, subject);
+      let signed = 0;
+      const sign: typeof signRecord = (...a) => { signed += 1; return signRecord(...a); };
+      const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: pa.url, beta: near.urls.beta }, store, sign };
+      const outcome = await runOrder(d, orderId as Hex).then(() => 'the run completed', (err: unknown) => err);
+      assert.equal(signed, 0, 'the buyer signed a record before the refusal');
+      await refused(Promise.reject(outcome), code, subject);
       assert.equal(Number((store.prepare('SELECT COUNT(*) AS n FROM releases').get() as { n: number }).n), 0, 'a body the vault can never release was stored');
       assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
       const quotes = (['alpha', 'beta'] as const).reduce((n, p) => n + Number((near.providerDb[p].prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n), 0);
