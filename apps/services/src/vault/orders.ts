@@ -42,6 +42,7 @@ const random32 = (): Hex => bytesToHex(randomBytes(32));
  */
 export function parseBankPolicy(raw: unknown): BankPolicy {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
+  if (!Object.keys(raw).every((k) => k === 'allowedFields' || k === 'maxFee' || k === 'mandateTtlSeconds')) throw new Error('policy holds an undeclared property');
   const p = raw as { allowedFields?: unknown; maxFee?: unknown; mandateTtlSeconds?: unknown };
   if (!Array.isArray(p.allowedFields) || p.allowedFields.length === 0 || !p.allowedFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.allowedFields must be a non-empty list of invoice field names');
