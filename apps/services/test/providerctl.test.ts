@@ -77,6 +77,6 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
   for (const args of [[], ['nope']]) {
     const r = run(args);
     assert.equal(r.status, 2);
-    assert.equal(r.stderr.trim(), 'usage: providerctl set-policy < policy.json | show-policy | check-count');
+    assert.equal(r.stderr.trim(), 'usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
   }
 });

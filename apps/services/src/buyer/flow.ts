@@ -80,9 +80,25 @@ export interface WireAuditBundle {
   decisionRationale: string;
 }
 
-export type BuyerOutcome =
-  | { outcome: 'SETTLEABLE'; winner: ProviderName; bankStatus: string; bundle: WireAuditBundle }
-  | { outcome: 'NO_ELIGIBLE_PROVIDER'; decisionRationale: string };
+export interface RunOptions {
+  /** Sends a first release request for these fields, expected to be refused, before the compliant one. */
+  readonly firstRequestFields?: readonly FieldName[];
+  /** Keeps every response body the buyer received, for the isolation checks. */
+  readonly keepResponses?: boolean;
+}
+
+export interface Refusal {
+  readonly fields: readonly FieldName[];
+  readonly status: number;
+  readonly code: string;
+  readonly outboundBefore: number;
+  readonly outboundAfter: number;
+}
+
+export type BuyerOutcome = (
+  | { outcome: 'SETTLEABLE'; winner: ProviderName; bankStatus: string; bundle: WireAuditBundle; refusal?: Refusal }
+  | { outcome: 'NO_ELIGIBLE_PROVIDER'; decisionRationale: string; outboundBefore: number; outboundAfter: number }
+) & { responses?: string[] };
 
 export class BuyerError extends Error {}
 
@@ -110,14 +126,11 @@ export const KNOWN_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UNKNOWN_ORDER',
 ]);
 
-async function call(url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
-  return send(url, body === undefined ? undefined : JSON.stringify(body));
-}
-
-async function send(url: string, text?: string): Promise<{ status: number; json: unknown }> {
+async function readAnswer(url: string, text?: string, responses?: string[]): Promise<{ status: number; json: unknown }> {
   const init: RequestInit = text === undefined ? {} : { method: 'POST', body: text, headers: { 'content-type': 'application/json' } };
   const res = await fetch(url, init);
   const answer = await res.text();
+  responses?.push(answer);
   let json: unknown = null;
   try {
     json = answer === '' ? null : JSON.parse(answer);
@@ -141,14 +154,22 @@ function refusal(step: string, res: { status: number; json: unknown }): BuyerErr
   return new BuyerError(`${step}: HTTP ${res.status}${code === undefined ? '' : ` ${code}`}`);
 }
 
-async function expectOk(step: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
-  const res = await call(url, body);
-  if (res.status !== 200) throw refusal(step, res);
-  return res.json as Record<string, unknown>;
-}
-
-export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutcome> {
+export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOptions = {}): Promise<BuyerOutcome> {
   const { domain, pinned } = deps;
+  const responses = options.keepResponses === true ? [] as string[] : undefined;
+  const send = (url: string, text?: string) => readAnswer(url, text, responses);
+  const call = (url: string, body?: unknown) => send(url, body === undefined ? undefined : JSON.stringify(body));
+  const expectOk = async (step: string, url: string, body?: unknown) => {
+    const res = await call(url, body);
+    if (res.status !== 200) throw refusal(step, res);
+    return res.json as Record<string, unknown>;
+  };
+  const outboundCount = async () => {
+    const count = (await expectOk('outbound count', `${deps.vaultUrl}/ops/outbound-count`))?.count;
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new BuyerError('outbound count: invalid counter');
+    return count;
+  };
+  const kept = responses === undefined ? {} : { responses };
 
   // Step 2: the signed mandate and its policy opening.
   const view = await expectOk('mandate', `${deps.vaultUrl}/orders/${orderId}/mandate`);
@@ -156,6 +177,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   const mandatePolicySalt = view.mandatePolicySalt as Hex;
 
   // Steps 3 to 5 run only when no release body is stored for this order.
+  let firstRefusal: Refusal | undefined;
   if (readStoredRelease(deps.store, orderId) === undefined) {
     // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
     const fresh = {} as Record<ProviderName, Quoted>;
@@ -181,11 +203,15 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       open.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
     );
     const decisionRationale = [...setAside, decision.rationale].join('; ');
-    if (decision.winner === undefined) return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale };
+    if (decision.winner === undefined) {
+      // Nothing is accepted or released; the outbound counter is read on either side to show it.
+      const before = await outboundCount();
+      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, outboundBefore: before, outboundAfter: await outboundCount(), ...kept };
+    }
     const chosen = decision.winner.provider;
     const won = fresh[chosen];
 
-    // Step 5: sign the acceptance and the release request, and store the body before it is sent.
+    // Step 5: sign the acceptance and the release request.
     const acceptance: OrderAcceptance = {
       orderId: m.mandate.message.orderId,
       mandateHash: m.digest,
@@ -195,24 +221,39 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       payoutRecipient: won.quote.message.payoutRecipient,
       acceptedAt: deps.clock.nowSeconds(),
     };
-    // Nothing is signed with a time the vault can never read or store.
     checkStorableTime(acceptance.acceptedAt, 'acceptance.acceptedAt');
-    const request: ReleaseRequest = {
-      orderId: m.mandate.message.orderId,
-      acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
-      requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
-      requestedAt: deps.clock.nowSeconds(),
-    };
-    checkStorableTime(request.requestedAt, 'releaseRequest.requestedAt');
     const sign = deps.sign ?? signRecord;
-    const body = JSON.stringify({
-      mandate: m.wire,
-      quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
-      acceptance: signedToWire('OrderAcceptance', sign(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
-      releaseRequest: signedToWire('ReleaseRequest', sign(domain, 'ReleaseRequest', request, deps.buyerKey)),
-      requestedFields: won.requiredFields,
-      quoteFieldsSalt: won.quoteFieldsSalt,
-    });
+    const releaseBody = (fields: readonly FieldName[]) => {
+      const request: ReleaseRequest = {
+        orderId: m.mandate.message.orderId,
+        acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
+        requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, fields),
+        requestedAt: deps.clock.nowSeconds(),
+      };
+      checkStorableTime(request.requestedAt, 'releaseRequest.requestedAt');
+      return {
+        mandate: m.wire,
+        quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
+        acceptance: signedToWire('OrderAcceptance', sign(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
+        releaseRequest: signedToWire('ReleaseRequest', sign(domain, 'ReleaseRequest', request, deps.buyerKey)),
+        requestedFields: fields,
+        quoteFieldsSalt: won.quoteFieldsSalt,
+      };
+    };
+
+    // A first request for fields the mandate does not allow, when asked for: it must be refused.
+    if (options.firstRequestFields !== undefined) {
+      const outboundBefore = await outboundCount();
+      const res = await call(`${deps.vaultUrl}/release`, releaseBody(options.firstRequestFields));
+      const code = (res.json as { code?: unknown } | null)?.code;
+      if (res.status !== 403 || code !== 'FIELD_NOT_PERMITTED') throw refusal('first release', res);
+      const outboundAfter = await outboundCount();
+      if (outboundAfter !== outboundBefore) throw new BuyerError('first release: outbound count changed');
+      firstRefusal = { fields: options.firstRequestFields, status: res.status, code, outboundBefore, outboundAfter };
+    }
+
+    // The compliant body is stored, with its context, before it is sent.
+    const body = JSON.stringify(releaseBody(won.requiredFields));
     const context: StoredContext = {
       winner: chosen,
       openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
@@ -274,5 +315,5 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
     decisionRationale: context.decisionRationale,
   };
-  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle };
+  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle, ...(firstRefusal ? { refusal: firstRefusal } : {}), ...kept };
 }

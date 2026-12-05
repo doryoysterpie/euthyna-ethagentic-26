@@ -3,6 +3,9 @@
 //   providerctl set-policy < policy.json   replaces the quote policy; the next /quote uses it
 //   providerctl show-policy                prints the current quote policy
 //   providerctl check-count                prints how many checks this provider has run
+//   providerctl deliveries <orderId>       prints this provider's stored deliveries and results for
+//                                          the order, as test tooling: the output carries the delivered
+//                                          values and salts, so pipe it into `bankctl scan`, never a log
 
 import { clockFromEnv } from '../clock.ts';
 import { parseRole, storePath } from '../roles.ts';
@@ -31,8 +34,16 @@ try {
     case 'check-count':
       console.log(JSON.stringify({ checks: checkCount(db).toString() }));
       break;
+    case 'deliveries': {
+      const orderId = (process.argv[3] ?? '').toLowerCase();
+      if (!/^0x[0-9a-f]{64}$/.test(orderId)) throw new Error('deliveries needs an order id');
+      const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
+      const results = rows.filter((r) => db.prepare('SELECT 1 FROM results WHERE delivery_id = ?').get(r.delivery_id) !== undefined).length;
+      console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
+      break;
+    }
     default:
-      console.error('usage: providerctl set-policy < policy.json | show-policy | check-count');
+      console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
       process.exit(2);
   }
 } catch (err) {
