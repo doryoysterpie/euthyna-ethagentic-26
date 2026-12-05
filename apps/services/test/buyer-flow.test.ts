@@ -8,7 +8,7 @@ import { findLeaks, invoiceValueNeedles, saltNeedles } from '../src/chain/leak.t
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
-import { ALLOWED, fixture, startWorld } from './world.ts';
+import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
 let w: World;
@@ -33,7 +33,7 @@ const policy = (fee: string, requiredFields: readonly string[]) => ({ fee, requi
 test('Order #1: alpha asks for nine fields, beta wins at 4000000, MATCH, bundle holds no value or value salt', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
-  const { orderId } = w.newOrder();
+  const { orderId } = w.newOrder(scenarioInvoice);
   const out = await runOrder(deps, orderId as Hex);
   assert.equal(out.outcome, 'SETTLEABLE');
   if (out.outcome !== 'SETTLEABLE') return;
@@ -49,7 +49,7 @@ test('Order #1: alpha asks for nine fields, beta wins at 4000000, MATCH, bundle 
   const text = JSON.stringify(out.bundle);
   const order = readOrder(w.vaultDb, orderId);
   assert.ok(order);
-  assert.deepEqual(findLeaks(text, [...invoiceValueNeedles(parseInvoice(fixture.invoice)), ...saltNeedles(order.salts)]), []);
+  assert.deepEqual(findLeaks(text, [...invoiceValueNeedles(parseInvoice(scenarioInvoice)), ...saltNeedles(order.salts)]), []);
   // The metadata salts are opened on purpose.
   assert.ok(text.includes(out.bundle.openings.mandate.mandatePolicySalt));
   assert.ok(text.includes(out.bundle.openings.result.resultOutcomeSalt));

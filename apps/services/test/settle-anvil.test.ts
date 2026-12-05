@@ -20,7 +20,7 @@ import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
-import { ALLOWED, fixture, startWorld } from './world.ts';
+import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 const vaultAbi = loadArtifact(OUT, 'SettlementVault').abi;
@@ -71,7 +71,7 @@ const buyerStore = openStore(':memory:');
 migrateBuyerStore(buyerStore);
 
 async function buy(): Promise<{ orderId: Hex; bundle: WireAuditBundle }> {
-  const { orderId } = w.newOrder();
+  const { orderId } = w.newOrder(scenarioInvoice);
   const out = await runOrder(
     { domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store: buyerStore },
     orderId as Hex,
@@ -121,7 +121,7 @@ function assertCalldataClean(orderId: Hex, bundle: WireAuditBundle, calldata: He
   const o = bundle.openings;
   const needles = [
     ...fieldNameNeedles(invoiceFields),
-    ...invoiceValueNeedles(parseInvoice(fixture.invoice)),
+    ...invoiceValueNeedles(parseInvoice(scenarioInvoice)),
     ...VERDICT_NEEDLES,
     ...saltNeedles(order.salts),
     ...saltNeedles({ mandatePolicySalt: o.mandate.mandatePolicySalt, alphaQuoteFieldsSalt: o.alpha.quoteFieldsSalt, betaQuoteFieldsSalt: o.beta.quoteFieldsSalt, resultOutcomeSalt: o.result.resultOutcomeSalt }),
@@ -236,7 +236,7 @@ test('the pre-settle checks pass for a bundle as signed, and each fails alone fo
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const { orderId, bundle } = await buy();
-  const invoice = parseInvoice(fixture.invoice);
+  const invoice = parseInvoice(scenarioInvoice);
   const base = { manifest, bundle, createdOrderId: orderId as Hex, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [...fieldNameNeedles(invoiceFields), ...invoiceValueNeedles(invoice), ...VERDICT_NEEDLES] };
   const failing = (over: Partial<typeof base>) => Object.entries(preSettleChecks({ ...base, ...over }).checks).filter(([, ok]) => !ok).map(([k]) => k);
   assert.deepEqual(failing({}), []);

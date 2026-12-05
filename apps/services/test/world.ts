@@ -1,7 +1,7 @@
 // Test harness: vault-release and both providers on real HTTP listeners with their own temporary
 // stores, fresh keys, one shared manual clock, and a buyer that signs with its own test key.
 
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -35,6 +35,10 @@ import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 
 export { fixture };
+
+/** apps/services/scenarios/invoice.json: every leaf long enough for the leak scanner to look for. */
+export const scenarioInvoice = JSON.parse(readFileSync(new URL('../scenarios/invoice.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+
 export const T0 = 1_800_000_000n;
 export const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 
@@ -155,8 +159,9 @@ export async function startWorld(options: {
   }));
 
   const bankPolicy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 });
-  const newOrder = () =>
-    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(fixture.invoice));
+  /** Creates an order for `invoice`, by default the shared fixture's. */
+  const newOrder = (invoice: unknown = fixture.invoice) =>
+    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(invoice));
 
   async function call(url: string, method: 'GET' | 'POST', body?: unknown) {
     const init: RequestInit = { method };
