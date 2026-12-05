@@ -105,7 +105,7 @@ function fixture(): { root: string; stub: string } {
     writeFileSync(join(stub, `${s}.cap.out`), '0000000000000000');
     writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')}`);
     writeFileSync(join(stub, `${s}.held.out`), HELD[s]);
-    writeFileSync(join(stub, `${s}.clock.out`), '0');
+    writeFileSync(join(stub, `${s}.clock.out`), 'UNSET');
   }
   writeFileSync(join(stub, 'vault-release.pem.out'), PEM_LINES.join('\n'));
   mkdirSync(join(root, 'docker', 'secrets'), { recursive: true });
@@ -234,13 +234,30 @@ for (const [kind, upstream, answer] of [
   }));
 }
 
+test('the real clock command failing in the container after printing an unset answer: exit 1 naming that service', withFixture((root, stub) => {
+  writeFileSync(join(stub, 'provider-beta.clock.real'), '');
+  mkdirSync(join(stub, 'container-bin'));
+  writeFileSync(join(stub, 'container-bin', 'env'), '#!/bin/sh\nexit 7\n', { mode: 0o755 });
+  writeFileSync(join(stub, 'fault.cjs'), `process.stdout.write('UNSET\\n'); process.exit(7);`);
+  const result = check(root, stub);
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.fail, ['FAIL  provider-beta sets TEST_CLOCK_OFFSET_SECONDS, or the check failed']);
+}));
+
+test('a clock answer other than the expected one is not printed', withFixture((root, stub) => {
+  writeFileSync(join(stub, 'buyer-agent.clock.out'), 'isolationclockmarker');
+  const { status, lines } = runChecker(root, stub);
+  assert.equal(status, 1);
+  assert.ok(!lines.join('\n').includes('isolationclockmarker'), 'the raw answer was printed');
+}));
+
 test(
   'a container that sets the test clock offset: exit 1 naming that service',
   withFixture((root, stub) => {
-    writeFileSync(join(stub, 'buyer-agent.clock.out'), '1');
+    writeFileSync(join(stub, 'buyer-agent.clock.out'), 'SET');
     const r = check(root, stub);
     assert.equal(r.status, 1);
-    assert.deepEqual(r.fail, ['FAIL  buyer-agent sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [1]']);
+    assert.deepEqual(r.fail, ['FAIL  buyer-agent sets TEST_CLOCK_OFFSET_SECONDS, or the check failed']);
   }),
 );
 

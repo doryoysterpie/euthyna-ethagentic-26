@@ -74,11 +74,13 @@ expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
 
+# The container's own node reads its environment; the check passes only when that command exits 0
+# and prints UNSET. Its answer is never printed.
 for svc in vault-release buyer-agent provider-alpha provider-beta; do
-  if capture docker compose exec -T "$svc" sh -c 'env | grep -c "^TEST_CLOCK_OFFSET_SECONDS=" || true' && [ "$OUT" = "0" ]; then
+  if capture docker compose exec -T "$svc" node -e 'console.log(Object.hasOwn(process.env, "TEST_CLOCK_OFFSET_SECONDS") ? "SET" : "UNSET")' && [ "$OUT" = "UNSET" ]; then
     pass "$svc has no test clock offset"
   else
-    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [$OUT]"
+    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed"
   fi
 done
 
