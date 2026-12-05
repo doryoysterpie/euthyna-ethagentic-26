@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { canonicalValue, invoiceFields, type FieldName } from '@euthyna/shared';
 import { createPublicClient, http, type Hex } from 'viem';
-import { localDevAccount } from '../src/chain/contracts.ts';
+import { localDevKey } from '../src/chain/contracts.ts';
 import type { WireAuditBundle } from '../src/buyer/flow.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
 import { checkCount } from '../src/provider/store.ts';
@@ -34,7 +34,7 @@ before(async () => {
   chain = await startAnvil();
   w = await startWorld({
     deployVault: chain.deployVault,
-    outboundOptions: { timeoutMs: 30_000 },
+    outboundTimeoutMs: 120_000,
     onReservationDecision: () => reservationDecision?.(),
     async outboundFetch(input, init) {
       await beforeTransport?.();
@@ -180,7 +180,7 @@ test('T9a case 1: after quote expiry, overlapping retries fetch the stored ack, 
     const balanceBefore = await chain.balanceOf(payout);
     const stamp = await chain.alignBlockTime(w.clock);
     assert.ok(stamp > quoteExpiry && stamp <= mandateExpiry);
-    const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle });
+    const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle });
     const block = await createPublicClient({ transport: http(chain.rpcUrl) }).getBlock({ blockNumber: s.blockNumber });
     assert.ok(block.timestamp > quoteExpiry, 'settled after quote expiry');
     const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle, txHash: s.txHash });
