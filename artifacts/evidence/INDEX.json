@@ -1,8 +1,8 @@
 {
   "network": "local-anvil",
   "chainId": 31337,
-  "producingCommit": "056ae4db75306e977d9ab22ca6d84cc7a54556ae",
-  "serviceTotals": "tests 777, pass 777, fail 0",
+  "producingCommit": "ebf04cea1c4044c8cb0da5424670de4717761aea",
+  "serviceTotals": "tests 780, pass 780, fail 0",
   "cases": {
     "T1": "PASS",
     "T2": "PASS",
@@ -25,6 +25,9 @@
     "T8c": "PASS",
     "T8d": "PASS",
     "T9a": "PASS",
+    "T9b": "PASS",
+    "T9c": "PASS",
+    "T9d": "PASS",
     "T10a": "PASS",
     "T10b": "PASS",
     "T10c": "PASS",
@@ -40,140 +43,140 @@
     {
       "file": "deployment-manifest.anvil.json",
       "source": "apps/services/out/verified/deployment-manifest.anvil.json",
-      "sha256": "5cd41e5ed2cc5146e93a6be0f2fabbd36144b9889338ef09d06a11a2338d16a6",
+      "sha256": "86ddbe5beaaee9a7a6f9aefa151896d961fa014036482679fca5b182c35f6d05",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.json",
-      "source": "apps/services/out/verified/order1-0xe98fd223cf13a58d2d6af8f44086b10462f05d484d08b2afff20e93661e4d6b2/AuditBundle.json",
-      "sha256": "ea4b34899b87a3e8bf1695e4f0b8f3ebeef3b009be7018fcdcc110155bd50c45",
+      "source": "apps/services/out/verified/order1-0x6afa68c0fb6abe873dd06d892f78a01b0d050892e060d376bf815bc21cbd0b85/AuditBundle.json",
+      "sha256": "71b0298e70f93766bbe684016980f4828f84a86c0ca049905921431f9345698c",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.settlement.json",
-      "source": "apps/services/out/verified/order1-0xe98fd223cf13a58d2d6af8f44086b10462f05d484d08b2afff20e93661e4d6b2/settlement.json",
-      "sha256": "b5b5f73ca7e5b0048db154075214df465cafd7b37b89b7449ae387ae7ef9b6f5",
+      "source": "apps/services/out/verified/order1-0x6afa68c0fb6abe873dd06d892f78a01b0d050892e060d376bf815bc21cbd0b85/settlement.json",
+      "sha256": "d2c3fba895e19148804d6fa792e08bcce73c9a7cbbbc8b5e8ed314dc6740e10a",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.calldata.json",
-      "source": "apps/services/out/verified/order1-0xe98fd223cf13a58d2d6af8f44086b10462f05d484d08b2afff20e93661e4d6b2/calldata.json",
-      "sha256": "fe2cedda26151ee0b73264a8ab81ba4e88ebcc1aae277517846246a09149cc9a",
+      "source": "apps/services/out/verified/order1-0x6afa68c0fb6abe873dd06d892f78a01b0d050892e060d376bf815bc21cbd0b85/calldata.json",
+      "sha256": "d2596e5dfe30f3f6750f8b7bf11fd731980c223f4a19007de6b797b5e67da18e",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.json",
-      "source": "apps/services/out/verified/order2-0x663fd3af3f0a73a9e46b8ec8760bde4a53bca1f31a71ca5bb1ec1a8ac3425358/AuditBundle.json",
-      "sha256": "7b401af30a73b5ebd739ee3c6776e7c232a71fc1e1b08d52fea68096be449e2c",
+      "source": "apps/services/out/verified/order2-0xa38e7699b0dbf5fb25cb76eaba8ba74054098acd64e4c7b5c8880be4709115ae/AuditBundle.json",
+      "sha256": "605908a62baf1d50dccdfa8a052de7a620252043497a074f567a1f6f2ac0f040",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.settlement.json",
-      "source": "apps/services/out/verified/order2-0x663fd3af3f0a73a9e46b8ec8760bde4a53bca1f31a71ca5bb1ec1a8ac3425358/settlement.json",
-      "sha256": "8deffd9df106f6901621b9b64fedaf129fbbcb8aae92e7e9d6149c2b1730d3fa",
+      "source": "apps/services/out/verified/order2-0xa38e7699b0dbf5fb25cb76eaba8ba74054098acd64e4c7b5c8880be4709115ae/settlement.json",
+      "sha256": "5a053454ce2fbada3809fad37106f88e51d28942193ab676d3351198f0a72424",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.calldata.json",
-      "source": "apps/services/out/verified/order2-0x663fd3af3f0a73a9e46b8ec8760bde4a53bca1f31a71ca5bb1ec1a8ac3425358/calldata.json",
-      "sha256": "44f3a714c98010fb882fd116ed9ed44b5d81a4fdaec85dc5be88d8f290a596e3",
+      "source": "apps/services/out/verified/order2-0xa38e7699b0dbf5fb25cb76eaba8ba74054098acd64e4c7b5c8880be4709115ae/calldata.json",
+      "sha256": "91fefc90982488a6a29a71d2d949c660fa21202ffca9379dd214736119b80633",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.json",
-      "source": "apps/services/out/verified/order4-0x8ee87efa4830e064d396e437ecad88ae4a09cd8b30f3e278a14b4b86c2c7e2c2/AuditBundle.json",
-      "sha256": "7324775015e653c02ce6a12654ec1e415b76773d59e85c1469a0cbd0040ce353",
+      "source": "apps/services/out/verified/order4-0xb5689ddbdd20bade793d6fe1c9e23d0e79fd9825a2c197898266dfbe2a50b8f8/AuditBundle.json",
+      "sha256": "bb8b36510ffd16817c91a701c77c77dfacecc377aa7f71fd71ded73cff853836",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.settlement.json",
-      "source": "apps/services/out/verified/order4-0x8ee87efa4830e064d396e437ecad88ae4a09cd8b30f3e278a14b4b86c2c7e2c2/settlement.json",
-      "sha256": "a02d26a32670e4a0ca12ee20b20950bb2a3c46e4b1b2e1eff3983a9a59705b34",
+      "source": "apps/services/out/verified/order4-0xb5689ddbdd20bade793d6fe1c9e23d0e79fd9825a2c197898266dfbe2a50b8f8/settlement.json",
+      "sha256": "ecfdaa984508d6221c2fd6c06ea63e38fc48f71702340b8ae899e2c5c5bf6ec9",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.calldata.json",
-      "source": "apps/services/out/verified/order4-0x8ee87efa4830e064d396e437ecad88ae4a09cd8b30f3e278a14b4b86c2c7e2c2/calldata.json",
-      "sha256": "8bab2c9e491f98df38ea482d81adbc45cd66c4bb15c113105255d0640bb75815",
+      "source": "apps/services/out/verified/order4-0xb5689ddbdd20bade793d6fe1c9e23d0e79fd9825a2c197898266dfbe2a50b8f8/calldata.json",
+      "sha256": "542931de1b3503d33cfe103e1fcc06811be28d9b56ef555dcc5b1fa02ed1e34b",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.json",
-      "source": "apps/services/out/verified/order5-0x74670d8fffc39328ea62088558bb172ae07cbdf335e62b8e13925a1d2b505611/AuditBundle.json",
-      "sha256": "99a5c3d9fce31600fabf40323104950756b4dca380ba911da6c3ae325b4f187f",
+      "source": "apps/services/out/verified/order5-0x287e64ca688578b5934e65b53a51522a26d0a6e2b1ec237c9076f3f1bf6ea11e/AuditBundle.json",
+      "sha256": "114e56ea108e0a445df3c0e4e31dc17053ab4da45d2e85fd2e6f008be828e00b",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.settlement.json",
-      "source": "apps/services/out/verified/order5-0x74670d8fffc39328ea62088558bb172ae07cbdf335e62b8e13925a1d2b505611/settlement.json",
-      "sha256": "933a8ac6c834720add63e250266cc66ed436eae563eb0d845dfdf6f05ca5537f",
+      "source": "apps/services/out/verified/order5-0x287e64ca688578b5934e65b53a51522a26d0a6e2b1ec237c9076f3f1bf6ea11e/settlement.json",
+      "sha256": "dfd510697f038bc9ff032a5a62e8a65a8c8b9a31c1548094e6f3c55af21b2268",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.calldata.json",
-      "source": "apps/services/out/verified/order5-0x74670d8fffc39328ea62088558bb172ae07cbdf335e62b8e13925a1d2b505611/calldata.json",
-      "sha256": "353779e21a0d0e1d46b061d844289bf453a8a0fc62fb521009b759021a2f9c8b",
+      "source": "apps/services/out/verified/order5-0x287e64ca688578b5934e65b53a51522a26d0a6e2b1ec237c9076f3f1bf6ea11e/calldata.json",
+      "sha256": "614ff54b1f0198d6eee834bfbc214e96cf1d968abc8a5e37adebe78ce4b44eaa",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-resigned-tamper.json",
-      "source": "apps/services/out/verified/order1-0xe98fd223cf13a58d2d6af8f44086b10462f05d484d08b2afff20e93661e4d6b2/order1-beta-resigned-tamper.json",
-      "sha256": "fd223c335146f3fd3e5955ff795d4e441a18086c9fbf2594f319fcbf80f37d18",
+      "source": "apps/services/out/verified/order1-0x6afa68c0fb6abe873dd06d892f78a01b0d050892e060d376bf815bc21cbd0b85/order1-beta-resigned-tamper.json",
+      "sha256": "369379b1eb2617acd710713794187306ca821e69349450560e480459f08e277a",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "rogue-authority-bundle.json",
       "source": "apps/services/out/verified/rogue-authority/rogue-authority-bundle.json",
-      "sha256": "172d2a4b9b6d8bd34981a57c459c6fc5b11cb15805831ce1218b0d2da64b3cf6",
+      "sha256": "2662aac5e7d74ed864b46197ea49a5e02e774e7c6e5586e6ade904f6d3cd3f2a",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "rogue-authority-settlement.json",
       "source": "apps/services/out/verified/rogue-authority/rogue-authority-settlement.json",
-      "sha256": "779f80881a991b402b3da8b3f8367955f98fd8fc5139faa7c946a10159156ba5",
+      "sha256": "aeac3f5ff5543eb9d742dbe77b0a1bcbf243f1e96d9528c20d0f5c36ce0832f3",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.receipt-cache.json",
       "source": "apps/services/out/verified/outage/order1/AuditBundle.receipt-cache.json",
-      "sha256": "46967bcbb4957db562430c6b19648a68c08ae1bcd6d0acf4dc3b97ba13ada0ba",
+      "sha256": "41c708e2dcc33b5376740b452da242963bd284f765cca1b3db528933f7e1780e",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-outage-modes.json",
       "source": "apps/services/out/verified/outage/order1-outage.json",
-      "sha256": "24f19827ec5e7764af168619e922098d79b7f77f68eae7ad7588d78bedeec6e0",
+      "sha256": "1d1fbe859cf1ba1c30db57c97e83276d4e3cf94ef5fcc7b7da99d3ed2bdabc3b",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.receipt-cache.json",
       "source": "apps/services/out/verified/outage/order4/AuditBundle.receipt-cache.json",
-      "sha256": "45d3745782e86174b34a4f7fd67585bacc3d8f49adb694c74723918c9a4c4cc0",
+      "sha256": "c48b18708b23a89a9416445a9264a0d20d9dfa99181994f46aadfb0b31ade593",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-outage-modes.json",
       "source": "apps/services/out/verified/outage/order4-outage.json",
-      "sha256": "361d60e58c6fb503ef88070dafacdcc94b0db6e6593212b471f93b1fb77844ae",
+      "sha256": "4dc20eea8a4d0733ca5528696c678be593328e6e14769120d3aa450029222bca",
       "network": "local-anvil",
       "chainId": 31337
     },
@@ -187,21 +190,21 @@
     {
       "file": "forge-test-vv.txt",
       "source": "forge test -vv",
-      "sha256": "26e97c43e8f9d991fd290a31e94f084b92de8ac139f7a4ab6d50a15bd56cd71c",
+      "sha256": "385732058498af729e5b286c3faffdc7a0bf37a03947861ed26d4bf29f996a10",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "pnpm-test-acceptance.txt",
       "source": "pnpm test:acceptance",
-      "sha256": "22331f6de6c7824c9614946114d0bac9e9b4c416c42d3a7cfbfc899f76e04926",
+      "sha256": "cede9370e75fe4b857e3f02b1e0cf684b08a8eb3d974001c3986e51a666a75af",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "acceptance-summary.json",
       "source": "apps/services/out/verified/acceptance-summary.json",
-      "sha256": "9edc60b965d357bc002f99e142ba480be57ae2072e0c98867298c41bdf06db06",
+      "sha256": "51b3a5ab539b44d44d428ccf1aab55353eb6f0f0b6ae9ee317219c19b638801d",
       "network": "local-anvil",
       "chainId": 31337
     },
