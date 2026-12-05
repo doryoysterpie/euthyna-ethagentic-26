@@ -144,3 +144,18 @@ test('show-policy prints the declared fields only, in a fixed order', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `${JSON.stringify(POLICY)}\n`);
 });
+
+for (const [what, args, policy, input, said] of [
+  ['set-policy given text that is not JSON', ['set-policy'], undefined, '{"maxFee": "bankctl-marker",', 'bankctl: the input is not JSON'],
+  ['create-order given an invoice that is not JSON', ['create-order'], POLICY, '{"vendor_name": "bankctl-marker",', 'bankctl: the input is not JSON'],
+  ['create-order with a policy file that is not JSON', ['create-order'], '{"maxFee": "bankctl-marker",', '{}', 'bankctl: create-order: the bank policy file does not hold a valid policy'],
+] as const) {
+  test(`${what}: exit 1 with a fixed message, without quoting the text`, () => {
+    const { env, run } = setup();
+    if (policy !== undefined) writeFileSync(env.BANK_POLICY_FILE, typeof policy === 'string' ? policy : JSON.stringify(policy));
+    const r = run([...args], input);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+  });
+}
