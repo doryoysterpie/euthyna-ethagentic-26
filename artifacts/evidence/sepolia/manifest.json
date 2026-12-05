@@ -1,0 +1,19 @@
+{
+  "bankAuthority": "0x62b4A8f7fd7A6B74C95EC3398bDA182cd5DdB584",
+  "buyerAgent": "0x4173C866150F7ec5b5B6aC24C53Dc87E3DD54c2a",
+  "chainId": 11155111,
+  "mockUSDC": "0x84c012dB2276e8d066741C87828a8a7935B7bE8C",
+  "paymentTokenDecimals": 6,
+  "providers": {
+    "alpha": {
+      "payoutRecipient": "0x202C0730E0069E0be7905EEcbe53b4BEd1d15793",
+      "signer": "0x336ffec404925B92735921b163dcf83e1e954FDb"
+    },
+    "beta": {
+      "payoutRecipient": "0xDe6Fd79c6BEc8aB8aB8e6758E99B4E90612De11A",
+      "signer": "0x0b1f6Fcf76e7061A55547A6602Cc05Ec158350cB"
+    }
+  },
+  "releaseAuthority": "0x7f302fE6dA3d2715727E0b0B1c1B0E4a1c3ab1C5",
+  "settlementVault": "0xD1a4Cf045f90eAA3880AA8Dcd29b14A217C739Bf"
+}
