@@ -15,13 +15,15 @@ import {
   type Hex,
 } from 'viem';
 import type { WireAuditBundle } from '../buyer/flow.ts';
-import { digestOf, parseSigned, signedBy } from '../records/wire.ts';
-import { domainOf, type Manifest, type ProviderName } from './manifest.ts';
+import { digestOf, parseSigned } from '../records/wire.ts';
+import { domainOf, type Manifest } from './manifest.ts';
+import { localStages, passed, type LocalStages } from './verifier.ts';
 
 // The relayer: builds the five-record settlement envelope from an audit bundle, calls
 // SettlementVault.settleOrder, and reads the settlement back from the chain. The RPC URL and the
-// manifest are inputs, so the same code runs against a local chain or Sepolia. The winner, its payout
-// and the fee are taken from the signed records and checked against the manifest's provider pins.
+// manifest are inputs, so the same code runs against a local chain or Sepolia. Before anything is
+// read from the chain, the bundle and the manifest must pass verifyctl's Stages 1 and 2
+// (src/chain/verifier.ts); otherwise LocalChecksFailed is thrown and nothing is sent.
 
 export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
   return {
@@ -42,25 +44,17 @@ export function winningQuoteOf(bundle: WireAuditBundle) {
   throw new Error('the acceptance selects neither quote in the bundle');
 }
 
-/**
- * The provider the signed acceptance selects, checked against the manifest's pins: the selected quote
- * and the result are signed by that provider's pinned signer, the quote names it as providerSigner,
- * and the quote, the acceptance and the result pay its pinned payout recipient.
- */
-export function selectedProvider(manifest: Manifest, bundle: WireAuditBundle): { name: ProviderName; payout: Address } {
-  const domain = bundleDomain(bundle);
-  const { name, quote } = winningQuoteOf(bundle);
-  const pin = manifest.providers[name];
-  const acceptance = parseSigned('OrderAcceptance', bundle.records.acceptance);
-  const result = parseSigned('VerificationResult', bundle.records.result);
-  if (!signedBy(domain, 'QuoteEnvelope', quote, pin.signer) || !isAddressEqual(quote.message.providerSigner, pin.signer)) {
-    throw new Error('UNTRUSTED_AUTHORITY: the selected quote is not signed by its pinned provider');
+/** Thrown when verifyctl's Stage 1 or 2 fails on the bundle and the manifest; it names the failing codes and record paths. */
+export class LocalChecksFailed extends Error {}
+
+/** Runs verifyctl's Stages 1 and 2 on the bundle and the manifest, and throws LocalChecksFailed unless both pass. */
+export async function requireLocalStages(manifest: Manifest, bundle: WireAuditBundle): Promise<LocalStages> {
+  const stages = await localStages(manifest, JSON.stringify(bundle));
+  if (!passed(stages)) {
+    const [label, stage] = stages.stage1.status === 'PASS' ? ['Stage 2', stages.stage2] : ['Stage 1', stages.stage1];
+    throw new LocalChecksFailed(`verifyctl ${label} fails: ${stage.failures.map((f) => `${f.code} ${f.subject}`).join(', ')}`);
   }
-  if (!signedBy(domain, 'VerificationResult', result, pin.signer)) throw new Error('UNTRUSTED_AUTHORITY: the result is not signed by the selected provider');
-  for (const payout of [quote.message.payoutRecipient, acceptance.message.payoutRecipient, result.message.payoutRecipient]) {
-    if (!isAddressEqual(payout, pin.payoutRecipient)) throw new Error('RECIPIENT_MISMATCH: a signed record pays an address other than the pinned payout recipient');
-  }
-  return { name, payout: pin.payoutRecipient };
+  return stages;
 }
 
 /** The settleOrder argument: five records and five signatures, hashes, addresses, integers and booleans only. */
@@ -149,6 +143,7 @@ export async function settle(args: {
   chainTime?: { timeoutMs?: number; pollMs?: number };
 }): Promise<Settlement> {
   const { rpcUrl, manifest, vaultAbi, account, bundle } = args;
+  await requireLocalStages(manifest, bundle);
   const expected = domainOf(manifest);
   const domain = bundleDomain(bundle);
   if (domain.chainId !== expected.chainId || !isAddressEqual(domain.verifyingContract, expected.verifyingContract)) {
@@ -238,15 +233,13 @@ export interface SettlementExpectation {
 }
 
 /**
- * The expectation from the signed records and the manifest's pins: the payout is the selected
- * provider's pinned payout recipient (selectedProvider), and the acceptance's agreed fee must be the
- * winning quote's fee.
+ * The expectation from the signed records: the selected provider's pinned payout recipient and the
+ * acceptance's agreed fee. It relies on the records only after requireLocalStages has passed.
  */
 export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): SettlementExpectation {
   const env = envelopeOf(bundle);
-  const { payout } = selectedProvider(manifest, bundle);
-  if (env.acceptance.message.agreedFee !== env.winningQuote.message.fee) throw new Error('FEE_MISMATCH: the agreed fee is not the winning quote\'s fee');
-  return { orderId: env.mandate.message.orderId, payout, fee: env.acceptance.message.agreedFee };
+  const { name } = winningQuoteOf(bundle);
+  return { orderId: env.mandate.message.orderId, payout: manifest.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
 }
 
 /** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */

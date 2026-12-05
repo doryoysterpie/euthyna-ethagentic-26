@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import type { RecordDomain } from '@euthyna/shared';
-import { getAddress, type Address } from 'viem';
+import type { Address } from 'viem';
+import { verifierManifest } from './verifier.ts';
 
 // The deployment manifest is an input: a local Anvil manifest and a Sepolia manifest have the same
-// shape, so moving chains changes the file and the RPC URL, never the code. The manifest pins each
-// provider's signer and payout recipient; the relayer checks the signed records and the transfer
-// against those pins, as verifyctl does.
+// shape, so moving chains changes the file and the RPC URL, never the code. It is parsed with
+// packages/verifier's parser, so the host refuses every manifest verifyctl refuses.
 
 export type ProviderName = 'alpha' | 'beta';
 
@@ -35,41 +35,14 @@ export function pinsOf(pinned: { providers: Readonly<Record<ProviderName, { sign
   };
 }
 
+/** The manifest as packages/verifier reads it (src/chain/verifier.ts): from its JSON text or a parsed value. */
 export function parseManifest(raw: unknown): Manifest {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('manifest must be a JSON object');
-  const m = raw as Record<string, unknown>;
-  const addressIn = (o: Record<string, unknown>, key: string, path: string): Address => {
-    const v = o[key];
-    if (typeof v !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(v)) throw new Error(`manifest.${path} must be an address`);
-    return getAddress(v);
-  };
-  const address = (key: string): Address => addressIn(m, key, key);
-  const provider = (name: ProviderName) => {
-    const all = m.providers;
-    const p = typeof all === 'object' && all !== null ? (all as Record<string, unknown>)[name] : undefined;
-    if (typeof p !== 'object' || p === null || Array.isArray(p)) throw new Error(`manifest.providers.${name} must be an object`);
-    const o = p as Record<string, unknown>;
-    return { signer: addressIn(o, 'signer', `providers.${name}.signer`), payoutRecipient: addressIn(o, 'payoutRecipient', `providers.${name}.payoutRecipient`) };
-  };
-  const int = (key: string): number => {
-    const v = Number(m[key]);
-    if (!Number.isInteger(v) || v < 0) throw new Error(`manifest.${key} must be a non-negative integer`);
-    return v;
-  };
-  return {
-    chainId: int('chainId'),
-    settlementVault: address('settlementVault'),
-    mockUSDC: address('mockUSDC'),
-    paymentTokenDecimals: int('paymentTokenDecimals'),
-    bankAuthority: address('bankAuthority'),
-    releaseAuthority: address('releaseAuthority'),
-    buyerAgent: address('buyerAgent'),
-    providers: { alpha: provider('alpha'), beta: provider('beta') },
-  };
+  return verifierManifest(raw);
 }
 
+/** Reads the manifest file's JSON text with packages/verifier's parser, which keeps integers exact. */
 export function loadManifest(path: string): Manifest {
-  return parseManifest(JSON.parse(readFileSync(path, 'utf8')));
+  return parseManifest(readFileSync(path, 'utf8'));
 }
 
 export function domainOf(manifest: Manifest): RecordDomain {

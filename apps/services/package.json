@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "node scripts/build-verifier.ts && tsc -p tsconfig.json",
+    "test": "node scripts/build-verifier.ts && node --test \"test/**/*.test.ts\"",
+    "build:verifier": "node scripts/build-verifier.ts",
     "keys:generate": "node scripts/generate-keys.ts",
     "deploy:local": "node scripts/deploy-local.ts",
     "order": "node scripts/run-order.ts"

@@ -1,0 +1,33 @@
+// The host's pre-settle checks are the verifier's own: packages/verifier's manifest parser and the
+// functions verifyctl runs for Stage 1 (signatures and authorities) and Stage 2 (links, openings, fees,
+// payout and time order), called on the bundle and the host manifest. Built by scripts/build-verifier.ts.
+
+import { parseBundle, parseManifest } from '../../../../packages/verifier/dist/src/input.js';
+import { links, orderContext, signatures } from '../../../../packages/verifier/dist/src/local.js';
+import type { Manifest } from '../../../../packages/verifier/dist/src/input.js';
+import type { Stage } from '../../../../packages/verifier/dist/src/report.js';
+
+export type { Manifest, Stage };
+
+/** A manifest as verifyctl reads it: the JSON text, or the parsed value. */
+export function verifierManifest(value: unknown): Manifest {
+  return parseManifest(value);
+}
+
+export interface LocalStages {
+  readonly stage1: Stage;
+  readonly stage2: Stage;
+  /** The provider whose quote the signed acceptance selects, if any. */
+  readonly winner: 'alpha' | 'beta' | undefined;
+}
+
+/** verifyctl's Stages 1 and 2 on `bundleText` (the audit bundle's JSON text) and `manifest`. */
+export async function localStages(manifest: Manifest, bundleText: string): Promise<LocalStages> {
+  const order = orderContext(manifest, parseBundle(bundleText));
+  return { stage1: await signatures(order), stage2: links(order), winner: order.winner };
+}
+
+/** True when both stages pass. */
+export function passed(s: LocalStages): boolean {
+  return s.stage1.status === 'PASS' && s.stage2.status === 'PASS';
+}
