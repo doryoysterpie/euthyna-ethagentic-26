@@ -24,7 +24,7 @@ const N = 20;
 const seen = { deliver: 0, ackLookups: 0, all: 0 };
 
 before(async () => {
-  w = await startWorld({ onReservationDecision: () => decision?.(), outboundOptions: { timeoutMs: 30_000 } });
+  w = await startWorld({ onReservationDecision: () => decision?.(), outboundTimeoutMs: 30_000 });
   proxy = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
