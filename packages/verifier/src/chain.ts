@@ -29,9 +29,9 @@ export function requireHttpRpcUrl(url: string): void {
   }
 }
 
-export function rpcClient(url: string): PublicClient {
+export function rpcClient(url: string, signal?: AbortSignal): PublicClient {
   requireHttpRpcUrl(url)
-  return createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500 }) })
+  return createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500, fetchOptions: { signal } }) })
 }
 
 function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean): ChainResult {
@@ -90,8 +90,8 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   return { stage, cache }
 }
 
-async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult> {
-  const client = rpcClient(url), { m, id } = order
+async function fromRpc(url: string, order: Order, tx: Hex, signal?: AbortSignal): Promise<ChainResult> {
+  const client = rpcClient(url, signal), { m, id } = order
   const chainId = await client.getChainId()
   if (chainId !== m.chainId) return { stage: checked([{ code: 'WRONG_CHAIN', subject: 'chainId' }]) }
   const receipt = await client.request({ method: 'eth_getTransactionReceipt', params: [tx] })
@@ -122,7 +122,7 @@ async function fromRpc(url: string, order: Order, tx: Hex): Promise<ChainResult>
 export type ChainInput =
   | { mode: 'offline' }
   | { mode: 'cache', tx: Hex, cache: ReceiptCache | string }
-  | { mode: 'rpc', tx: Hex, urls: string[] }
+  | { mode: 'rpc', tx: Hex, urls: string[], signal?: AbortSignal }
 
 export async function chainStage(order: Order, input: ChainInput): Promise<ChainResult> {
   if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
@@ -136,8 +136,9 @@ export async function chainStage(order: Order, input: ChainInput): Promise<Chain
   if (input.urls.length < 1 || input.urls.length > 3) throw Error('Supply one to three RPC URLs')
   let fallback: ChainResult | undefined
   for (const url of input.urls) {
+    input.signal?.throwIfAborted()
     try {
-      const result = await fromRpc(url, order, input.tx)
+      const result = await fromRpc(url, order, input.tx, input.signal)
       if (result.stage.failures.some(f => f.code === 'TX_FAILED')) fallback = result
       else if (result.stage.failures.some(f => f.code === 'WRONG_CHAIN')) fallback ??= result
       else return result

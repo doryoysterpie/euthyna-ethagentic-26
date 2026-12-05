@@ -33,11 +33,15 @@ export async function loadEvidence() {
 }
 export type Evidence = Awaited<ReturnType<typeof loadEvidence>>
 export type Verification = { report: Report; localLine?: string; chainLine?: string; playback?: string }
-export async function inspect(evidence: Evidence, order: 1 | 4, sample: string): Promise<Verification> {
+export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, signal?: AbortSignal): Promise<Verification> {
   const name = 'order' + order + '.json',
     tx = evidence.settlements[name]
   const bundle = await file(sample)
-  const live = await verify(evidence.manifest, bundle, { mode: 'rpc', tx, urls: evidence.urls })
+  signal?.throwIfAborted()
+  const live = await verify(evidence.manifest, bundle, evidence.urls.length
+    ? { mode: 'rpc', tx, urls: evidence.urls, signal }
+    : { mode: 'offline' })
+  signal?.throwIfAborted()
   if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
   const localLine = statusLines(live)[3]
   try {
@@ -55,10 +59,11 @@ const tokenAbi = [
   { type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] },
 ] as const satisfies Abi
 
-export async function tokenDecimals({ manifest, urls }: Evidence) {
+export async function tokenDecimals({ manifest, urls }: Evidence, signal?: AbortSignal) {
   for (const url of urls) {
+    signal?.throwIfAborted()
     try {
-      const client = createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500 }) })
+      const client = createPublicClient({ transport: http(url, { retryCount: 0, timeout: 4500, fetchOptions: { signal } }) })
       if ((await client.getChainId()) !== manifest.chainId) continue
       const token = await client.readContract({
         address: manifest.settlementVault,

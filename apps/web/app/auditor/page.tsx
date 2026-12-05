@@ -1,10 +1,12 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { formatFee } from './format'
 import type { Stage } from '@euthyna/verifier'
 import limits from '../../content/claim-limits.md'
 import { inspect, loadEvidence, tokenDecimals, type Evidence, type Verification } from './evidence'
+
+const explorer = 'https://sepolia.etherscan.io'
 
 function Local({ evidence }: { evidence: Evidence | null }) {
   return evidence?.manifest.chainId === 31337 ? (
@@ -53,11 +55,12 @@ function Order({
       ? 'order1-beta-resigned-tamper.json'
       : 'order' + number + '.json'
   useEffect(() => {
+    const request = new AbortController()
     let active = true
     setResult(undefined)
     setError('')
     if (evidence && (!rogue || attempt)) {
-      inspect(evidence, number, sample)
+      inspect(evidence, number, sample, request.signal)
         .then((value) => {
           if (active) setResult({ ...value, sample })
         })
@@ -66,6 +69,7 @@ function Order({
         })
     }
     return () => {
+      request.abort()
       active = false
     }
   }, [number, evidence, sample, rogue, attempt])
@@ -127,6 +131,11 @@ function Order({
           )}
         </details>
       )}
+      {!rogue && evidence?.manifest.chainId === 11155111 && (
+        <a className="explorer" href={explorer + '/tx/' + evidence.settlements['order' + number + '.json']}>
+          Settlement transaction
+        </a>
+      )}
       {error && <p role="alert">{error}</p>}
       {(!rogue || attempt > 0) && (
         <div aria-live="polite">
@@ -152,7 +161,7 @@ function Order({
   )
 }
 
-function CopyAddress({ name, address }: { name: string; address: string }) {
+function CopyAddress({ name, address, sepolia }: { name: string; address: string; sepolia: boolean }) {
   const [message, setMessage] = useState('')
   async function copy() {
     try {
@@ -164,7 +173,7 @@ function CopyAddress({ name, address }: { name: string; address: string }) {
   }
   return (
     <dd>
-      <span>{address}</span>
+      {sepolia ? <a className="explorer" href={explorer + '/address/' + address}>{address}</a> : <span>{address}</span>}
       <button className="copy" aria-label={'Copy ' + name + ' address'} onClick={copy}>
         Copy
       </button>
@@ -174,17 +183,16 @@ function CopyAddress({ name, address }: { name: string; address: string }) {
 }
 
 export default function Auditor() {
-  const [evidence, setEvidence] = useState<Evidence | null>(null)
+  const [source, setSource] = useState<Evidence | null>(null)
+  const [outage, setOutage] = useState(false)
+  const evidence = useMemo(() => outage && source ? { ...source, urls: [] } : source, [outage, source])
   const [decimals, setDecimals] = useState<number | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
     loadEvidence()
-      .then(async (value) => {
-        if (!active) return
-        setEvidence(value)
-        const n = await tokenDecimals(value)
-        if (active) setDecimals(n)
+      .then((value) => {
+        if (active) setSource(value)
       })
       .catch((err) => {
         if (active) setError(String(err.message ?? err))
@@ -193,6 +201,16 @@ export default function Auditor() {
       active = false
     }
   }, [])
+  useEffect(() => {
+    const request = new AbortController()
+    setDecimals(null)
+    if (evidence) tokenDecimals(evidence, request.signal).then(value => {
+      if (!request.signal.aborted) setDecimals(value)
+    }).catch(err => {
+      if (!request.signal.aborted) setError(String(err.message ?? err))
+    })
+    return () => request.abort()
+  }, [evidence])
   const m = evidence?.manifest
   const addresses = m
     ? [
@@ -227,6 +245,10 @@ export default function Auditor() {
           <div>
             <h1>Settlement verification</h1>
             <p>Inspect signed orders, record links and settlement receipts.</p>
+            <label className="toggle">
+              <input type="checkbox" checked={outage} onChange={ev => setOutage(ev.target.checked)} />
+              <span>Simulate RPC outage</span>
+            </label>
           </div>
           {m && (
             <div className="network">
@@ -256,7 +278,7 @@ export default function Auditor() {
             {addresses.map(([name, address]) => (
               <div key={name}>
                 <dt>{name}</dt>
-                <CopyAddress name={name} address={address} />
+                <CopyAddress name={name} address={address} sepolia={m?.chainId === 11155111} />
               </div>
             ))}
           </dl>

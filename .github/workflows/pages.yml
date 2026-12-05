@@ -4,6 +4,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      browser_suite:
+        description: Run the evidence, unit, browser and live Sepolia checks
+        type: boolean
+        default: false
       browsers:
         description: Run the auditor browser suite
         type: boolean
@@ -13,7 +17,7 @@ permissions: {}
 
 jobs:
   build:
-    if: ${{ !inputs.browsers }}
+    if: ${{ !inputs.browsers && !inputs.browser_suite }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,7 +43,7 @@ jobs:
         with:
           path: apps/web/out
   browsers:
-    if: github.event_name == 'workflow_dispatch' && inputs.browsers
+    if: github.event_name == 'workflow_dispatch' && (inputs.browsers || inputs.browser_suite)
     strategy:
       fail-fast: false
       matrix:
@@ -68,9 +72,15 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: pnpm build
       - run: pnpm test:unit
+      - if: inputs.browser_suite && runner.os == 'Linux'
+        run: node --test test/import-evidence.test.mjs
       - run: pnpm exec playwright test --project=webkit --reporter=list
       - run: pnpm exec playwright test --project=chromium --reporter=list
       - run: pnpm exec playwright test --project=firefox --reporter=list
+      - if: inputs.browser_suite && runner.os == 'Linux'
+        run: pnpm exec playwright test --project=sepolia-live --reporter=list
+        env:
+          SEPOLIA_LIVE: "1"
 
   deploy:
     if: github.ref == 'refs/heads/main'
