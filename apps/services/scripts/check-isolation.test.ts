@@ -331,6 +331,8 @@ function stackInstructions(): string {
   return section;
 }
 
+const DEPLOYMENT_MARK = 'deployment-directory-named-in-readme';
+
 test('README service files match the resolved compose services', () => {
   const files = stackInstructions().match(/Compose loads (.+?) into each service’s environment\. ([^\n]+)/);
   assert.ok(files, 'README must describe the service environment files and mounts');
@@ -340,7 +342,9 @@ test('README service files match the resolved compose services', () => {
   assert.ok(mounts.length && [...files[2]!.matchAll(/`[^`]+`/g)].length === mounts.length * 2,
     'README must describe each mount source, access mode and target');
   const compose = spawnSync('docker', ['compose', '-f', 'docker-compose.yml', 'config',
-    '--no-env-resolution', '--no-path-resolution', '--format', 'json'], { cwd: repoRoot, encoding: 'utf8' });
+    '--no-env-resolution', '--no-path-resolution', '--format', 'json'],
+    // The README names the deployment directory by its variable; Compose renders it with a marker in its place.
+    { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, EUTHYNA_DEPLOYMENT_DIR: DEPLOYMENT_MARK } });
   assert.ok(compose.status === 0 && compose.stdout.trim(), 'could not read the resolved Compose file set');
   type ServiceFiles = {
     env_file?: { path: string }[];
@@ -350,7 +354,7 @@ test('README service files match the resolved compose services', () => {
   const running = Object.entries(services).filter(([name]) => name !== 'data-init');
   assert.ok(running.length, 'Compose must define running services');
   for (const [name, service] of running) {
-    const fromReadme = templates.map(file => file.replace('<service>', name));
+    const fromReadme = templates.map(file => file.replace('<service>', name).replace('$EUTHYNA_DEPLOYMENT_DIR', DEPLOYMENT_MARK));
     const fromCompose = (service.env_file ?? []).map(file => file.path.replace(/^\.\//, ''));
     assert.ok(fromCompose.length && isDeepStrictEqual(fromReadme, fromCompose),
       'README service environment files differ from Compose');
