@@ -27,58 +27,63 @@ if (role !== 'provider-alpha' && role !== 'provider-beta') {
   console.error('providerctl runs only in a provider container');
   process.exit(2);
 }
-const orderId = (process.argv[3] ?? '').toLowerCase();
-if (process.argv[2] === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) {
-  console.error('providerctl: deliveries needs an order id');
-  process.exit(1);
-}
-const db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
-migrateProviderStore(db);
-
-try {
-  switch (process.argv[2]) {
-    case 'set-policy':
-      setQuotePolicy(db, JSON.parse(readFileSync(0, 'utf8')), clockFromEnv().nowSeconds());
-      console.log(JSON.stringify(readQuotePolicy(db)));
-      break;
-    case 'show-policy':
-      console.log(JSON.stringify(readQuotePolicy(db) ?? null));
-      break;
-    case 'check-count':
-      console.log(JSON.stringify({ checks: checkCount(db).toString() }));
-      break;
-    case 'deliveries': {
-      const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
-      const results = rows.filter((r) => db.prepare('SELECT 1 FROM results WHERE delivery_id = ?').get(r.delivery_id) !== undefined).length;
-      console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
-      break;
-    }
-    case 'resign-tamper': {
-      const name = role === 'provider-alpha' ? 'alpha' : 'beta';
-      const identity = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json').providers[name];
-      const key = keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', identity.signer);
-      const bundle = JSON.parse(readFileSync(0, 'utf8')) as {
-        records: { result: unknown; [k: string]: unknown };
-        openings: { result: { verdictCode: number; resultOutcomeSalt: string }; [k: string]: unknown };
-      };
-      const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
-      if (!isAddressEqual(quote.message.providerSigner, identity.signer)) throw new Error(`the bundle carries no quote from ${name}`);
-      const result = parseSigned('VerificationResult', bundle.records.result);
-      const verdictCode = bundle.openings.result.verdictCode === MATCH ? MISMATCH : MATCH;
-      const resultOutcomeSalt = bytesToHex(randomBytes(32));
-      const message = { ...result.message, outcomeCommit: outcomeCommit(result.message.orderId, resultOutcomeSalt, verdictCode) };
-      bundle.records.result = signedToWire('VerificationResult', signRecord(domainFromEnv(), 'VerificationResult', message, key));
-      bundle.openings.result = { verdictCode, resultOutcomeSalt };
-      console.log(JSON.stringify(bundle, null, 2));
-      break;
-    }
-    default:
-      console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId> | resign-tamper < bundle.json');
-      process.exit(2);
+if (process.argv[2] === 'resign-tamper') {
+  try {
+    const name = role === 'provider-alpha' ? 'alpha' : 'beta';
+    const identity = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json').providers[name];
+    const key = keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', identity.signer);
+    const bundle = JSON.parse(readFileSync(0, 'utf8')) as {
+      records: { result: unknown; [k: string]: unknown };
+      openings: { result: { verdictCode: number; resultOutcomeSalt: string }; [k: string]: unknown };
+    };
+    const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
+    if (!isAddressEqual(quote.message.providerSigner, identity.signer)) throw new Error(`the bundle carries no quote from ${name}`);
+    const result = parseSigned('VerificationResult', bundle.records.result);
+    const verdictCode = bundle.openings.result.verdictCode === MATCH ? MISMATCH : MATCH;
+    const resultOutcomeSalt = bytesToHex(randomBytes(32));
+    const message = { ...result.message, outcomeCommit: outcomeCommit(result.message.orderId, resultOutcomeSalt, verdictCode) };
+    bundle.records.result = signedToWire('VerificationResult', signRecord(domainFromEnv(), 'VerificationResult', message, key));
+    bundle.openings.result = { verdictCode, resultOutcomeSalt };
+    console.log(JSON.stringify(bundle, null, 2));
+  } catch {
+    console.error('providerctl: bundle refused');
+    process.exit(1);
   }
-} catch (err) {
-  console.error(`providerctl: ${(err as Error).message}`);
-  process.exit(1);
-} finally {
-  db.close();
+} else {
+  const orderId = (process.argv[3] ?? '').toLowerCase();
+  if (process.argv[2] === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) {
+    console.error('providerctl: deliveries needs an order id');
+    process.exit(1);
+  }
+  const db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
+  migrateProviderStore(db);
+
+  try {
+    switch (process.argv[2]) {
+      case 'set-policy':
+        setQuotePolicy(db, JSON.parse(readFileSync(0, 'utf8')), clockFromEnv().nowSeconds());
+        console.log(JSON.stringify(readQuotePolicy(db)));
+        break;
+      case 'show-policy':
+        console.log(JSON.stringify(readQuotePolicy(db) ?? null));
+        break;
+      case 'check-count':
+        console.log(JSON.stringify({ checks: checkCount(db).toString() }));
+        break;
+      case 'deliveries': {
+        const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
+        const results = rows.filter((r) => db.prepare('SELECT 1 FROM results WHERE delivery_id = ?').get(r.delivery_id) !== undefined).length;
+        console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
+        break;
+      }
+      default:
+        console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId> | resign-tamper < bundle.json');
+        process.exit(2);
+    }
+  } catch (err) {
+    console.error(`providerctl: ${(err as Error).message}`);
+    process.exit(1);
+  } finally {
+    db.close();
+  }
 }
