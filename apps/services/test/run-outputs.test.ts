@@ -3,13 +3,15 @@
 // (SIGXFSZ ignored, so a write fails with EFBIG), or with a directory that takes no new file, it exits
 // nonzero and every target reads as before, with nothing else beside it. In process, a reader at every
 // step a publish takes sees the whole old set or the whole new set; a directory flush that fails after
-// the rename is reported as published and not flushed.
+// the rename is reported as published and not flushed. A publish deletes nothing: other versions and
+// other directories survive it, and a publish whose version is gone or not named by `current` after
+// the swap is reported as a failure. The run directory is published only if nothing is at its path.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { saveRunFiles, writeDeployOutputs } from '../src/chain/outputs.ts';
 
@@ -35,19 +37,65 @@ function deployDir() {
   return { base, paths, pair: () => [read(paths.manifest), read(paths.chainEnv)] as const };
 }
 
-test('writeDeployOutputs over plain files: a reader at every step sees the old pair or the new pair, and the targets end as links through one version', () => {
+test('writeDeployOutputs into an empty layout: a reader at every step sees no pair or the new pair, and the targets end as links through one version', () => {
   const { paths, pair } = deployDir();
-  writeFileSync(paths.manifest, '{"old":"manifest"}\n');
-  writeFileSync(paths.chainEnv, 'RECORD_CHAIN_ID=1\n');
-  const old = pair();
   const fresh = [`${JSON.stringify({ ...MANIFEST, providers: {} }, null, 2)}\n`, env(MANIFEST.settlementVault)] as const;
   const seen: (readonly [string | undefined, string | undefined])[] = [];
   const r = writeDeployOutputs(paths, MANIFEST, { ...MANIFEST, providers: {} }, { step: () => seen.push(pair()) });
   assert.deepEqual(r, { flushed: true });
   assert.ok(seen.length >= 4, `only ${seen.length} steps were observed`);
-  for (const p of seen) assert.ok(JSON.stringify(p) === JSON.stringify(old) || JSON.stringify(p) === JSON.stringify(fresh), `a reader saw one of each: ${JSON.stringify(p)}`);
+  for (const p of seen) assert.ok(JSON.stringify(p) === JSON.stringify([undefined, undefined]) || JSON.stringify(p) === JSON.stringify(fresh), `a reader saw one of each: ${JSON.stringify(p)}`);
   assert.deepEqual(pair(), fresh);
   assert.ok(lstatSync(paths.manifest).isSymbolicLink() && lstatSync(paths.chainEnv).isSymbolicLink());
+});
+
+for (const which of ['manifest', 'chainEnv'] as const) {
+  test(`writeDeployOutputs when the ${which} path holds a plain file: refused before anything is written, and the file is unchanged`, () => {
+    const { base, paths } = deployDir();
+    writeFileSync(paths[which], 'plain\n');
+    assert.throws(() => writeDeployOutputs(paths, MANIFEST, MANIFEST), /^Error: a deploy output path holds a file that is not a link through the versions directory$/);
+    assert.equal(read(paths[which]), 'plain\n');
+    assert.ok(!existsSync(paths.versions), 'the versions directory was written');
+    assert.deepEqual(readdirSync(join(base, 'docker')), which === 'chainEnv' ? ['chain.env'] : []);
+  });
+}
+
+test('writeDeployOutputs deletes nothing: an unrelated directory and another publisher\'s version staged during the call survive, and every earlier version stays', () => {
+  const { paths } = deployDir();
+  writeDeployOutputs(paths, MANIFEST, MANIFEST);
+  const manual = join(paths.versions, 'v-manual-backup');
+  mkdirSync(manual);
+  writeFileSync(join(manual, 'keep.txt'), 'keep\n');
+  const staged = join(paths.versions, `v-${Date.now()}-0000000000aa`);
+  const before = readdirSync(paths.versions).filter((n) => n !== 'current');
+  const r = writeDeployOutputs(paths, MANIFEST, MANIFEST, {
+    step: (what) => { if (what === 'written') { mkdirSync(staged); writeFileSync(join(staged, 'manifest.json'), '{}\n'); } },
+  });
+  assert.deepEqual(r, { flushed: true });
+  assert.equal(read(join(manual, 'keep.txt')), 'keep\n');
+  assert.equal(read(join(staged, 'manifest.json')), '{}\n');
+  for (const n of before) assert.ok(existsSync(join(paths.versions, n)), `${n} was deleted`);
+});
+
+test('writeDeployOutputs whose version is removed after the swap: a failure, not a publish', () => {
+  const { paths } = deployDir();
+  writeDeployOutputs(paths, MANIFEST, MANIFEST);
+  const current = join(paths.versions, 'current');
+  assert.throws(
+    () => writeDeployOutputs(paths, MANIFEST, MANIFEST, { step: (what) => { if (what === 'swapped') rmSync(join(paths.versions, readlinkSync(current)), { recursive: true }); } }),
+    /^Error: the versions directory's current does not name this publish's version$/,
+  );
+});
+
+test('writeDeployOutputs whose current is pointed at another version after the swap: a failure, not a publish', () => {
+  const { paths } = deployDir();
+  writeDeployOutputs(paths, MANIFEST, MANIFEST);
+  const current = join(paths.versions, 'current');
+  const first = readlinkSync(current);
+  assert.throws(
+    () => writeDeployOutputs(paths, MANIFEST, MANIFEST, { step: (what) => { if (what === 'swapped') { rmSync(current); symlinkSync(first, current); } } }),
+    /^Error: the versions directory's current does not name this publish's version$/,
+  );
 });
 
 test('a second writeDeployOutputs: a reader at every step sees the first deployment or the second, never one of each', () => {
@@ -76,10 +124,9 @@ test('writeDeployOutputs whose directory flush fails after the swap: reported as
   assert.equal(pair()[1], env(second.settlementVault));
 });
 
-test('writeDeployOutputs under the file-size limit: exit nonzero, the old manifest and chain.env read as before, nothing beside them', () => {
+test('writeDeployOutputs under the file-size limit: exit nonzero, the deployed manifest and chain.env read as before, nothing beside them', () => {
   const { base, paths, pair } = deployDir();
-  writeFileSync(paths.manifest, '{"old":"manifest"}\n');
-  writeFileSync(paths.chainEnv, 'RECORD_CHAIN_ID=1\n');
+  writeDeployOutputs(paths, MANIFEST, MANIFEST);
   const before = pair();
   const r = child(`writeDeployOutputs(${JSON.stringify(paths)}, ${JSON.stringify(MANIFEST)}, ${JSON.stringify(MANIFEST)});`, true);
   assert.notEqual(r.status, 0, 'the write under the limit succeeded');
@@ -142,8 +189,21 @@ test('saveRunFiles refuses a run directory that exists, and leaves it as it was'
   const dir = join(mkdtempSync(join(tmpdir(), 'run-out-')), 'order4-0x03');
   mkdirSync(dir);
   writeFileSync(join(dir, 'a.json'), 'old\n');
-  assert.throws(() => saveRunFiles(dir, { 'a.json': 'new\n' }), /the run directory already exists/);
+  assert.throws(() => saveRunFiles(dir, { 'a.json': 'new\n' }), /^Error: the run directory already exists$/);
   assert.deepEqual(snapshot(dir), { 'a.json': 'old\n' });
+  assert.deepEqual(readdirSync(dirname(dir)), ['order4-0x03']);
+});
+
+test('saveRunFiles when an empty run directory appears after the files are written: refused, the directory is the same one and still empty, nothing beside it', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'run-out-')), 'order4-0x05');
+  let ino = 0;
+  assert.throws(
+    () => saveRunFiles(dir, { 'a.json': 'new\n' }, { step: (what) => { if (what === 'written') { mkdirSync(dir); ino = statSync(dir).ino; } } }),
+    /^Error: the run directory already exists$/,
+  );
+  assert.equal(statSync(dir).ino, ino);
+  assert.deepEqual(readdirSync(dir), []);
+  assert.deepEqual(readdirSync(dirname(dir)), ['order4-0x05']);
 });
 
 test('saveRunFiles when the first file is written and a later one fails: exit nonzero, no run directory and nothing beside it', () => {
