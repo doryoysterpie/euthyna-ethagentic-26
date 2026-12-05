@@ -1,0 +1,48 @@
+// Acceptance suite: T1 to T8, T9a and T10 across Foundry, a local Anvil chain and the containers.
+//
+//   pnpm test:acceptance                      (from the repository root)
+//   node apps/services/scripts/acceptance.ts [--partial --stages foundry,services] [--out DIR]
+//
+// Stages:
+//   foundry     `forge test` in the contracts directory; the vault reverts of T5 and T6.
+//   services    `node --test` over apps/services/test; the service cases and the Anvil cases of
+//               T5, T6, T9a and T10, each found by its test name.
+//   containers  a fresh Anvil chain, a fresh deployment and the compose stack, then Orders #1 to #5
+//               (T1 to T4, T8b, T8c), docker/check-isolation.sh (T8a, T8d), verifyctl on the
+//               settled bundles (T1, T2, T3) and on the T7 bundles. T7b is re-signed inside the
+//               provider-beta container and saved as order1-beta-resigned-tamper.json beside Order #1's
+//               bundle; T7c is saved as rogue-authority/rogue-authority-bundle.json under the same
+//               output directory.
+//
+// Environment: COMPOSE_PROJECT_NAME (default a unique name; the project `euthyna` is refused),
+// EUTHYNA_IMAGE (default local-services:<project>), CONTRACTS_DIR (default contracts),
+// VERIFYCTL (default packages/verifier/bin/verifyctl.js). Needs forge, anvil and docker on PATH.
+// Prints one line per case and a summary, writes <out>/acceptance-summary.json, and exits 1 if any
+// case fails.
+
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeFileAtomic } from '../src/files.ts';
+import { caseStatus, completed } from './acceptance-parts.ts';
+import { CASES, NOT_COVERED, outDir, requiredParts, runStages, stages, values } from './acceptance-stages.ts';
+
+mkdirSync(outDir, { recursive: true });
+const { parts, serviceTotals } = await runStages();
+const summary = CASES.map((c) => {
+  const mine = parts.filter((p) => p.case === c);
+  const status = caseStatus(requiredParts(c), mine, stages);
+  return { case: c, status, parts: mine, ...(NOT_COVERED[c] ? { notCovered: NOT_COVERED[c] } : {}) };
+});
+for (const s of summary) {
+  console.log(`${s.status.padEnd(7)} ${s.case}`);
+  for (const p of s.parts) if (!p.ok) console.log(`          FAIL ${p.part}${p.detail ? `: ${p.detail}` : ''}`);
+  if (s.notCovered && s.status !== 'NOT RUN') console.log(`          not covered: ${s.notCovered}`);
+}
+const ran = summary.filter((s) => s.status !== 'NOT RUN');
+const failed = ran.filter((s) => s.status === 'FAIL');
+if (serviceTotals) console.log(`service tests: ${serviceTotals}`);
+const passed = summary.filter(s => s.status === 'PASS').length;
+if (values.partial) console.log(`partial stages: ${[...stages].join(', ')}, ${ran.length} cases run, ${failed.length} fail`);
+else console.log(`acceptance: ${ran.length} cases run, ${passed} pass, ${failed.length} fail, ${summary.length - ran.length} not run`);
+writeFileAtomic(join(outDir, 'acceptance-summary.json'), `${JSON.stringify({ stages: [...stages], summary }, null, 2)}\n`);
+process.exit(completed(summary.map(s => s.status)) ? 0 : 1);
