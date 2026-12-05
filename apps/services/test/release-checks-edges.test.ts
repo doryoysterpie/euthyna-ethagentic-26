@@ -102,3 +102,23 @@ test('release accepts equal signed times, a quote at expiry and a fee at the man
   assert.ok(result.ok, 'equal signed limits were refused');
   assert.ok(result.winning.message.fee === mandate.message.maxFee, 'wrong quote was selected at the cap');
 });
+
+test('the selected hash must name one of the two correctly bound quotes', async () => {
+  const o = await betaParts();
+  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote], { selectedQuoteHash: OTHER });
+  assert.equal(code(o.body(acceptance)), '403 BINDING_MISMATCH', 'missing winner was accepted');
+});
+
+test('the signed considered root must match both correctly bound quotes', async () => {
+  const o = await betaParts();
+  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qb.quote]);
+  assert.equal(code(o.body(acceptance)), '403 BINDING_MISMATCH', 'wrong considered root was accepted');
+});
+
+test('the selected quote count must match its otherwise valid field opening', async () => {
+  const o = await betaParts();
+  const quote = w.forgeQuote({ ...o.qb.quote.message, requiredFieldCount: o.qb.quote.message.requiredFieldCount + 1 }, w.keys.beta);
+  const quotes = [o.qa.quote, quote];
+  const acceptance = w.accept(o.mandate, quote, quotes);
+  assert.equal(code(o.body(acceptance, undefined, quotes)), '403 FIELD_SET_MISMATCH', 'wrong field count was accepted');
+});
