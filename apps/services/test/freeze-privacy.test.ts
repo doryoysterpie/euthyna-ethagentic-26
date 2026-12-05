@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -27,7 +27,9 @@ case "$*" in
 esac
 case "$*" in
   *--match-test*) echo '[PASS] testFixtureDigestParity()' ;;
-  *) printf '%s\\n' "$HOME/tool-output" '/checkout/replay' ;;
+  *) if [ "$SAMPLE_EXIT" = failure ]; then echo 'plausible output'; exit 7; fi
+     if [ "$SAMPLE_EXIT" = empty ]; then exit 0; fi
+     printf '%s\\n' "$HOME/tool-output" '/checkout/replay' ;;
 esac
 `, { mode: 0o700 });
   const from = join(dir, 'from-marker-dir');
@@ -64,9 +66,9 @@ esac
   return { dir, identity, bin, from, to, contracts, log };
 }
 
-function freeze(s: ReturnType<typeof setUp>) {
+function freeze(s: ReturnType<typeof setUp>, sampleExit = '') {
   return spawnSync(process.execPath, ['--import', s.identity, script, '--from', s.from, '--to', s.to, '--acceptance-log', s.log], {
-    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, CONTRACTS_DIR: s.contracts },
+    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, CONTRACTS_DIR: s.contracts, SAMPLE_EXIT: sampleExit },
     encoding: 'utf8',
   });
 }
@@ -95,3 +97,29 @@ test('the two isolated contract runs and captured logs use scrubbed locations', 
   assert.equal(readFileSync(join(state.to, 'forge-test-vv.txt'), 'utf8'), '<HOME>/tool-output\n<REPOSITORY>/replay\n');
   assert.equal(readFileSync(join(state.to, 'check-isolation.txt'), 'utf8'), '<REPOSITORY>/audit\n');
 });
+
+for (const [fault, expected] of [
+  ['failure', 'forge test -vv exited 7'],
+  ['empty', 'forge test -vv printed no results'],
+  ['short write', 'the file written differs from its source'],
+] as const) {
+  test('freezing retains previous evidence after ' + fault, t => {
+    const state = setUp();
+    t.after(() => rmSync(state.dir, { recursive: true, force: true }));
+    if (fault === 'short write') {
+      appendFileSync(state.identity, [
+        "import fs from 'node:fs';",
+        "const copy = fs.copyFileSync;",
+        "fs.copyFileSync = (src, dest, ...options) => {",
+        "  if (String(dest).endsWith('/deployment-manifest.anvil.json')) fs.writeFileSync(dest, '');",
+        "  else copy(src, dest, ...options);",
+        "};",
+        "syncBuiltinESMExports();",
+      ].join('\n'));
+    }
+    const result = freeze(state, fault);
+    assert.equal(result.status, 1, 'incomplete run was published');
+    assert.ok(result.stderr.includes(expected), 'expected refusal checkpoint missing');
+    assert.deepEqual(readdirSync(state.to), ['kept.txt']);
+  });
+}
