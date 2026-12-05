@@ -69,7 +69,10 @@ for (const [what, item, label] of [
 test('no needle label and no refusal message carries a key taken from the invoice', () => {
   const key = 'Harbourline Cartage Ltd';
   const keyed = withItem({ [key]: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25' });
-  assert.ok(invoiceValueNeedles(keyed).every((n) => !n.label.includes(key)));
+  const needles = invoiceValueNeedles(keyed);
+  // The value under the key is itself a needle, so the labels checked include that entry's.
+  assert.ok(needles.some((n) => n.text === 'Refrigerated pallet haul'), 'the keyed entry gives no needle');
+  assert.ok(needles.every((n) => !n.label.includes(key)));
   const short = withItem({ [key]: 'x', quantity: '3 pallets', unit_price: '6150.25' });
   assert.throws(() => invoiceValueNeedles(short), (err: unknown) => err instanceof UnscannableInvoice && !err.message.includes(key));
 });
