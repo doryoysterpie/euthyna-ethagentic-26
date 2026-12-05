@@ -52,15 +52,43 @@ const RECORDS = {
   result: 'VerificationResult',
 } as const;
 
-export function parseBuyerOutcome(value: unknown): BuyerOutcome {
-  const kind = typeof value === 'object' && value !== null ? (value as { outcome?: unknown }).outcome : undefined;
+type Halt = Extract<BuyerOutcome, { outcome: 'NO_ELIGIBLE_PROVIDER' }>;
+type ParsedOutcome = Extract<BuyerOutcome, { outcome: 'SETTLEABLE' }> |
+  (Omit<Halt, 'outboundBefore' | 'outboundAfter'> & Partial<Pick<Halt, 'outboundBefore' | 'outboundAfter'>>);
+
+function counts(o: Record<string, unknown>, part: string): void {
+  for (const n of [o.outboundBefore, o.outboundAfter]) {
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) fail(part);
+  }
+}
+
+export function parseBuyerOutcome(value: unknown): ParsedOutcome {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) fail('outcome');
+  const input = value as Record<string, unknown>;
+  const optional: string[] = [];
+  if ('responses' in input) {
+    if (!Array.isArray(input.responses) || !input.responses.every((s) => typeof s === 'string')) fail('responses');
+    optional.push('responses');
+  }
+  if (input.outcome === 'NO_ELIGIBLE_PROVIDER' && ('outboundBefore' in input || 'outboundAfter' in input)) {
+    counts(input, 'outcome');
+    optional.push('outboundBefore', 'outboundAfter');
+  }
+  if (input.outcome === 'SETTLEABLE' && 'refusal' in input) {
+    const r = exactly(input.refusal, ['fields', 'status', 'code', 'outboundBefore', 'outboundAfter'], 'refusal');
+    names(r.fields, 'refusal');
+    counts(r, 'refusal');
+    if (r.status !== 403 || r.code !== 'FIELD_NOT_PERMITTED') fail('refusal');
+    optional.push('refusal');
+  }
+  const kind = input.outcome;
   if (kind === 'NO_ELIGIBLE_PROVIDER') {
-    const o = exactly(value, ['outcome', 'decisionRationale'], 'outcome');
+    const o = exactly(value, ['outcome', 'decisionRationale', ...optional], 'outcome');
     if (typeof o.decisionRationale !== 'string') fail('decisionRationale');
-    return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: o.decisionRationale };
+    return input as ParsedOutcome & { outcome: 'NO_ELIGIBLE_PROVIDER' };
   }
   if (kind !== 'SETTLEABLE') fail('outcome');
-  const o = exactly(value, ['outcome', 'winner', 'bankStatus', 'bundle'], 'outcome');
+  const o = exactly(value, ['outcome', 'winner', 'bankStatus', 'bundle', ...optional], 'outcome');
   if (o.winner !== 'alpha' && o.winner !== 'beta') fail('winner');
   const bundle = exactly(o.bundle, ['records', 'openings', 'domain', 'decisionRationale'], 'bundle');
   const records = exactly(bundle.records, Object.keys(RECORDS), 'bundle.records');
