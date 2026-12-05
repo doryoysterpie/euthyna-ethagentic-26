@@ -36,7 +36,7 @@ const WROTE = 'keys:generate wrote docker/secrets: 5 secrets files (mode 0400) a
  */
 function freshClone(): string {
   const root = mkdtempSync(join(tmpdir(), 'checkout-marker-'));
-  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'docker', 'docker-compose.yml', 'apps/services/package.json', 'apps/services/scripts/generate-keys.ts'], {
+  const tracked = execFileSync('git', ['ls-files', '-z', '--', 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'docker', ':(exclude,glob)docker/**/*.env', 'docker-compose.yml', 'apps/services/package.json', 'apps/services/scripts/generate-keys.ts'], {
     cwd: repoRoot,
     encoding: 'utf8',
   })
