@@ -104,6 +104,26 @@ test('a block on time and wallet preparation reads 650 ms slow against a 250 ms 
   }
 });
 
+test('a block read still unanswered at the deadline: ChainBehindResult names the chain as behind the result, and nothing is simulated, prepared or sent', async () => {
+  const n = await node((method) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return { delayMs: 650, result: { ...block(hashOf('a')), timestamp: '0x0' } };
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_sendRawTransaction') return hashOf('b');
+    return undefined;
+  });
+  try {
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
+      (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 250 ms$/.test(err.message),
+    );
+    await new Promise((ok) => setTimeout(ok, 1_000));
+    assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m !== 'eth_chainId' && m !== 'eth_getBlockByNumber'), []);
+  } finally {
+    n.server.close();
+  }
+});
+
 /** A node holding one receipt at block 16; the block's hash is `hashes[i]` on its i-th read (the last one repeats). */
 function receiptNode(hashes: string[]) {
   let reads = 0;

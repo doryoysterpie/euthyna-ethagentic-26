@@ -222,7 +222,7 @@ test('the relayer gives up with ChainBehindResult when the chain stays behind th
     settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 1_500, pollMs: 100 } }),
     (err: unknown) => {
       assert.ok(err instanceof ChainBehindResult);
-      assert.match(err.message, /earlier than the result's completedAt/);
+      assert.match(err.message, /^no block at or after the result's completedAt was seen within 1500 ms$/);
       assert.ok(!err.message.includes(bundle.records.result.message.completedAt as string), 'the message prints completedAt');
       assert.doesNotMatch(err.message, /\d{9,}/, 'the message prints a timestamp');
       return true;
