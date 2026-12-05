@@ -1,7 +1,9 @@
 // The deploy's manifest and docker/chain.env, and the order runner's three saved files, are each
-// replaced atomically. Each writer runs in a child process; under a file-size limit of 0 blocks
-// (SIGXFSZ ignored, so a write fails with EFBIG) it exits nonzero and every file it would replace
-// is left byte for byte, with nothing else beside it.
+// published as a set: all of a set's files are replaced, or none. Each writer runs in a child process;
+// under a file-size limit (SIGXFSZ ignored, so a write fails with EFBIG), or with a target directory
+// that takes no new file, it exits nonzero and every file of the set is left byte for byte, with
+// nothing else beside it. A limit of one block lets the first, short file be written and fails a
+// later, longer one.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,10 +16,11 @@ const outputs = resolve(import.meta.dirname, '..', 'src', 'chain', 'outputs.ts')
 const MANIFEST = { chainId: 31337, settlementVault: '0x00000000000000000000000000000000000000aa' };
 
 /** Runs `body` (module code with writeDeployOutputs and saveRunFiles in scope) in a child, optionally under the file-size limit. */
-function child(body: string, limited: boolean) {
+function child(body: string, limited: boolean | number) {
   const code = `import { writeDeployOutputs, saveRunFiles } from ${JSON.stringify(outputs)};\n${body}`;
   const node = [process.execPath, '--input-type=module', '-e', code];
-  const [cmd, args] = limited ? ['sh', ['-c', `trap '' XFSZ; ulimit -f 0; exec "$0" "$@"`, ...node]] : [node[0]!, node.slice(1)];
+  const blocks = limited === true ? 0 : limited;
+  const [cmd, args] = limited !== false ? ['sh', ['-c', `trap '' XFSZ; ulimit -f ${blocks}; exec "$0" "$@"`, ...node]] : [node[0]!, node.slice(1)];
   return spawnSync(cmd, args, { encoding: 'utf8' });
 }
 const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir).sort().map((n) => [n, readFileSync(join(dir, n), 'utf8')]));
@@ -40,7 +43,7 @@ test('writeDeployOutputs under the file-size limit: exit nonzero, the old manife
   assert.deepEqual(JSON.parse(snapshot(dir)['manifest.json']!), { ...MANIFEST, providers: {} });
 });
 
-test('writeDeployOutputs when only chain.env cannot be written (its directory takes no new file): exit nonzero, the new manifest, the old chain.env byte for byte', () => {
+test('writeDeployOutputs when only chain.env cannot be written (its directory takes no new file): exit nonzero, the old manifest and the old chain.env byte for byte', () => {
   const base = mkdtempSync(join(tmpdir(), 'deploy-out-'));
   const envDir = join(base, 'docker');
   mkdirSync(envDir);
@@ -52,7 +55,8 @@ test('writeDeployOutputs when only chain.env cannot be written (its directory ta
     const r = child(`writeDeployOutputs(${paths}, ${JSON.stringify(MANIFEST)}, ${JSON.stringify(MANIFEST)});`, false);
     assert.notEqual(r.status, 0, 'the write into a directory that takes no new file succeeded');
     assert.match(r.stderr, /EACCES/);
-    assert.deepEqual(JSON.parse(readFileSync(join(base, 'manifest.json'), 'utf8')), MANIFEST);
+    assert.deepEqual(readdirSync(base).sort(), ['docker', 'manifest.json'], 'a file was left beside the manifest');
+    assert.equal(readFileSync(join(base, 'manifest.json'), 'utf8'), '{"old":"manifest"}\n', 'the manifest was replaced');
     assert.deepEqual(snapshot(envDir), { 'chain.env': 'RECORD_CHAIN_ID=1\n' }, 'chain.env changed or a file was left beside it');
   } finally {
     chmodSync(envDir, 0o700);
@@ -81,4 +85,37 @@ test('saveRunFiles creates the run directory', () => {
   const ok = child(`saveRunFiles(${JSON.stringify(dir)}, { 'settlement.json': 'x\\n' });`, false);
   assert.equal(ok.status, 0, ok.stderr);
   assert.deepEqual(snapshot(dir), { 'settlement.json': 'x\n' });
+});
+
+test('writeDeployOutputs when the manifest is written and chain.env fails: exit nonzero, the old manifest and chain.env byte for byte, no other file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-out-'));
+  writeFileSync(join(dir, 'manifest.json'), '{"old":"manifest"}\n');
+  writeFileSync(join(dir, 'chain.env'), 'RECORD_CHAIN_ID=1\n');
+  const before = snapshot(dir);
+  const paths = JSON.stringify({ manifest: join(dir, 'manifest.json'), chainEnv: join(dir, 'chain.env') });
+  const long = { ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}${' '.repeat(2048)}` };
+  const r = child(`writeDeployOutputs(${paths}, ${JSON.stringify(long)}, ${JSON.stringify(MANIFEST)});`, 1);
+  assert.notEqual(r.status, 0, 'the chain.env write past the limit succeeded');
+  assert.match(r.stderr, /EFBIG/);
+  assert.deepEqual(snapshot(dir), before, 'the files in the directory changed');
+});
+
+test('saveRunFiles when the first file is written and a later one fails: exit nonzero, the old files byte for byte, no other file', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'run-out-')), 'order4-0x03');
+  mkdirSync(dir);
+  for (const n of ['a.json', 'b.json']) writeFileSync(join(dir, n), `old ${n}\n`);
+  const before = snapshot(dir);
+  const files = JSON.stringify({ 'a.json': 'short\n', 'b.json': `${'x'.repeat(2048)}\n` });
+  const r = child(`saveRunFiles(${JSON.stringify(dir)}, ${files});`, 1);
+  assert.notEqual(r.status, 0, 'the long write past the limit succeeded');
+  assert.match(r.stderr, /EFBIG/);
+  assert.deepEqual(snapshot(dir), before, 'the files in the directory changed');
+});
+
+test('saveRunFiles into a new directory that fails leaves no directory', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'run-out-'));
+  const dir = join(parent, 'order1-0x04');
+  const r = child(`saveRunFiles(${JSON.stringify(dir)}, { 'a.json': 'x\\n' });`, true);
+  assert.notEqual(r.status, 0, 'the write under the limit succeeded');
+  assert.deepEqual(readdirSync(parent), [], 'the new run directory was left');
 });
