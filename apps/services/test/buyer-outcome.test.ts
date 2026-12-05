@@ -40,6 +40,7 @@ test('a SETTLEABLE answer as the buyer writes it passes', () => {
 for (const [what, edit, part] of [
   ['a response that is not text', (a: any) => { a.responses = [42]; }, 'responses'],
   ['an incomplete refusal', (a: any) => { a.refusal = { code: MARKER }; }, 'refusal'],
+  ['an unknown decision source', (a: any) => { a.decision = { source: MARKER }; }, 'decision'],
   ['a bank status outside the fixed set', (a: any) => { a.bankStatus = MARKER; }, 'bankStatus'],
   ['no bank status', (a: any) => { delete a.bankStatus; }, 'outcome'],
   ['the bank status for the other verdict', (a: any) => { a.bankStatus = a.bankStatus === 'CHECK_MATCHED' ? 'HOLD_FOR_MANUAL_CALLBACK' : 'CHECK_MATCHED'; }, 'bankStatus'],
