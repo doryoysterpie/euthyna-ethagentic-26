@@ -13,7 +13,7 @@ import { digestOf } from '../src/records/wire.ts';
 import { storePath } from '../src/roles.ts';
 import { openStore } from '../src/store.ts';
 import { readOrder } from '../src/vault/orders.ts';
-import { fixture } from './world.ts';
+import { fixture, scenarioInvoice } from './world.ts';
 
 const BANKCTL = resolve(import.meta.dirname, '../src/vault/bankctl.ts');
 const POLICY = { allowedFields: ['vendor_id', 'payee_account_ref'], maxFee: '5000000', mandateTtlSeconds: 3600 };
@@ -143,4 +143,32 @@ test('show-policy prints the declared fields only, in a fixed order', () => {
   const r = run(['show-policy']);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `${JSON.stringify(POLICY)}\n`);
+});
+
+test('scan finds a planted invoice value and its salt and returns their labels', () => {
+  const { dataRoot, run } = setup();
+  assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+  const created = run(['create-order'], JSON.stringify(scenarioInvoice));
+  assert.equal(created.status, 0);
+  const { orderId } = JSON.parse(created.stdout);
+  const db = openStore(storePath(dataRoot, 'vault-release'));
+  const order = readOrder(db, orderId)!;
+  db.close();
+  const result = run(['scan', orderId], order.invoice.vendor_id + ' ' + order.salts.vendor_id);
+  assert.equal(result.status, 0);
+  assert.ok(result.stdout.trim() === JSON.stringify({ hits: ['value of vendor_id', 'value salt of vendor_id'] }), 'planted value and salt labels');
+});
+
+test('show-reservation reads the stored fields, state and receipt flag', () => {
+  const { dataRoot, run } = setup();
+  const orderId = '0x' + 'ab'.repeat(32);
+  assert.equal(run(['show-reservation', orderId]).stdout.trim(), 'null');
+  const db = openStore(storePath(dataRoot, 'vault-release'));
+  db.prepare(`INSERT INTO reservations
+    (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id, names_json, authorized_at, state, receipt_json)
+    VALUES (?, 'a', 'r', 's', 'd', '["vendor_id"]', 1, 'DELIVERED', '{}')`).run(orderId);
+  db.close();
+  const result = run(['show-reservation', orderId]);
+  assert.equal(result.status, 0);
+  assert.ok(result.stdout.trim() === JSON.stringify({ state: 'DELIVERED', names: ['vendor_id'], hasReceipt: true }), 'stored reservation summary');
 });

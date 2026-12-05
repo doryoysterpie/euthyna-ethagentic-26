@@ -100,6 +100,7 @@ export async function startWorld(options: {
   clock?: ReturnType<typeof manualClock>;
   verifyingContract?: Hex;
   outboundFetch?: typeof fetch;
+  outboundOptions?: Parameters<typeof createOutboundClient>[3];
   onReservationDecision?: Parameters<typeof vaultApp>[0]['onReservationDecision'];
   deployVault?: (pinned: Pinned) => Promise<Address>;
 } = {}) {
@@ -152,7 +153,7 @@ export async function startWorld(options: {
     transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
     return (options.outboundFetch ?? fetch)(input, init);
   };
-  const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
+  const outbound = createOutboundClient(vaultDb, clock, recordingFetch, options.outboundOptions);
   const vault = await listen(vaultApp({
     db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release,
     onReservationDecision: (kind) => options.onReservationDecision?.(kind),

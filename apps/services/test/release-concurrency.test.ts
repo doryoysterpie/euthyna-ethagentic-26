@@ -14,6 +14,7 @@ let recordDecision: ((kind: ReservationOutcome['kind']) => void) | undefined;
 let holdDelivery: (() => Promise<void>) | undefined;
 before(async () => {
   w = await startWorld({
+    outboundOptions: { timeoutMs: 30_000 },
     onReservationDecision(kind) {
       recordDecision?.(kind);
     },
