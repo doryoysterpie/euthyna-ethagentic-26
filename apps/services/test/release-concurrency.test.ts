@@ -44,20 +44,18 @@ async function overlappingReleases(bodies: unknown[], otherDecision: 'retry' | '
     sent++;
   };
   const responses = Promise.all(bodies.map(release));
-  const deadline = Promise.withResolvers<never>();
-  const timer = setTimeout(() => deadline.reject(new Error('missing reservation decision before delivery')), 15_000);
   try {
+    // Barriers only: either every decision is recorded and the delivery is held, or every response
+    // came back first. No clock decides the outcome.
     const reached = await Promise.race([
       Promise.all([decided.promise, held.promise]).then(() => true),
       responses.then(() => false),
-      deadline.promise,
     ]);
     assert.ok(reached, 'release responses completed before the delivery gate');
     assert.equal(decisions.filter(kind => kind === 'reserved').length, 1, 'one new reservation before delivery');
     assert.equal(decisions.filter(kind => kind === otherDecision).length, bodies.length - 1, 'other reservation decisions before delivery');
     assert.equal(sent, 0, 'a delivery passed the gate before release');
   } finally {
-    clearTimeout(timer);
     resume.resolve();
     recordDecision = undefined;
     holdDelivery = undefined;
