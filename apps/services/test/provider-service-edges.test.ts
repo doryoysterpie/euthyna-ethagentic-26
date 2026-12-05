@@ -173,3 +173,19 @@ test('/verify with a malformed body is 400 MALFORMED_REQUEST; a receipt signed b
   const forged = signedToWire('ReleaseReceipt', signRecord(w.domain, 'ReleaseReceipt', receipt.message, generatePrivateKey()));
   assert.deepEqual(res(handleVerify(betaDeps(), { receipt: forged })), { status: 401, body: { code: 'BAD_SIGNATURE' } });
 });
+
+test('a quote policy must be a JSON object and never echoes a rejected input', () => {
+  for (const value of [null, false, 'rejected-policy-marker', [], [POLICY]]) {
+    refuses(() => parseQuotePolicy(value), 'policy must be an object');
+  }
+});
+
+test('quote policy parsing preserves the first occurrence of each field and the exact fee', () => {
+  const fee = (1n << 200n) + 1n;
+  const names = ['payee_account_ref', 'vendor_id', 'payee_account_ref', 'vendor_id'];
+  const policy = parseQuotePolicy({ ...POLICY, fee: fee.toString(), requiredFields: names, quoteTtlSeconds: 1 }, 0n);
+  assert.ok(policy.fee === fee, 'quote policy fee lost precision');
+  assert.deepEqual(policy.requiredFields, ['payee_account_ref', 'vendor_id'], 'field order or duplicates changed');
+  assert.equal(policy.quoteTtlSeconds, 1n);
+  assert.equal(names.length, 4, 'parsing changed the supplied fields');
+});
