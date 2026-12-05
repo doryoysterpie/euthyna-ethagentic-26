@@ -4,14 +4,15 @@
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { BaseError, ContractFunctionRevertedError, createTestClient, http, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { localDevAccount } from '../src/chain/contracts.ts';
-import { bundleDomain, settle } from '../src/chain/settle.ts';
+import { bundleDomain, envelopeOf, settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { readOrder } from '../src/vault/orders.ts';
 import { openStore } from '../src/store.ts';
 import { startAnvil, vaultAbi, type Chain } from './anvil.ts';
 import { ALLOWED, startWorld } from './world.ts';
@@ -91,9 +92,11 @@ const submit = (bundle: WireAuditBundle) =>
 
 async function assertReverts(bundle: WireAuditBundle, errorName: string) {
   await chain.alignBlockTime(w.clock);
-  await assert.rejects(submit(bundle), (err: unknown) => {
+  await assert.rejects(createPublicClient({ transport: http(chain.rpcUrl) }).simulateContract({
+    address: chain.manifest!.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [envelopeOf(bundle)],
+  }), (err: unknown) => {
     const revert = err instanceof BaseError ? err.walk((e) => e instanceof ContractFunctionRevertedError) : null;
-    assert.ok(revert instanceof ContractFunctionRevertedError, String(err));
+    assert.ok(revert instanceof ContractFunctionRevertedError, 'missing contract revert');
     assert.equal(revert.data?.errorName, errorName);
     return true;
   });
@@ -161,18 +164,29 @@ test('T10a: two competing acceptances on an order both quotes comply with: one r
     const i = responses.findIndex((r) => r.status === 200);
     const won = sides[i]!;
     const lostSide = sides[1 - i]!;
-    const { receipt } = JSON.parse(responses[i]!.text) as { receipt: unknown };
+    const { receipt, ack } = JSON.parse(responses[i]!.text) as { receipt: WireAuditBundle['records']['releaseReceipt']; ack: WireAuditBundle['records']['deliveryAck'] };
     const verified = await w.call(`${w.urls[won.name]}/verify`, 'POST', { receipt });
     assert.equal(verified.status, 200, verified.text);
+    const checked = JSON.parse(verified.text) as { result: WireAuditBundle['records']['result']; opening: WireAuditBundle['openings']['result'] };
+    const stored = readOrder(w.vaultDb, o.orderId);
+    assert.ok(stored, 'stored mandate missing');
     const records = {
       mandate: signedToWire('Mandate', o.mandate),
       alpha: signedToWire('QuoteEnvelope', o.qa.quote),
       beta: signedToWire('QuoteEnvelope', o.qb.quote),
       acceptance: signedToWire('OrderAcceptance', won.acceptance),
-      releaseReceipt: receipt,
-      result: (JSON.parse(verified.text) as { result: unknown }).result,
+      releaseRequest: signedToWire('ReleaseRequest', won.request),
+      deliveryAck: ack, releaseReceipt: receipt, result: checked.result,
     };
-    const bundle = { records, domain: { ...w.domain, verifyingContract: w.domain.verifyingContract } } as unknown as WireAuditBundle;
+    const bundle: WireAuditBundle = {
+      records, domain: { ...w.domain }, decisionRationale: '',
+      openings: {
+        mandate: { allowedNames: [...stored.allowedFields], mandatePolicySalt: stored.mandatePolicySalt },
+        alpha: { requiredNames: o.qa.opening.requiredFields, quoteFieldsSalt: o.qa.opening.quoteFieldsSalt },
+        beta: { requiredNames: o.qb.opening.requiredFields, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt },
+        result: checked.opening,
+      },
+    };
 
     const payout = (name: 'alpha' | 'beta') => w.pinned.providers[name].payout;
     const paidBefore = { won: await chain.balanceOf(payout(won.name)), lost: await chain.balanceOf(payout(lostSide.name)) };
@@ -192,7 +206,7 @@ test('T5e: a valid envelope submitted one second after mandate expiry reverts Ma
   await mineBlockAt(expiry + 1n);
   await assert.rejects(submit(bundle), (err: unknown) => {
     const revert = err instanceof BaseError ? err.walk((e) => e instanceof ContractFunctionRevertedError) : null;
-    assert.ok(revert instanceof ContractFunctionRevertedError, String(err));
+    assert.ok(revert instanceof ContractFunctionRevertedError, 'missing contract revert');
     assert.equal(revert.data?.errorName, 'MandateExpired');
     return true;
   });
