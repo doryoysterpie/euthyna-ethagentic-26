@@ -23,16 +23,21 @@ if (command !== 'run-order' || orderId === undefined || !/^0x[0-9a-fA-F]{64}$/.t
   process.exit(2);
 }
 
-const pinned = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json');
-const store = openStore(storePath(process.env.DATA_DIR ?? '/data', 'buyer-agent'));
-migrateBuyerStore(store);
 try {
+  // Every value of configuration is checked before the store is opened, so a refusal leaves no
+  // buyer store behind.
+  const pinned = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json');
+  const domain = domainFromEnv();
+  const clock = clockFromEnv();
+  const buyerKey = keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent);
+  const store = openStore(storePath(process.env.DATA_DIR ?? '/data', 'buyer-agent'));
+  migrateBuyerStore(store);
   const outcome = await runOrder(
     {
-      domain: domainFromEnv(),
-      clock: clockFromEnv(),
+      domain,
+      clock,
       pinned,
-      buyerKey: keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent),
+      buyerKey,
       vaultUrl: process.env.VAULT_URL ?? 'http://vault-release:8080',
       providerUrls: {
         alpha: process.env.PROVIDER_ALPHA_URL ?? 'http://provider-alpha:8080',

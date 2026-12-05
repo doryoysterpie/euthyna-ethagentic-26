@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs';
 import type { RecordDomain } from '@euthyna/shared';
-import { getAddress, type Address, type Hex } from 'viem';
+import { getAddress, isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
 
 // Public addresses every service pins, the signing domain, and private keys read from the
-// environment. A key whose address differs from the pinned address stops the service.
+// environment. A key whose address differs from the pinned address stops the service. Every
+// refusal is a fixed message that quotes no value it read.
+
+/** Throws `message` unless `value` is a 20-byte hex address, single-case or with a correct checksum. */
+function address(value: unknown, message: string): Address {
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value) || !isAddress(value)) throw new Error(message);
+  return getAddress(value);
+}
 
 export interface ProviderIdentity {
   readonly signer: Address;
@@ -18,21 +25,29 @@ export interface Pinned {
   readonly providers: Readonly<Record<'alpha' | 'beta', ProviderIdentity>>;
 }
 
+const PINNED_INVALID = 'the addresses file does not hold the pinned addresses';
+
 export function loadPinned(path: string): Pinned {
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as {
-    bankAuthority: string;
-    releaseAuthority: string;
-    buyerAgent: string;
-    providers: Record<'alpha' | 'beta', { signer: string; payout: string }>;
+  let raw: {
+    bankAuthority?: unknown;
+    releaseAuthority?: unknown;
+    buyerAgent?: unknown;
+    providers?: Partial<Record<'alpha' | 'beta', { signer?: unknown; payout?: unknown }>>;
   };
-  const provider = (p: { signer: string; payout: string }): ProviderIdentity => ({
-    signer: getAddress(p.signer),
-    payout: getAddress(p.payout),
-  });
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8')) as typeof raw;
+  } catch {
+    throw new Error(PINNED_INVALID);
+  }
+  if (typeof raw !== 'object' || raw === null || typeof raw.providers !== 'object' || raw.providers === null) throw new Error(PINNED_INVALID);
+  const provider = (p: { signer?: unknown; payout?: unknown } | undefined): ProviderIdentity => {
+    if (typeof p !== 'object' || p === null) throw new Error(PINNED_INVALID);
+    return { signer: address(p.signer, PINNED_INVALID), payout: address(p.payout, PINNED_INVALID) };
+  };
   return {
-    bankAuthority: getAddress(raw.bankAuthority),
-    releaseAuthority: getAddress(raw.releaseAuthority),
-    buyerAgent: getAddress(raw.buyerAgent),
+    bankAuthority: address(raw.bankAuthority, PINNED_INVALID),
+    releaseAuthority: address(raw.releaseAuthority, PINNED_INVALID),
+    buyerAgent: address(raw.buyerAgent, PINNED_INVALID),
     providers: { alpha: provider(raw.providers.alpha), beta: provider(raw.providers.beta) },
   };
 }
@@ -49,7 +64,8 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
   const chainId = Number(text);
   const contract = env.RECORD_VERIFYING_CONTRACT;
   if (contract === undefined) throw new Error('RECORD_VERIFYING_CONTRACT must be set');
-  return { name: 'SettlementVault', version: '1', chainId, verifyingContract: getAddress(contract) };
+  const verifyingContract = address(contract, 'RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address');
+  return { name: 'SettlementVault', version: '1', chainId, verifyingContract };
 }
 
 export function keyFromEnv(variable: string, expected: Address, env: NodeJS.ProcessEnv = process.env): Hex {

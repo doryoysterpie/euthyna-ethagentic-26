@@ -38,7 +38,7 @@ export function clockFromEnv(env: NodeJS.ProcessEnv = process.env): Clock {
   const raw = env[TEST_CLOCK_VARIABLE];
   if (raw === undefined) return systemClock();
   if (!/^-?\d+$/.test(raw)) {
-    throw new Error(`${TEST_CLOCK_VARIABLE} must be an integer number of seconds; got ${JSON.stringify(raw)}`);
+    throw new Error(`${TEST_CLOCK_VARIABLE} must be an integer number of seconds`);
   }
   return systemClock(BigInt(raw));
 }

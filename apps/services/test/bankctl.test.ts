@@ -159,3 +159,30 @@ for (const [what, args, policy, input, said] of [
     assert.equal(r.stderr, `${said}\n`);
   });
 }
+
+const CONFIG_MARKER = 'bankctlconfigmarker';
+for (const [what, change, said] of [
+  ['a RECORD_VERIFYING_CONTRACT that is not an address', { RECORD_VERIFYING_CONTRACT: `0x${CONFIG_MARKER}` }, 'bankctl: RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address'],
+  ['a RECORD_VERIFYING_CONTRACT whose mixed case fails its checksum', { RECORD_VERIFYING_CONTRACT: '0x5fbDB2315678afecb367f032d93F642f64180aa3' }, 'bankctl: RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address'],
+  ['no RECORD_CHAIN_ID', { RECORD_CHAIN_ID: undefined }, 'bankctl: RECORD_CHAIN_ID must be set'],
+  ['no RECORD_VERIFYING_CONTRACT', { RECORD_VERIFYING_CONTRACT: undefined }, 'bankctl: RECORD_VERIFYING_CONTRACT must be set'],
+  ['an addresses file holding a value that is not an address', { ADDRESSES: { bankAuthority: CONFIG_MARKER } }, 'bankctl: the addresses file does not hold the pinned addresses'],
+  ['a malformed bank key', { BANK_AUTHORITY_PRIVATE_KEY: CONFIG_MARKER }, 'bankctl: BANK_AUTHORITY_PRIVATE_KEY is missing or malformed'],
+  ['a test clock offset that is not an integer', { TEST_CLOCK_OFFSET_SECONDS: CONFIG_MARKER }, 'bankctl: TEST_CLOCK_OFFSET_SECONDS must be an integer number of seconds'],
+] as const) {
+  test(`create-order with ${what}: exit 1 with a fixed message, nothing quoted, and no vault store created`, () => {
+    const { dataRoot, env, run } = setup();
+    assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+    for (const [k, v] of Object.entries(change)) {
+      if (k === 'ADDRESSES') writeFileSync(env.ADDRESSES_FILE, JSON.stringify({ ...JSON.parse(readFileSync(env.ADDRESSES_FILE, 'utf8')), ...(v as object) }));
+      else if (v === undefined) delete (env as Record<string, string | undefined>)[k];
+      else (env as Record<string, string>)[k] = v as string;
+    }
+    const r = run(['create-order'], JSON.stringify(fixture.invoice));
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+    assert.ok(!r.stderr.includes(CONFIG_MARKER), 'the value was quoted');
+    assert.ok(!existsSync(storePath(dataRoot, 'vault-release')), 'the vault store was created');
+  });
+}

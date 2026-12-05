@@ -70,20 +70,15 @@ function main(command: string | undefined): void {
         throw new Error('create-order: the bank policy file does not hold a valid policy');
       }
       const invoice = parseInvoice(stdinJson());
+      // Every input and every value of configuration is checked before the store is opened, so a
+      // refusal leaves no vault store behind.
       const pinned = loadPinned(addressesFile);
+      const domain = domainFromEnv();
+      const bankKey = keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority);
+      const clock = clockFromEnv();
       const db = openStore(storePath(dataRoot, 'vault-release'));
       migrateVaultStore(db);
-      const created = createOrder(
-        {
-          db,
-          clock: clockFromEnv(),
-          domain: domainFromEnv(),
-          buyerAgent: pinned.buyerAgent,
-          bankKey: keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority),
-        },
-        policy,
-        invoice,
-      );
+      const created = createOrder({ db, clock, domain, buyerAgent: pinned.buyerAgent, bankKey }, policy, invoice);
       db.close();
       console.log(JSON.stringify(created));
       return;
