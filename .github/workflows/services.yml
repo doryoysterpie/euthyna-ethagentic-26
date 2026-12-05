@@ -55,4 +55,8 @@ jobs:
       - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: packages/verifier
       - name: Run the non-Docker acceptance stages
-        run: node apps/services/scripts/ci-acceptance.ts
+        run: |
+          if ! node apps/services/scripts/ci-acceptance.ts; then
+            node apps/services/scripts/ci-test-command.ts services
+            exit 1
+          fi
