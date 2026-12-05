@@ -39,6 +39,7 @@ import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, 
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { saveRunFiles } from '../src/chain/outputs.ts';
 import { preSettleChecks } from '../src/chain/run-checks.ts';
+import { readsAsVerifyctl } from '../src/chain/verifier.ts';
 import { ChainBehindResult, decodeSettleCalldata, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
 
@@ -117,7 +118,7 @@ function compose(service: string, args: string[], input?: string): string {
   }
 }
 
-/** A container's answer read as a JSON object; one that is empty or not one stops the run without quoting it. */
+/** A container's answer read as a JSON object; one that is empty, not one, or refused by verifyctl's reader stops the run without quoting it. */
 function answer(text: string): Record<string, unknown> {
   if (text === '') throw new Stop('the answer is empty');
   let value: unknown;
@@ -127,6 +128,9 @@ function answer(text: string): Record<string, unknown> {
     throw new Stop('the answer is not JSON');
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Stop('the answer is not a JSON object');
+  // JSON.parse keeps the last of two values for one key; verifyctl's reader refuses the text, so the
+  // run never checks or saves a value the text also contradicts.
+  if (!readsAsVerifyctl(text)) throw new Stop('the answer is not JSON as verifyctl reads it');
   return value as Record<string, unknown>;
 }
 

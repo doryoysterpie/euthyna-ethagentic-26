@@ -3,11 +3,22 @@
 // payout and time order), called on the bundle and the host manifest. Built by scripts/build-verifier.ts.
 
 import { parseBundle, parseManifest } from '../../../../packages/verifier/dist/src/input.js';
+import { parseIntegerJson } from '../../../../packages/verifier/dist/src/json.js';
 import { links, orderContext, signatures } from '../../../../packages/verifier/dist/src/local.js';
 import type { Manifest } from '../../../../packages/verifier/dist/src/input.js';
 import type { Stage } from '../../../../packages/verifier/dist/src/report.js';
 
 export type { Manifest, Stage };
+
+/** True when verifyctl's JSON reader accepts `text`: it refuses a key held twice with different values. */
+export function readsAsVerifyctl(text: string): boolean {
+  try {
+    parseIntegerJson(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** A manifest as verifyctl reads it: the JSON text, or the parsed value. */
 export function verifierManifest(value: unknown): Manifest {
