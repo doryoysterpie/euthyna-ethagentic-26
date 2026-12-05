@@ -1,3 +1,4 @@
+import { checkEvidencePrivacy, LocalIdentifierError } from './evidence-privacy.ts';
 import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
 // Freezes the evidence directory from a finished acceptance run on a local Anvil chain:
 //
@@ -96,11 +97,15 @@ const rows = Object.entries(KINDS).map(([key, kind]) => {
   return { key, typescript: ts, expected: fixture.expectedDigests[key]!, agree: ts === fixture.expectedDigests[key] };
 });
 if (rows.some((r) => !r.agree)) throw new Error(`${rows.filter((r) => !r.agree).length} fixture digests disagree with the expected values; nothing was frozen`);
-const forge = spawnSync('forge', ['test', '--match-test', 'testFixtureDigestParity', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
+const forgeHome = join(contractsDir, 'cache', 'freeze-home');
+mkdirSync(join(forgeHome, '.foundry', 'cache'), { recursive: true });
+const forgeOptions = { cwd: contractsDir, encoding: 'utf8' as const,
+  env: { ...process.env, HOME: forgeHome, USERPROFILE: forgeHome } };
+const forge = spawnSync('forge', ['test', '--match-test', 'testFixtureDigestParity', '-vv'], forgeOptions);
 if (forge.status !== 0) throw new Error(`forge test --match-test testFixtureDigestParity exited ${forge.status ?? 'without a status'}; nothing was frozen`);
 const forgeLine = forge.stdout.split('\n').find((l) => l.includes('testFixtureDigestParity'));
 if (forgeLine === undefined || !/\[PASS\]/.test(forgeLine)) throw new Error('forge did not report testFixtureDigestParity as passed; nothing was frozen');
-const forgeAll = spawnSync('forge', ['test', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
+const forgeAll = spawnSync('forge', ['test', '-vv'], forgeOptions);
 if (forgeAll.status !== 0) throw new Error(`forge test -vv exited ${forgeAll.status ?? 'without a status'}; nothing was frozen`);
 
 if (!forgeAll.stdout.trim()) throw new Error('forge test -vv printed no results');
@@ -155,28 +160,39 @@ function fill() {
   if (readFileSync(join(staged, 'INDEX.json'), 'utf8') !== indexText) throw new Error('incomplete evidence index');
 }
 
-mkdirSync(dirname(to), { recursive: true });
-const temp = mkdtempSync(join(dirname(to), '.freeze-'));
-staged = join(temp, 'next');
-const previous = join(temp, 'previous');
-try {
-  mkdirSync(staged);
-  fill();
-  const lock = to + '.publish-lock';
-  mkdirSync(lock);
+function publish(): void {
+  mkdirSync(dirname(to), { recursive: true });
+  const temp = mkdtempSync(join(dirname(to), '.freeze-'));
+  staged = join(temp, 'next');
+  const previous = join(temp, 'previous');
   try {
-    if (existsSync(to)) renameSync(to, previous);
+    mkdirSync(staged);
+    fill();
+    checkEvidencePrivacy(staged);
+    const lock = to + '.publish-lock';
+    mkdirSync(lock);
     try {
-      renameSync(staged, to);
-    } catch (error) {
-      if (existsSync(previous)) renameSync(previous, to);
-      throw error;
+      if (existsSync(to)) renameSync(to, previous);
+      try {
+        renameSync(staged, to);
+      } catch (error) {
+        if (existsSync(previous)) renameSync(previous, to);
+        throw error;
+      }
+      rmSync(previous, { recursive: true, force: true });
+    } finally {
+      rmSync(lock, { recursive: true });
     }
-    rmSync(previous, { recursive: true, force: true });
   } finally {
-    rmSync(lock, { recursive: true });
+    if (!existsSync(previous)) rmSync(temp, { recursive: true, force: true });
   }
-} finally {
-  if (!existsSync(previous)) rmSync(temp, { recursive: true, force: true });
+  console.log(JSON.stringify({ to: rel(to), files: files.length, missing: optionalEvidence.map(m => m.file) }));
 }
-console.log(JSON.stringify({ to: rel(to), files: files.length, missing: optionalEvidence.map(m => m.file) }));
+
+try {
+  publish();
+} catch (error) {
+  if (!(error instanceof LocalIdentifierError)) throw error;
+  console.error('Error: ' + error.message);
+  process.exitCode = 1;
+}
