@@ -160,6 +160,7 @@ test('two container runs with the same output directory publish under different 
 });
 
 for (const [label, deployEnv] of [
+  ['a multi-line publication path', { STUB_DEPLOY_PATH: join(tmpdir(), 'first') + '\nsecond' }],
   ['a relative publication path', { STUB_DEPLOY_PATH: 'publication' }],
   ['a failed deployment with an absolute publication path', { STUB_DEPLOY_STATUS: '7' }],
 ] as const) {
