@@ -1,0 +1,235 @@
+{
+  "network": "local-anvil",
+  "chainId": 31337,
+  "cases": {
+    "T1": "PASS",
+    "T2": "PASS",
+    "T3": "PASS",
+    "T4": "PASS",
+    "T5a": "PASS",
+    "T5b": "PASS",
+    "T5c": "PASS",
+    "T5d-i": "PASS",
+    "T5d-ii": "PASS",
+    "T5e": "PASS",
+    "T6": "PASS",
+    "T7a-i": "PASS",
+    "T7a-ii": "PASS",
+    "T7a-iii": "PASS",
+    "T7b": "PASS",
+    "T7c": "PASS",
+    "T8a": "PASS",
+    "T8b": "PASS",
+    "T8c": "PASS",
+    "T8d": "PASS",
+    "T9a": "PASS",
+    "T10a": "PASS",
+    "T10b": "PASS",
+    "T10c": "PASS",
+    "T10d": "PASS",
+    "T10e": "PASS",
+    "E12-runner": "PASS",
+    "E12-failover": "PASS",
+    "E12-unconfirmed": "PASS",
+    "E12-cached": "PASS"
+  },
+  "files": [
+    {
+      "file": "deployment-manifest.anvil.json",
+      "source": "apps/services/out/acceptance-retry/deployment-manifest.anvil.json",
+      "sha256": "2509064d194d6526bd7517e970ed78e7dbabcd6256f5f332e3fd296392cc8959",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-beta-match-settled.json",
+      "source": "apps/services/out/acceptance-retry/order1-0x095f7a5e518c220764b736543c8f01b810655792d747cf12f20bb176e81c19c1/AuditBundle.json",
+      "sha256": "931ca513ed05f0ab635ed795e2a3d430026146aeaa5397d4a660c70b5c7be497",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-beta-match-settled.settlement.json",
+      "source": "apps/services/out/acceptance-retry/order1-0x095f7a5e518c220764b736543c8f01b810655792d747cf12f20bb176e81c19c1/settlement.json",
+      "sha256": "5eeda0ac808d94cf50c0b582713df3bd1a82a76eb2f79174bf72a50112b2af11",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-beta-match-settled.calldata.json",
+      "source": "apps/services/out/acceptance-retry/order1-0x095f7a5e518c220764b736543c8f01b810655792d747cf12f20bb176e81c19c1/calldata.json",
+      "sha256": "28967029adc115a7fcda6db677f5a9a0d46e1aaa674f5786b79688486a1a6f68",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order2-recovered-settled.json",
+      "source": "apps/services/out/acceptance-retry/order2-0x0176d63e9a6efcf2203c818584b901d85936515ff84b4070def9fc2efd9f6e29/AuditBundle.json",
+      "sha256": "c9a528b3db5066c957b64042b5e5febf6df95ae0d85c99cb8f8e8f4365c05083",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order2-recovered-settled.settlement.json",
+      "source": "apps/services/out/acceptance-retry/order2-0x0176d63e9a6efcf2203c818584b901d85936515ff84b4070def9fc2efd9f6e29/settlement.json",
+      "sha256": "2860bbef9fe223de02b51dfc95c068217f866614e61c1b5e7ff5468efec436c8",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order2-recovered-settled.calldata.json",
+      "source": "apps/services/out/acceptance-retry/order2-0x0176d63e9a6efcf2203c818584b901d85936515ff84b4070def9fc2efd9f6e29/calldata.json",
+      "sha256": "89ce303c50e8a46b7b7fb6b549b63d75c4d55741eb1213456a4d92de4173f87d",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order4-alpha-match-settled.json",
+      "source": "apps/services/out/acceptance-retry/order4-0xcad79d54f6d9676a596122ee54c48aa940629e1339ed8037138576ca2faafe53/AuditBundle.json",
+      "sha256": "3d4226d7196a5150d893aa7585b6646738a22250dcd2a736f6327b2d77be22df",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order4-alpha-match-settled.settlement.json",
+      "source": "apps/services/out/acceptance-retry/order4-0xcad79d54f6d9676a596122ee54c48aa940629e1339ed8037138576ca2faafe53/settlement.json",
+      "sha256": "ce4e6f5395bf6da6d2b0fffd2c35b1d7c4248c44e98ba99058c53a4ba57f7651",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order4-alpha-match-settled.calldata.json",
+      "source": "apps/services/out/acceptance-retry/order4-0xcad79d54f6d9676a596122ee54c48aa940629e1339ed8037138576ca2faafe53/calldata.json",
+      "sha256": "b0494b645a4e3045fcae52a7d15548235d7305e69eec33aacd890c58b0800f85",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order5-mismatch-settled.json",
+      "source": "apps/services/out/acceptance-retry/order5-0x69c6696465c3c2f9f53742e0b62da59ff3852ac22663c10824b650cc80dd741e/AuditBundle.json",
+      "sha256": "b326c986d6f95d6413d08a9966257e027a894ff97b9640b7c59d36f3ac375c70",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order5-mismatch-settled.settlement.json",
+      "source": "apps/services/out/acceptance-retry/order5-0x69c6696465c3c2f9f53742e0b62da59ff3852ac22663c10824b650cc80dd741e/settlement.json",
+      "sha256": "29d3451142a3095c22755a649b84ba20ce47462da8b6b2c8cbfc09310b09bc3b",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order5-mismatch-settled.calldata.json",
+      "source": "apps/services/out/acceptance-retry/order5-0x69c6696465c3c2f9f53742e0b62da59ff3852ac22663c10824b650cc80dd741e/calldata.json",
+      "sha256": "801097cef61bb45cb5d8a02d83b7c560779ff0f08f15a54fb80b8263fd856bff",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-beta-resigned-tamper.json",
+      "source": "apps/services/out/acceptance-retry/order1-0x095f7a5e518c220764b736543c8f01b810655792d747cf12f20bb176e81c19c1/order1-beta-resigned-tamper.json",
+      "sha256": "c690acc627c0423498fb80fd98282002cbef7a123a8991a53aeb2d228946e3fc",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "rogue-authority-bundle.json",
+      "source": "apps/services/out/acceptance-retry/rogue-authority/rogue-authority-bundle.json",
+      "sha256": "f3859f42c65022975c646569b34859875d2216ba3d7c6f4b3adab69519aaf41a",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "rogue-authority-settlement.json",
+      "source": "apps/services/out/acceptance-retry/rogue-authority/rogue-authority-settlement.json",
+      "sha256": "e6210d6c5727ac6b41245babe0756392f269a152d88f6e4ee6ac787e6fd3052d",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-beta-match-settled.receipt-cache.json",
+      "source": "apps/services/out/acceptance-retry/outage/order1/AuditBundle.receipt-cache.json",
+      "sha256": "7a5d14a8cdbe6d1e6d81f9f775672872001cb00ff9cafa6ca2989c939863ab65",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order1-outage-modes.json",
+      "source": "apps/services/out/acceptance-retry/outage/order1-outage.json",
+      "sha256": "d98bca7e2c57c3b04320c0fc088b53a0996c37664856c7c9d418571851be2417",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order4-alpha-match-settled.receipt-cache.json",
+      "source": "apps/services/out/acceptance-retry/outage/order4/AuditBundle.receipt-cache.json",
+      "sha256": "efd255e5b84cf82fe3d56ee00e806d10750dfc63b58cd93f3a784eeaab6ad58e",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "order4-outage-modes.json",
+      "source": "apps/services/out/acceptance-retry/outage/order4-outage.json",
+      "sha256": "5966308baf6a2d7411ba0b5062ce9953d12eb9fb4030e3a14c1473bc3ea395ef",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "digest-agreement.json",
+      "source": "packages/shared/fixtures/order-fixture.json; forge test --match-test testFixtureDigestParity",
+      "sha256": "82f8f8721d154a2e16b09657e9722bb361a4bb813240da095f290d27c7afbe2a",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "forge-test-vv.txt",
+      "source": "forge test -vv",
+      "sha256": "89e303bffb358e37c469bc94fe0fcdfa3059257dd544f705b3eed602c538d870",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "pnpm-test-acceptance.txt",
+      "source": "pnpm test:acceptance",
+      "sha256": "406cc9d85913081c43292fc0e54b4b0556112656b2c275212c157fd5d6f6b715",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "acceptance-summary.json",
+      "source": "apps/services/out/acceptance-retry/acceptance-summary.json",
+      "sha256": "1eca653e20a2342d2f423489afff2cfc30c397c6c3759f740f960fad157cfdfd",
+      "network": "local-anvil",
+      "chainId": 31337
+    },
+    {
+      "file": "check-isolation.txt",
+      "source": "apps/services/out/acceptance-retry/check-isolation.txt",
+      "sha256": "b09c27c67dea5a4a71faa88169606566164ee9e0d0e146ccda248c0084506b2d",
+      "network": "local-anvil",
+      "chainId": 31337
+    }
+  ],
+  "missing": [
+    {
+      "file": "deployment-manifest.sepolia.json",
+      "reason": "filled by the Sepolia run"
+    },
+    {
+      "file": "order2-forbidden-field-refusal.json",
+      "reason": "no signed record type for refusals or halts exists yet"
+    },
+    {
+      "file": "order3-no-eligible-provider.json",
+      "reason": "no signed record type for refusals or halts exists yet"
+    },
+    {
+      "file": "t10a-order-reserved-refusal.json",
+      "reason": "no signed record type for refusals or halts exists yet"
+    },
+    {
+      "file": "surface-inspection.md",
+      "reason": "written from the Sepolia run: it needs explorer links"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "scenario": "order4",
+  "chainId": 31337,
+  "txHash": "0x3e80f4f7a2c3fab52e3318e5342df1f1c8d70fd12008eb326fd27ed3aa0c3355",
+  "blockNumber": "219",
+  "winner": "alpha",
+  "bankStatus": "CHECK_MATCHED",
+  "settled": true,
+  "anchoredEvidence": "0x774e6664f76057d506ed4ce778f54d443dd70e4bd8f6e1201860c07988b3a320",
+  "recomputedEvidence": "0x774e6664f76057d506ed4ce778f54d443dd70e4bd8f6e1201860c07988b3a320",
+  "event": {
+    "orderId": "0xcad79d54f6d9676a596122ee54c48aa940629e1339ed8037138576ca2faafe53",
+    "evidenceBundleHash": "0x774e6664f76057d506ed4ce778f54d443dd70e4bd8f6e1201860c07988b3a320",
+    "payoutRecipient": "0x79ed77082ec013A776D6f50a591AFE15220C8494",
+    "agreedFee": "3000000"
+  },
+  "transfer": {
+    "token": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "from": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "to": "0x79ed77082ec013A776D6f50a591AFE15220C8494",
+    "value": "3000000"
+  },
+  "checks": {
+    "stage1": true,
+    "stage2": true,
+    "winner": true,
+    "bundleHoldsNoValue": true,
+    "orderId": true,
+    "fee": true,
+    "calldataClean": true,
+    "verdict": true,
+    "bankStatus": true,
+    "refusal": true,
+    "reservedForAllowedFields": true,
+    "buyerHoldsNoValue": true,
+    "winnerHoldsOneDeliveryOfTwoFields": true,
+    "loserHoldsNothing": true,
+    "bundleHoldsNoValueOrValueSalt": true,
+    "bundleHoldsMetadataSalts": true,
+    "calldataHoldsNoValueOrSalt": true,
+    "calldataAsChecked": true,
+    "settledOrder": true,
+    "settled": true,
+    "anchoredEqualsRecomputed": true,
+    "eventEqualsRecomputed": true,
+    "eventOrder": true,
+    "eventPayout": true,
+    "eventFee": true,
+    "transferFromVault": true,
+    "transferToPayout": true,
+    "transferFee": true
+  }
+}

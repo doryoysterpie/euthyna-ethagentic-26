@@ -1,0 +1,19 @@
+{
+  "chainId": 31337,
+  "settlementVault": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+  "mockUSDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "paymentTokenDecimals": 6,
+  "bankAuthority": "0x89C2f0ff2299444E729B0144F2D1249df76110c3",
+  "releaseAuthority": "0x45c9eceE284F31c9dD67e138583AE3F023675EA6",
+  "buyerAgent": "0xb8D96d2Fe65E5B07D46D43Af83CbCe3C8f0C3596",
+  "providers": {
+    "alpha": {
+      "signer": "0x196a02B9e72459F9701B8683F30AeAf26E9449C1",
+      "payoutRecipient": "0x79ed77082ec013A776D6f50a591AFE15220C8494"
+    },
+    "beta": {
+      "signer": "0xC448e8d3e1aC1301f43FA9338Bb5c059b3f9a451",
+      "payoutRecipient": "0x9864b118b1a009fdcB2CAa2DFA4510801faaeF68"
+    }
+  }
+}
