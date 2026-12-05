@@ -156,5 +156,5 @@ test('/verify repeated 20 times at once for one deliveryId: identical stored res
   const checks = checkCount(w.providerDb.beta);
   const vs = await Promise.all(Array.from({ length: N }, () => w.call(`${w.urls.beta}/verify`, 'POST', { receipt })));
   allSame(vs, 200);
-  assert.equal(checkCount(w.providerDb.beta) - checks, 1);
+  assert.equal(checkCount(w.providerDb.beta) - checks, 1n);
 });
