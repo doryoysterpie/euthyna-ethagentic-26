@@ -10,7 +10,7 @@ import { invoiceFields } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { CheckFailure } from '../src/buyer/checks.ts';
-import { BuyerError, runOrder, type BuyerDeps } from '../src/buyer/flow.ts';
+import { BuyerError, runOrder, StoredBodyUnusable, type BuyerDeps } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
@@ -347,7 +347,7 @@ test('a mandate answer with a non-200 status is refused by its status even when 
   }
 });
 
-test('a buyer clock one second behind the quotes: TIME_ORDER before anything is stored or sent, and a later run with the clock in step settles', async () => {
+test('a buyer clock one second behind the quotes: TIME_ORDER before anything is stored or sent, and a later run with the clock in step reaches SETTLEABLE', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const pv = await proxy(w.urls.vault, () => undefined);
@@ -436,5 +436,97 @@ test('a body stored without its context, as scripts/smoke-release.ts stores one,
     assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
   } finally {
     pv.server.close();
+  }
+});
+
+/** A clock that reads the world clock, plus `jump` seconds from its `from`th read on (1-based). */
+function jumpingClock(from: number, jump: bigint) {
+  let reads = 0;
+  return { nowSeconds: () => (++reads >= from ? w.clock.nowSeconds() + jump : w.clock.nowSeconds()) };
+}
+
+for (const [bound, ttl, jump, code, subject] of [
+  ['the quote', 600, 601n, 'QUOTE_EXPIRED', 'releaseRequest.requestedAt <= quoteExpiry'],
+  ['the mandate', 7200, 3601n, 'MANDATE_EXPIRED', 'releaseRequest.requestedAt <= expiry'],
+] as const) {
+  test(`a buyer clock that jumps past ${bound}'s expiry between the acceptance and the request: ${code} before anything is stored or sent, and a later run quotes again and reaches SETTLEABLE`, async () => {
+    setQuotePolicy(w.providerDb.alpha, { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
+    setQuotePolicy(w.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
+    const pv = await proxy(w.urls.vault, () => undefined);
+    try {
+      const { orderId } = w.newOrder();
+      const d = depsFor({ vault: pv.url });
+      // Reads: 1 eligibility, 2 acceptedAt, 3 requestedAt.
+      await refused(runOrder({ ...d, clock: jumpingClock(3, jump) }, orderId as Hex), code, subject);
+      assert.equal(storedReleases(d), 0, 'a body the vault can never release was stored');
+      assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
+      const quotesBefore = quoteRows();
+      const out = await runOrder(d, orderId as Hex);
+      assert.equal(out.outcome, 'SETTLEABLE');
+      assert.equal(quoteRows(), quotesBefore + 2, 'the later run did not quote again');
+    } finally {
+      pv.server.close();
+    }
+  });
+}
+
+/** A vault front that forwards everything except POST /release, which it answers 503 without forwarding. */
+function holdRelease(): Promise<{ url: string; server: Server }> {
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    if (req.method === 'POST' && req.url === '/release') {
+      res.writeHead(503, { 'content-type': 'application/json' }).end('{}');
+      return;
+    }
+    const init: RequestInit = { method: req.method! };
+    if (req.method === 'POST') Object.assign(init, { body: Buffer.concat(chunks).toString('utf8'), headers: { 'content-type': 'application/json' } });
+    const upstream = await fetch(`${w.urls.vault}${req.url}`, init);
+    res.writeHead(upstream.status, { 'content-type': 'application/json' }).end(await upstream.text());
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server })));
+}
+
+test('a stored body the vault refuses as past the quote expiry: STORED_BODY_UNUSABLE QUOTE_EXPIRED on this run and the next, and the vault reserves nothing', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const held = await holdRelease();
+  const { orderId } = w.newOrder();
+  const d = depsFor({ vault: held.url });
+  try {
+    await assert.rejects(runOrder(d, orderId as Hex), (err: unknown) => err instanceof BuyerError && err.message === 'release: HTTP 503');
+  } finally {
+    held.server.close();
+  }
+  assert.equal(storedReleases(d), 1);
+  w.clock.advance(601n);
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    for (let run = 0; run < 2; run += 1) {
+      await assert.rejects(runOrder({ ...d, vaultUrl: pv.url }, orderId as Hex), (err: unknown) => {
+        assert.ok(err instanceof StoredBodyUnusable, `not STORED_BODY_UNUSABLE: ${String(err)}`);
+        assert.equal(err.message, 'release: STORED_BODY_UNUSABLE QUOTE_EXPIRED');
+        return true;
+      });
+    }
+    assert.equal(posts(pv.seen, /^\/release$/), 2);
+    assert.equal(w.vaultDb.prepare('SELECT COUNT(*) AS n FROM reservations WHERE order_id = ?').get(orderId.toLowerCase())!.n, 0);
+  } finally {
+    pv.server.close();
+  }
+});
+
+test('a refusal code outside the known set is printed as UNKNOWN, and the code itself is not printed', async () => {
+  const marker = 'SYNTHETIC_MARKER';
+  const p = await proxy(w.urls.vault, (s) => (s.method === 'GET' && s.url.endsWith('/mandate') ? { status: 503, text: JSON.stringify({ code: marker }) } : undefined));
+  try {
+    const { orderId } = w.newOrder();
+    await assert.rejects(runOrder(depsFor({ vault: p.url }), orderId as Hex), (err: unknown) => {
+      assert.ok(err instanceof BuyerError);
+      assert.equal(err.message, 'mandate: HTTP 503 UNKNOWN');
+      return true;
+    });
+  } finally {
+    p.server.close();
   }
 });

@@ -26,7 +26,10 @@ import { chooseQuote } from './rule.ts';
 // finish (both quote openings and the rationale); a run for an order with a stored body checks it
 // again, sends those bytes and asks for no new quote, so a restart is a retry, not a competing
 // acceptance. A body stored without its context (scripts/smoke-release.ts stores one) is refused,
-// and nothing is sent. The bank's answer to the result must name the order and the status the
+// and nothing is sent. The body is checked against every time bound the vault applies that the body
+// alone decides before it is stored; a stored body the vault refuses as expired stops the run with
+// STORED_BODY_UNUSABLE, and is not sent again by that run. A refusal is printed with its HTTP status
+// and a code from KNOWN_REFUSAL_CODES, or UNKNOWN. The bank's answer to the result must name the order and the status the
 // verdict calls for.
 
 export type ProviderName = 'alpha' | 'beta';
@@ -81,6 +84,30 @@ export type BuyerOutcome =
 
 export class BuyerError extends Error {}
 
+/**
+ * A stored body that can never be released: the vault refused it as past the quote's or the
+ * mandate's expiry, which no later attempt can undo because the stored bytes are fixed. The run stops
+ * with this name and sends nothing more; the order is then abandoned or quoted again.
+ */
+export class StoredBodyUnusable extends BuyerError {
+  readonly code = 'STORED_BODY_UNUSABLE';
+  readonly reason: 'QUOTE_EXPIRED' | 'MANDATE_EXPIRED';
+  constructor(reason: 'QUOTE_EXPIRED' | 'MANDATE_EXPIRED') {
+    super(`release: STORED_BODY_UNUSABLE ${reason}`);
+    this.reason = reason;
+  }
+}
+
+/** The refusal codes the vault, the providers and the bank answer with. Any other code is printed as UNKNOWN. */
+export const KNOWN_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'ACK_LOOKUP_FAILED', 'AGREED_FEE_UNKNOWN', 'BAD_ACK', 'BAD_SIGNATURE', 'BINDING_MISMATCH', 'CHECK_FIELDS_MISSING',
+  'CHECK_INCOMPLETE', 'CLOCK_OUT_OF_RANGE', 'FEE_MISMATCH', 'FIELD_NOT_PERMITTED', 'FIELD_SET_MISMATCH',
+  'INVALID_QUOTE_POLICY', 'LEAF_MISMATCH', 'MALFORMED_REQUEST', 'MANDATE_EXPIRED', 'NOT_OUR_QUOTE', 'NO_DELIVERY',
+  'NO_QUOTE_POLICY', 'NO_RECEIPT', 'OPENING_MISMATCH', 'ORDER_RESERVED', 'PROVIDER_REFUSED', 'PROVIDER_UNREACHABLE',
+  'QUOTE_EXPIRED', 'QUOTE_MISSING', 'RECIPIENT_MISMATCH', 'ROOT_MISMATCH', 'TIMESTAMP_ORDER', 'UNKNOWN_MANDATE',
+  'UNKNOWN_ORDER',
+]);
+
 async function call(url: string, body?: unknown): Promise<{ status: number; json: unknown }> {
   return send(url, body === undefined ? undefined : JSON.stringify(body));
 }
@@ -98,10 +125,18 @@ async function send(url: string, text?: string): Promise<{ status: number; json:
   return { status: res.status, json };
 }
 
-/** A refusal named by its status and, when the answer carries one, its code; nothing else from the answer. */
+/** The answer's code when it is one of KNOWN_REFUSAL_CODES; UNKNOWN for any other code; undefined when there is none. */
+function refusalCode(res: { json: unknown }): string | undefined {
+  const json = res.json;
+  if (typeof json !== 'object' || json === null || !('code' in json)) return undefined;
+  const code = (json as { code: unknown }).code;
+  return typeof code === 'string' && KNOWN_REFUSAL_CODES.has(code) ? code : 'UNKNOWN';
+}
+
+/** A refusal named by its status and its code from the fixed set; nothing else from the answer. */
 function refusal(step: string, res: { status: number; json: unknown }): BuyerError {
-  const code = (res.json as { code?: unknown } | null)?.code;
-  return new BuyerError(`${step}: HTTP ${res.status}${typeof code === 'string' && /^[A-Z_]{1,64}$/.test(code) ? ` ${code}` : ''}`);
+  const code = refusalCode(res);
+  return new BuyerError(`${step}: HTTP ${res.status}${code === undefined ? '' : ` ${code}`}`);
 }
 
 async function expectOk(step: string, url: string, body?: unknown): Promise<Record<string, unknown>> {
@@ -196,7 +231,11 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
 
   // Steps 6 to 8: release, sending the stored bytes. The response carries the receipt and the provider's acknowledgement only.
   const releaseRes = await send(`${deps.vaultUrl}/release`, stored.body);
-  if (releaseRes.status !== 200) throw refusal('release', releaseRes);
+  if (releaseRes.status !== 200) {
+    const code = refusalCode(releaseRes);
+    if (releaseRes.status === 403 && (code === 'QUOTE_EXPIRED' || code === 'MANDATE_EXPIRED')) throw new StoredBodyUnusable(code);
+    throw refusal('release', releaseRes);
+  }
   const released = checkRelease(domain, pinned, ctx, releaseRes.json);
 
   // Step 9: the winner runs the check and signs the result.
