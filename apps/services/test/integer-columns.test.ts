@@ -1,5 +1,6 @@
 // Every integer column is read as bigint and every integer a route returns is a decimal string.
-// With the clock at 2^53 and at 2^63 - 1, a release reserves, a retry reads its reservation back
+// With the clock at 2^53 and at 2^63 - 1 less the mandate TTL (the mandate then expires at exactly
+// 2^63 - 1, the latest time any record may hold), a release reserves, a retry reads its reservation back
 // after the provider was unreachable, and the status route reports the time the result was
 // recorded, each through the real HTTP routes, with every stored time exactly the clock's value.
 
@@ -9,7 +10,8 @@ import { manualClock, MAX_SECONDS } from '../src/clock.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
-for (const [label, t] of [['2^53', 1n << 53n], ['2^63 - 1', MAX_SECONDS]] as const) {
+// The latest clock a whole order can run at: the mandate (3,600 seconds) then expires at exactly 2^63 - 1.
+for (const [label, t] of [['2^53', 1n << 53n], ['2^63 - 1 less the 3,600-second mandate TTL', MAX_SECONDS - 3600n]] as const) {
   test(`with the clock at ${label}: reservation, retry and status keep the time exactly`, async () => {
     const w = await startWorld({ clock: manualClock(t) });
     try {

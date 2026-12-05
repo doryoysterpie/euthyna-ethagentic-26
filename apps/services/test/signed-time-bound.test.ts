@@ -44,6 +44,7 @@ test('bankctl create-order with its clock near MAX_SECONDS - 10 and a 3600-secon
     BANK_POLICY_FILE: join(dir, 'vault', 'bank-policy.json'),
     ADDRESSES_FILE: join(dir, 'addresses.json'),
     BANK_AUTHORITY_PRIVATE_KEY: w.keys.bank,
+    RECORD_CHAIN_ID: String(w.domain.chainId),
     RECORD_VERIFYING_CONTRACT: w.domain.verifyingContract,
   };
   delete env.TEST_CLOCK_OFFSET_SECONDS;

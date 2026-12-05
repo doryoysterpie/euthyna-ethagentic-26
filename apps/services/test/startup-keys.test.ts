@@ -50,6 +50,7 @@ function start(role: Role, env: Record<string, string>): Promise<{ outcome: 'lis
         PORT: '0',
         DATA_DIR: join(dir, 'data'),
         ADDRESSES_FILE: join(dir, 'addresses.json'),
+        RECORD_CHAIN_ID: '31337',
         RECORD_VERIFYING_CONTRACT: privateKeyToAddress(generatePrivateKey()),
         ...env,
       },
