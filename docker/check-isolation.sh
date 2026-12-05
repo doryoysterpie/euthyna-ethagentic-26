@@ -136,7 +136,8 @@ for (const [path, bodies, pkg] of out) {
   else if (pkg !== "") console.log(`VECTOR ${p} ${bodies} ${pkg}`);
   else console.log(`KEY ${p} ${bodies}`);
 }'
-if capture docker compose exec -T vault-release node --input-type=module -e "$PEM_SCAN"; then
+if capture docker compose images -q vault-release &&
+   capture docker run --rm --network none --user 0:0 "$OUT" node --input-type=module -e "$PEM_SCAN"; then
   complete=1
   while IFS= read -r record; do
     details=${record#* }

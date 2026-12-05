@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -36,17 +36,26 @@ const HELD: Record<Service, string> = {
   'provider-beta': `PROVIDER_SIGNER_PRIVATE_KEY=${addr(5)}`,
 };
 
-// The stub: `docker compose exec -T <service> <command...>`. The kind of command is read from its
-// text; the answer is <dir>/<service>.<kind>.out, and the exit status <dir>/<service>.<kind>.status.
+// The stub reads command output and status from files in the fixture.
 const STUB = `#!/bin/sh
-[ "$1" = compose ] && [ "$2" = exec ] && [ "$3" = -T ] || exit 2
-svc=$4; shift 4
+if [ "$*" = "compose images -q vault-release" ]; then
+  cat "$STUB_DIR/image-id"
+  exit "$(cat "$STUB_DIR/image-status")"
+elif [ "$1" = run ]; then
+  touch "$STUB_DIR/scan-started"
+  [ "$2 $3 $4 $5 $6 $7" = "--rm --network none --user 0:0 fixture-image" ] || exit 2
+  image_scan=yes
+  svc=vault-release; shift 7
+else
+  [ "$1 $2 $3" = "compose exec -T" ] || exit 2
+  svc=$4; shift 4
+fi
 case "$*" in
   *openSync*) kind=open ;;
   "id -u") kind=uid ;;
   *CapBnd*) kind=cap ;;
   *privateKeyToAddress*) kind=held ;;
-  *"PRIVATE KEY-----"*) kind=pem ;;
+  *"PRIVATE KEY-----"*) [ "$image_scan" = yes ] || exit 2; kind=pem ;;
   *TEST_CLOCK_OFFSET_SECONDS*) kind=clock ;;
   *_PRIVATE_KEY*sort*) kind=names ;;
   *) exit 2 ;;
@@ -75,6 +84,8 @@ function fixture(): { root: string; stub: string } {
   const root = mkdtempSync(join(tmpdir(), 'isolation-'));
   const stub = join(root, 'stub');
   mkdirSync(stub);
+  writeFileSync(join(stub, 'image-id'), 'fixture-image');
+  writeFileSync(join(stub, 'image-status'), '0');
   writeFileSync(join(stub, 'docker'), STUB);
   chmodSync(join(stub, 'docker'), 0o755);
   for (const s of SERVICES) {
@@ -269,5 +280,42 @@ for (const kind of ['file', 'directory', 'metadata'] as const) {
     } finally {
       chmodSync(path, 0o700);
     }
+  }));
+}
+
+test('the disposable image scan covers restricted system paths and names an unreadable file', withFixture((root, stub) => {
+  const image = join(stub, 'image');
+  for (const name of ['root', 'etc', 'var/lib/apt/lists/partial'])
+    mkdirSync(join(image, name), { recursive: true, mode: 0o700 });
+  const shadow = join(image, 'etc/shadow');
+  writeFileSync(shadow, 'fixture', { mode: 0o600 });
+  writeFileSync(join(image, 'root/header'), '-----BEGIN PRIVATE KEY-----', { mode: 0o600 });
+  writeFileSync(join(stub, 'vault-release.pem.real'), '');
+  const fault = join(stub, 'fault.cjs');
+  writeFileSync(fault, '');
+  const clean = check(root, stub);
+  assert.equal(clean.last, 'isolation check: all passed');
+  assert.equal(clean.status, 0);
+  assert.ok(existsSync(join(stub, 'scan-started')), 'the image scan must run');
+  writeFileSync(fault, `
+    const fs = require('node:fs');
+    const read = fs.readFileSync;
+    fs.readFileSync = (path, ...args) => {
+      if (path === ${JSON.stringify(shadow)}) throw Object.assign(Error(), { code: 'EACCES' });
+      return read(path, ...args);
+    };
+    require('node:module').syncBuiltinESMExports();`);
+  const unreadable = check(root, stub);
+  assert.equal(unreadable.status, 1);
+  assert.deepEqual(unreadable.fail, ['FAIL  image: cannot inspect ' + shadow]);
+}));
+
+for (const failure of ['nonzero', 'empty']) {
+  test(`a ${failure} image lookup fails before the scan starts`, withFixture((root, stub) => {
+    writeFileSync(join(stub, failure === 'empty' ? 'image-id' : 'image-status'), failure === 'empty' ? '' : '7');
+    const result = check(root, stub);
+    assert.equal(result.status, 1);
+    assert.deepEqual(result.fail, ['FAIL  image: the PEM scan failed or printed nothing']);
+    assert.equal(existsSync(join(stub, 'scan-started')), false);
   }));
 }

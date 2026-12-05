@@ -12,6 +12,10 @@ on:
 permissions: {}
 
 jobs:
+  check-pages-build:
+    uses: ./.github/workflows/check-pages-build.yml
+    permissions:
+      contents: read
   build:
     if: ${{ !inputs.browsers }}
     runs-on: ubuntu-latest
@@ -73,7 +77,7 @@ jobs:
 
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, check-pages-build]
     runs-on: ubuntu-latest
     permissions:
       pages: write

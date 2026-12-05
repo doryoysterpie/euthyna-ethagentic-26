@@ -54,4 +54,4 @@ docker compose down -v
 3. Each service holds the expected private-key variable names.
 4. Every service has an unset `TEST_CLOCK_OFFSET_SECONDS`.
 5. The addresses derived from each service’s keys match `docker/secrets/addresses.json`.
-6. The vault user scans regular files for PEM private-key blocks. The scan skips `/proc`, `/sys`, `/dev` and `/data` and leaves symbolic links alone. It reports header-only text and package-owned blocks. An unreadable path or a key block outside a package fails the check and names the path.
+6. A disposable container runs as root with the default capabilities and networking disabled. It scans regular files in the running vault’s image for PEM private-key blocks. The scan skips `/proc`, `/sys`, `/dev` and `/data` and leaves symbolic links alone. It reports header-only text and package-owned blocks. An unreadable path or a key block outside a package fails the check and names the path.

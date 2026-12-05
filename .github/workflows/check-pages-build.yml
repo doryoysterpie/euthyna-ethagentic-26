@@ -1,8 +1,7 @@
 name: Check the unit step before upload
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
