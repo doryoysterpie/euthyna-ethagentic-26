@@ -18,7 +18,8 @@
 // any field is used. Every check that does not need the chain (the winner, taken from the signed
 // acceptance and the manifest's pins, the fee, the created order, the signed records' payout and
 // fee, an audit bundle with no invoice value, calldata with no needle) runs before settleOrder is
-// sent; the read-back checks run after. The run files are written only when every check passes. An
+// sent; the read-back checks run after. The run files are written only when every check passes, into
+// a new directory renamed into place; a failed flush after the rename is reported as such, exit 1. An
 // error is reported as `run-order <scenario>: <step>: <reason>`, where the reason never quotes a
 // container's output, the invoice, or an RPC answer.
 
@@ -247,16 +248,17 @@ async function main(): Promise<number> {
   const ok = failed(checks).length === 0;
 
   const dir = join(values.out, `${name}-${orderId}`);
+  let flushed = true;
   if (ok) {
     const decoded = decodeSettleCalldata(vaultAbi, settlement.calldata);
     const asJson = (v: unknown) => `${JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x), 2)}\n`;
-    await at('save run files', () =>
+    ({ flushed } = await at('save run files', () =>
       saveRunFiles(dir, {
         'AuditBundle.json': asJson(bundle),
         'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
         'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: pre.winner, bankStatus: outcome.bankStatus, ...facts, checks }),
       }),
-    );
+    ));
   }
   console.log(
     JSON.stringify({
@@ -270,11 +272,12 @@ async function main(): Promise<number> {
       recomputedEvidence: facts.recomputedEvidence,
       bankStatus: outcome.bankStatus,
       checks,
-      ...(ok ? { saved: dir } : { failed: failed(checks) }),
+      ...(ok ? { saved: dir, flushed } : { failed: failed(checks) }),
       ok,
     }),
   );
-  return ok ? 0 : 1;
+  if (ok && !flushed) console.error(`run-order ${name}: save run files: the run files are published; a directory flush failed, so they may not survive a crash`);
+  return ok && flushed ? 0 : 1;
 }
 
 try {
