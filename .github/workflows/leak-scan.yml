@@ -2,7 +2,6 @@ name: Check outgoing lines
 on:
   pull_request:
   push:
-    branches: [e-12-leak-gates]
 permissions:
   contents: read
 jobs:
@@ -16,10 +15,22 @@ jobs:
       - name: Check every commit
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [[ -z "$BASE" ]]; then BASE=$(git merge-base origin/main "$TIP"); fi
-          scripts/leak-scan "$BASE..$TIP"
+          if [[ -n "$BASE" ]]; then
+            scripts/leak-scan "$BASE..$TIP"
+          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            scripts/leak-scan "$BEFORE..$TIP"
+          elif base=$(git merge-base origin/main "$TIP"); then
+            if [[ "$base" == "$TIP" ]]; then
+              scripts/leak-scan "$TIP^!"
+            else
+              scripts/leak-scan "$base..$TIP"
+            fi
+          else
+            scripts/leak-scan "$TIP"
+          fi
       - name: Exercise the leak gates
         run: python3 -B -m unittest discover -s scripts -p 'test_leak_scan.py'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

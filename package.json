@@ -13,7 +13,7 @@
     "keys:generate": "node apps/services/scripts/generate-keys.ts",
     "stack:up": "sh docker/up.sh",
     "check:isolation": "sh docker/check-isolation.sh",
-    "prepare": "node -e \"if (require('node:fs').existsSync('.git')) require('node:child_process').execFileSync('git', ['config','--local','core.hooksPath','.githooks'])\"",
+    "prepare": "node scripts/prepare-hooks.mjs",
     "evidence:freeze": "node apps/services/scripts/freeze-evidence.ts"
   },
   "devDependencies": {
