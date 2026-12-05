@@ -76,11 +76,11 @@ export function departures(r: OutageResult): string[] {
 /** Whether an order runner settled: it exited 0 and its result line reports every check passed and a transaction. */
 export function runnerSettled(run: { status: number; stdout: string }): boolean {
   if (run.status !== 0) return false;
-  const line = run.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
-  if (line === undefined) return false;
+  const hash = /^0x[0-9a-f]{64}$/i;
   try {
-    const s = JSON.parse(line) as { ok?: unknown; txHash?: unknown };
-    return s.ok === true && typeof s.txHash === 'string' && /^0x[0-9a-f]{64}$/i.test(s.txHash);
+    const records = run.stdout.split('\n').filter(line => line.startsWith('{"scenario"')).map(line => JSON.parse(line));
+    const results = records.filter(record => !(record.ok === undefined && typeof record.settlementTx === 'string' && hash.test(record.settlementTx)));
+    return results.length === 1 && results[0].ok === true && typeof results[0].txHash === 'string' && hash.test(results[0].txHash);
   } catch {
     return false;
   }
