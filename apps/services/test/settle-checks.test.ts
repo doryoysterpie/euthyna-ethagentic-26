@@ -30,6 +30,18 @@ test('a block answer that reaches completedAt but arrives after the deadline thr
   answer();
 });
 
+test('a deadline timer that wakes while the monotonic clock still reads 50 ms before the deadline is set again: the held read is refused only once the clock reaches the deadline', { timeout: 10_000 }, async (t) => {
+  const real = performance.now.bind(performance);
+  t.after(() => { performance.now = real; });
+  const deadline = real() + 100;
+  // Once the timer is set, the clock reads 50 ms behind the time the timer runs on.
+  const pub = { getBlock: () => { setImmediate(() => { performance.now = () => real() - 50; }); return new Promise<{ timestamp: bigint }>(() => undefined); } };
+  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 5, deadline }), (err: unknown) => err instanceof ChainBehindResult);
+  const at = monotonicMs();
+  performance.now = real;
+  assert.ok(at >= deadline, `the held read was refused ${(deadline - at).toFixed(1)} ms before the deadline`);
+});
+
 test('a block answer that reaches completedAt within the deadline returns its timestamp', async () => {
   const pub = { getBlock: async () => ({ timestamp: 100n }) };
   assert.equal(await waitForChainTime(pub, 50n, { timeoutMs: 1_000, pollMs: 5 }), 100n);
