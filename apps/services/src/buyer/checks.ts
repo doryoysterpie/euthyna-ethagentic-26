@@ -270,4 +270,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
   check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
   check(m.payoutRecipient === pinned.providers[c.winner].payout, 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
   times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
+  // SettlementVault settles only in a block with completedAt <= block.timestamp <= the mandate's
+  // expiry, so a result completed after the expiry can never be settled.
+  check(m.completedAt <= c.mandate.message.expiry, 'MANDATE_EXPIRED', 'result.completedAt <= expiry');
 }
