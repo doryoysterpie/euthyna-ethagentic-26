@@ -94,7 +94,7 @@ const containerParts: Partial<Record<Case, string[]>> = {
   ],
   "T7a-iii": [
     "signed agreedFee edited without re-signing Stage 1 FAIL with UNTRUSTED_AUTHORITY@acceptance",
-    "signed agreedFee edited without re-signing Stage 2 FAIL with FEE_MISMATCH@acceptance.agreedFee, LINK_MISMATCH@receipt.acceptanceHash",
+    "signed agreedFee edited without re-signing Stage 2 FAIL with FEE_MISMATCH at acceptance.agreedFee, LINK_MISMATCH at receipt.acceptanceHash",
     "signed agreedFee edited without re-signing Stage 3 FAIL with ANCHOR_HASH_MISMATCH"
   ],
   "T7b": [
