@@ -16,6 +16,19 @@ PASS  vault-release has no test clock offset
 PASS  buyer-agent has no test clock offset
 PASS  provider-alpha has no test clock offset
 PASS  provider-beta has no test clock offset
+PASS  vault-release holds the keys in docker/secrets
+PASS  buyer-agent holds the keys in docker/secrets
+PASS  provider-alpha holds the keys in docker/secrets
+PASS  provider-beta holds the keys in docker/secrets
+PASS  image: /app/apps/services/scripts/check-isolation.test.ts holds PEM private-key header text with no key body
+PASS  image: /tmp/node-compile-cache/v26.14.0-arm64-310b2ce3-0/0c92995d holds PEM private-key header text with no key body
+PASS  image: /usr/lib/aarch64-linux-gnu/libgnutls.so.30.34.3 holds 10 PEM key blocks installed by Debian package libgnutls30: public library test vectors, not a service credential
+PASS  image: /usr/local/bin/node holds PEM private-key header text with no key body
+PASS  image: /usr/local/lib/node_modules/npm/docs/content/using-npm/config.md holds PEM private-key header text with no key body
+PASS  image: /usr/local/lib/node_modules/npm/docs/output/using-npm/config.html holds PEM private-key header text with no key body
+PASS  image: /usr/local/lib/node_modules/npm/man/man7/config.7 holds PEM private-key header text with no key body
+PASS  image: /usr/local/lib/node_modules/npm/node_modules/@npmcli/config/lib/definitions/definitions.js holds PEM private-key header text with no key body
+PASS  image: no PEM private key outside a Debian package
 PASS  vault-release has no mounted secret file
 PASS  vault-release holds no deployer or relayer key
 PASS  buyer-agent has no mounted secret file

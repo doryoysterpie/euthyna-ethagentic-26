@@ -3,26 +3,26 @@
     "mode": "failover",
     "endpoints": [
       {
-        "url": "http://127.0.0.1:50396",
+        "url": "http://127.0.0.1:52572",
         "state": "down",
-        "received": 17,
+        "received": 37,
         "forwarded": 0,
         "tried": 1,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50397",
+        "url": "http://127.0.0.1:52573",
         "state": "stall",
-        "received": 17,
+        "received": 37,
         "forwarded": 0,
         "tried": 1,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50398",
+        "url": "http://127.0.0.1:52574",
         "state": "up",
-        "received": 26,
-        "forwarded": 26,
+        "received": 46,
+        "forwarded": 46,
         "tried": 10,
         "carried": 10
       }
@@ -39,7 +39,7 @@
       {
         "status": "PASS",
         "failures": [],
-        "blockNumber": "4"
+        "blockNumber": "51"
       }
     ],
     "statusLines": [
@@ -53,26 +53,26 @@
     "mode": "unconfirmed",
     "endpoints": [
       {
-        "url": "http://127.0.0.1:50396",
+        "url": "http://127.0.0.1:52572",
         "state": "down",
-        "received": 18,
+        "received": 38,
         "forwarded": 0,
         "tried": 1,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50397",
+        "url": "http://127.0.0.1:52573",
         "state": "down",
-        "received": 18,
+        "received": 38,
         "forwarded": 0,
         "tried": 1,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50398",
+        "url": "http://127.0.0.1:52574",
         "state": "down",
-        "received": 27,
-        "forwarded": 26,
+        "received": 47,
+        "forwarded": 46,
         "tried": 1,
         "carried": 0
       }
@@ -104,26 +104,26 @@
     "mode": "cached",
     "endpoints": [
       {
-        "url": "http://127.0.0.1:50396",
+        "url": "http://127.0.0.1:52572",
         "state": "down",
-        "received": 18,
+        "received": 38,
         "forwarded": 0,
         "tried": 0,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50397",
+        "url": "http://127.0.0.1:52573",
         "state": "down",
-        "received": 18,
+        "received": 38,
         "forwarded": 0,
         "tried": 0,
         "carried": 0
       },
       {
-        "url": "http://127.0.0.1:50398",
+        "url": "http://127.0.0.1:52574",
         "state": "down",
-        "received": 27,
-        "forwarded": 26,
+        "received": 47,
+        "forwarded": 46,
         "tried": 0,
         "carried": 0
       }
@@ -140,13 +140,13 @@
       {
         "status": "CACHED",
         "failures": [],
-        "blockNumber": "4"
+        "blockNumber": "51"
       }
     ],
     "statusLines": [
       "Stage 1: PASS",
       "Stage 2: PASS",
-      "Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block 4)",
+      "Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block 51)",
       "Cached receipts are unsigned playback data. No block time or anchor was independently confirmed in this session."
     ],
     "exitCode": 1

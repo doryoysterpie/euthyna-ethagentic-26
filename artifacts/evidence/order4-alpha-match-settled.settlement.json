@@ -1,61 +1,52 @@
 {
   "scenario": "order4",
   "chainId": 31337,
-  "txHash": "0x4a5b502fee56e7e4b4e9f03d78e95dd0f0d28f813e4d83090a50a4fc715b0276",
-  "blockNumber": "6",
+  "txHash": "0x3f81da85819e8510cdac2e264b7be7b74b34495b80348c8eb01695ad3a135496",
+  "blockNumber": "124",
   "winner": "alpha",
   "bankStatus": "CHECK_MATCHED",
   "settled": true,
-  "anchoredEvidence": "0x537e506685eebc9b8b3442e444dd46ad3944a8f478e448ae12a25109d0af39f4",
-  "recomputedEvidence": "0x537e506685eebc9b8b3442e444dd46ad3944a8f478e448ae12a25109d0af39f4",
+  "anchoredEvidence": "0xb35621bf933d7b190e4b4f8a3292079b167106c28279902ce3e38da76b20e9de",
+  "recomputedEvidence": "0xb35621bf933d7b190e4b4f8a3292079b167106c28279902ce3e38da76b20e9de",
   "event": {
-    "orderId": "0x8116fe3704b8e5b60667ab0c2c93c8bd5c204175685c8a52cf2e6680aa61a224",
-    "evidenceBundleHash": "0x537e506685eebc9b8b3442e444dd46ad3944a8f478e448ae12a25109d0af39f4",
-    "payoutRecipient": "0x202C0730E0069E0be7905EEcbe53b4BEd1d15793",
+    "orderId": "0xa565cc236f57e4378261dca251ac806cc0557588f40e64a5a482d4ed4fcbc6e7",
+    "evidenceBundleHash": "0xb35621bf933d7b190e4b4f8a3292079b167106c28279902ce3e38da76b20e9de",
+    "payoutRecipient": "0xCE8ceF4de258529950c67fbB21B8CE46cb0d05Bc",
     "agreedFee": "3000000"
   },
   "transfer": {
     "token": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
     "from": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-    "to": "0x202C0730E0069E0be7905EEcbe53b4BEd1d15793",
+    "to": "0xCE8ceF4de258529950c67fbB21B8CE46cb0d05Bc",
     "value": "3000000"
-  },
-  "calldataHits": [],
-  "bundleHits": [],
-  "buyerHits": [],
-  "providers": {
-    "alpha": {
-      "rows": 1,
-      "results": 1,
-      "hits": [
-        "value of payee_account_ref",
-        "value of vendor_id",
-        "value salt of payee_account_ref",
-        "value salt of vendor_id"
-      ]
-    },
-    "beta": {
-      "rows": 0,
-      "results": 0,
-      "hits": []
-    }
   },
   "checks": {
     "winner": true,
+    "bundleHoldsNoValue": true,
+    "recordsAgree": true,
+    "orderId": true,
+    "fee": true,
+    "calldataClean": true,
     "verdict": true,
     "bankStatus": true,
     "refusal": true,
     "reservedForAllowedFields": true,
-    "paidExactFee": true,
-    "paidWinner": true,
+    "buyerHoldsNoValue": true,
+    "winnerHoldsOneDeliveryOfTwoFields": true,
+    "loserHoldsNothing": true,
+    "bundleHoldsNoValueOrValueSalt": true,
+    "bundleHoldsMetadataSalts": true,
+    "calldataHoldsNoValueOrSalt": true,
+    "calldataAsChecked": true,
+    "settledOrder": true,
     "settled": true,
     "anchoredEqualsRecomputed": true,
     "eventEqualsRecomputed": true,
-    "calldataClean": true,
-    "bundleHoldsNoValueOrValueSalt": true,
-    "bundleHoldsMetadataSalts": true,
-    "buyerHoldsNoValue": true,
-    "winnerHoldsOneDeliveryOfTwoFields": true,
-    "loserHoldsNothing": true
+    "eventOrder": true,
+    "eventPayout": true,
+    "eventFee": true,
+    "transferFromVault": true,
+    "transferToPayout": true,
+    "transferFee": true
   }
 }

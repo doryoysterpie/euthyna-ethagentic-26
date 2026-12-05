@@ -12,6 +12,11 @@
       "parts": [
         {
           "case": "T1",
+          "part": "all five scenarios finish on the same containers",
+          "ok": true
+        },
+        {
+          "case": "T1",
           "part": "Order #1 settles to beta at 4000000, every runner check",
           "ok": true
         },
@@ -23,32 +28,38 @@
         {
           "case": "T1",
           "part": "verifyctl Order #1 Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T1",
           "part": "verifyctl Order #1 Stage 2 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T1",
           "part": "verifyctl Order #1 Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T1",
           "part": "verifyctl Order #4 Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T1",
           "part": "verifyctl Order #4 Stage 2 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T1",
           "part": "verifyctl Order #4 Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         }
       ]
     },
@@ -64,17 +75,20 @@
         {
           "case": "T2",
           "part": "verifyctl Order #5 Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T2",
           "part": "verifyctl Order #5 Stage 2 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T2",
           "part": "verifyctl Order #5 Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T2",
@@ -100,17 +114,20 @@
         {
           "case": "T3",
           "part": "verifyctl Order #2 Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T3",
           "part": "verifyctl Order #2 Stage 2 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T3",
           "part": "verifyctl Order #2 Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         }
       ],
       "notCovered": "no signed ReleaseRefusal record: the refusal is a 403 response"
@@ -239,6 +256,12 @@
       "parts": [
         {
           "case": "T6",
+          "part": "contract test command",
+          "ok": true,
+          "detail": "contract tests exited 0"
+        },
+        {
+          "case": "T6",
           "part": "forge testOrderAlreadySettled",
           "ok": true
         },
@@ -256,7 +279,8 @@
         {
           "case": "T7a-i",
           "part": "opened verdict edited Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T7a-i",
@@ -266,7 +290,8 @@
         {
           "case": "T7a-i",
           "part": "opened verdict edited Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         }
       ]
     },
@@ -277,7 +302,8 @@
         {
           "case": "T7a-ii",
           "part": "opened released name edited Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T7a-ii",
@@ -287,7 +313,8 @@
         {
           "case": "T7a-ii",
           "part": "opened released name edited Stage 3 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         }
       ]
     },
@@ -324,12 +351,14 @@
         {
           "case": "T7b",
           "part": "verifyctl order1-beta-resigned-tamper.json Stage 1 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T7b",
           "part": "verifyctl order1-beta-resigned-tamper.json Stage 2 PASS",
-          "ok": true
+          "ok": true,
+          "detail": "unexpected verification result"
         },
         {
           "case": "T7b",
@@ -349,7 +378,7 @@
         },
         {
           "case": "T7c",
-          "part": "verifyctl rogue-authority-bundle.json Stage 2 (not asserted): FAIL RECIPIENT_MISMATCH@beta.payoutRecipient, RECIPIENT_MISMATCH@acceptance.payoutRecipient, RECIPIENT_MISMATCH@result.payoutRecipient",
+          "part": "verifyctl rogue-authority-bundle.json Stage 2 (not asserted)",
           "ok": true
         },
         {
@@ -413,6 +442,11 @@
       "parts": [
         {
           "case": "T8d",
+          "part": "isolation command succeeds",
+          "ok": true
+        },
+        {
+          "case": "T8d",
           "part": "each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset",
           "ok": true
         }
@@ -422,6 +456,12 @@
       "case": "T9a",
       "status": "PASS",
       "parts": [
+        {
+          "case": "T9a",
+          "part": "service test command",
+          "ok": true,
+          "detail": "service tests exited 0"
+        },
         {
           "case": "T9a",
           "part": "test \"T9a case 1: after quote expiry, overlapping retries fetch the stored ack, one check, settled once\"",
@@ -472,7 +512,7 @@
       "parts": [
         {
           "case": "T10c",
-          "part": "test \"an unknown provider signer: 403 RECIPIENT_MISMATCH, no effect\"",
+          "part": "test \"a quote from a signer that is not a pinned provider: 403 BINDING_MISMATCH, no effect\"",
           "ok": true
         },
         {
@@ -520,19 +560,21 @@
       "parts": [
         {
           "case": "E12-runner",
-          "part": "order1 settles with RPC endpoints 1 and 2 down, every runner check",
-          "ok": true
+          "part": "order1 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+          "ok": true,
+          "detail": "exit 0"
         },
         {
           "case": "E12-runner",
-          "part": "order4 settles with RPC endpoints 1 and 2 down, every runner check",
-          "ok": true
+          "part": "order4 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+          "ok": true,
+          "detail": "exit 0"
         },
         {
           "case": "E12-runner",
           "part": "endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls",
           "ok": true,
-          "detail": "[{\"tried\":16,\"carried\":0},{\"tried\":16,\"carried\":0},{\"tried\":16,\"carried\":16}]"
+          "detail": "[{\"tried\":36,\"carried\":0},{\"tried\":36,\"carried\":0},{\"tried\":36,\"carried\":36}]"
         }
       ]
     },
@@ -542,27 +584,13 @@
       "parts": [
         {
           "case": "E12-failover",
-          "part": "order1: verifyctl stages PASS, PASS, PASS",
-          "ok": true,
-          "detail": "PASS, PASS, PASS"
+          "part": "order1: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires",
+          "ok": true
         },
         {
           "case": "E12-failover",
-          "part": "order1: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0},{\"tried\":10,\"carried\":10}]"
-        },
-        {
-          "case": "E12-failover",
-          "part": "order4: verifyctl stages PASS, PASS, PASS",
-          "ok": true,
-          "detail": "PASS, PASS, PASS"
-        },
-        {
-          "case": "E12-failover",
-          "part": "order4: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0},{\"tried\":10,\"carried\":10}]"
+          "part": "order4: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires",
+          "ok": true
         }
       ]
     },
@@ -572,39 +600,13 @@
       "parts": [
         {
           "case": "E12-unconfirmed",
-          "part": "order1: verifyctl stages PASS, PASS, UNCONFIRMED",
-          "ok": true,
-          "detail": "PASS, PASS, UNCONFIRMED"
+          "part": "order1: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
         },
         {
           "case": "E12-unconfirmed",
-          "part": "order1: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0}]"
-        },
-        {
-          "case": "E12-unconfirmed",
-          "part": "order1: verifyctl printed the split status line",
-          "ok": true,
-          "detail": "Stage 1: PASS | Stage 2: PASS | Stage 3: UNCONFIRMED — Settlement receipt or block reads unavailable | Stages 1 and 2: signatures (8 of 8), record links and application-time order: VERIFIED LOCALLY"
-        },
-        {
-          "case": "E12-unconfirmed",
-          "part": "order4: verifyctl stages PASS, PASS, UNCONFIRMED",
-          "ok": true,
-          "detail": "PASS, PASS, UNCONFIRMED"
-        },
-        {
-          "case": "E12-unconfirmed",
-          "part": "order4: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0},{\"tried\":1,\"carried\":0}]"
-        },
-        {
-          "case": "E12-unconfirmed",
-          "part": "order4: verifyctl printed the split status line",
-          "ok": true,
-          "detail": "Stage 1: PASS | Stage 2: PASS | Stage 3: UNCONFIRMED — Settlement receipt or block reads unavailable | Stages 1 and 2: signatures (8 of 8), record links and application-time order: VERIFIED LOCALLY"
+          "part": "order4: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
         }
       ]
     },
@@ -614,39 +616,13 @@
       "parts": [
         {
           "case": "E12-cached",
-          "part": "order1: verifyctl stages PASS, PASS, CACHED",
-          "ok": true,
-          "detail": "PASS, PASS, CACHED"
+          "part": "order1: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
         },
         {
           "case": "E12-cached",
-          "part": "order1: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":0,\"carried\":0},{\"tried\":0,\"carried\":0},{\"tried\":0,\"carried\":0}]"
-        },
-        {
-          "case": "E12-cached",
-          "part": "order1: verifyctl printed the split status line",
-          "ok": true,
-          "detail": "Stage 1: PASS | Stage 2: PASS | Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block 4) | Cached receipts are unsigned playback data. No block time or anchor was independently confirmed in this session."
-        },
-        {
-          "case": "E12-cached",
-          "part": "order4: verifyctl stages PASS, PASS, CACHED",
-          "ok": true,
-          "detail": "PASS, PASS, CACHED"
-        },
-        {
-          "case": "E12-cached",
-          "part": "order4: endpoint use matches the mode",
-          "ok": true,
-          "detail": "[{\"tried\":0,\"carried\":0},{\"tried\":0,\"carried\":0},{\"tried\":0,\"carried\":0}]"
-        },
-        {
-          "case": "E12-cached",
-          "part": "order4: verifyctl printed the split status line",
-          "ok": true,
-          "detail": "Stage 1: PASS | Stage 2: PASS | Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block 6) | Cached receipts are unsigned playback data. No block time or anchor was independently confirmed in this session."
+          "part": "order4: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
         }
       ]
     }
