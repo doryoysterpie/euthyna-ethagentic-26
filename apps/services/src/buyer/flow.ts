@@ -11,7 +11,7 @@ import type { Hex } from 'viem';
 import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
-import { checkMandate, checkQuote, checkRelease, checkResult, eligible, releaseContext, type Quoted } from './checks.ts';
+import { checkBankStatus, checkMandate, checkQuote, checkRelease, checkResult, eligible, releaseContext, type Quoted } from './checks.ts';
 import { readStoredRelease, storeRelease } from './release-store.ts';
 import { chooseQuote } from './rule.ts';
 
@@ -21,9 +21,13 @@ import { chooseQuote } from './rule.ts';
 // metadata openings. Every answer passes its check in checks.ts before the run relies on it; a
 // failed check throws CheckFailure and the run goes no further. The buyer never receives a field
 // value or a field value salt, so the bundle cannot hold one. Before its first POST /release the
-// buyer stores the exact body and the context it needs to finish (both quote openings and the
-// rationale); a run for an order with a stored body sends those bytes again and asks for no new
-// quote, so a restart is a retry, not a competing acceptance.
+// buyer checks the body it signed (releaseContext: every link and the time order, so a buyer clock
+// behind a quote's quotedAt stores nothing), then stores the exact body and the context it needs to
+// finish (both quote openings and the rationale); a run for an order with a stored body checks it
+// again, sends those bytes and asks for no new quote, so a restart is a retry, not a competing
+// acceptance. A body stored without its context (scripts/smoke-release.ts stores one) is refused,
+// and nothing is sent. The bank's answer to the result must name the order and the status the
+// verdict calls for.
 
 export type ProviderName = 'alpha' | 'beta';
 export const PROVIDERS: readonly ProviderName[] = ['alpha', 'beta'];
@@ -173,6 +177,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
       decisionRationale,
     };
+    releaseContext(domain, pinned, chosen, body);
     storeRelease(deps.store, orderId, { provider: chosen, body, context: JSON.stringify(context) });
   }
 
@@ -201,7 +206,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   const opening = verified.opening as { verdictCode: number; resultOutcomeSalt: Hex };
 
   // Step 10: forward the result and its opening to the bank, which records the bank-side status.
-  const status = (await expectOk('result', `${deps.vaultUrl}/orders/${orderId}/result`, { result: verified.result, opening: verified.opening })) as { status: string };
+  const bankStatus = checkBankStatus(orderId, opening.verdictCode as 1 | 2, await expectOk('result', `${deps.vaultUrl}/orders/${orderId}/result`, { result: verified.result, opening: verified.opening }));
 
   // Step 12: the audit bundle.
   const bundle: WireAuditBundle = {
@@ -224,5 +229,5 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
     decisionRationale: context.decisionRationale,
   };
-  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus: status.status, bundle };
+  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle };
 }
