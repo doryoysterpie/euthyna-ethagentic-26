@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -42,4 +42,27 @@ test('a failed process with passing counts stays failed and its raw output is om
   assert.equal(run.status, 1, 'failed command accepted');
   assert.match(run.stderr, /test command failed/);
   assert.ok(!(run.stdout + run.stderr).includes('raw-output-marker'), 'raw command output printed');
+});
+
+test('the pull request job runs full acceptance with its own keys, project and cleanup', () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
+  const keys = workflow.indexOf('pnpm keys:generate');
+  const run = workflow.indexOf('ci-acceptance.ts --containers');
+  const other = workflow.indexOf('node apps/services/scripts/ci-acceptance.ts;');
+  const cleanup = workflow.indexOf('docker compose down -v --remove-orphans');
+  assert.ok(other >= 0 && other < keys && keys < run && run < cleanup, 'complete Docker acceptance steps missing');
+  assert.match(workflow, /COMPOSE_PROJECT_NAME: .*github\.run_id.*github\.run_attempt/, 'project must be unique to the run');
+  assert.match(workflow.slice(run), /if:.*always\(\)/, 'cleanup must run after failure');
+});
+
+test('the container stage requires every container case and passing part', () => {
+  const selected = new Set(['containers']);
+  const observed = { case: 'one', part: 'b', ok: true };
+  assert.deepEqual(checkSelectedParts(plan, [observed], selected), { cases: 1, parts: 1 });
+  assert.throws(() => checkSelectedParts(plan, [], selected), /missing acceptance part: one/);
+  assert.throws(() => checkSelectedParts(plan, [{ ...observed, ok: false }], selected), /acceptance part failed/);
+  for (const stage of ['', 'unscheduled']) {
+    const unassigned = { CASES: ['lost'], requiredParts: () => stage ? [{ stage, part: 'a' }] : [] };
+    assert.throws(() => checkSelectedParts(unassigned, [], selected), /unassigned acceptance case: lost/);
+  }
 });

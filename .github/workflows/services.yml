@@ -60,3 +60,33 @@ jobs:
             node apps/services/scripts/ci-test-command.ts services
             exit 1
           fi
+      - name: Generate the local role files
+        id: keys
+        run: |
+          pnpm keys:generate
+          if [[ ! -e docker/domain.env ]]; then touch docker/domain.env; fi
+      - name: Run the container acceptance stage
+        env:
+          COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+        run: node apps/services/scripts/ci-acceptance.ts --containers
+      - name: Remove the acceptance stack
+        if: always() && steps.keys.outcome == 'success'
+        env:
+          COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          docker compose down -v --remove-orphans
+          image="local-services:$COMPOSE_PROJECT_NAME"
+          image_id=$(docker image ls -q "$image")
+          if [[ -n "$image_id" ]]; then docker image rm "$image"; fi
+          label="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          for kind in container volume network; do
+            options=(-q --filter "$label")
+            if [[ "$kind" == container ]]; then options+=(-a); fi
+            ids=$(docker "$kind" ls "${options[@]}")
+            test -z "$ids"
+          done
+          image_id=$(docker image ls -q "$image")
+          test -z "$image_id"
+          rm -r -- docker/secrets
+          echo "Acceptance cleanup: 0 containers, 0 volumes, 0 networks, 0 images"
