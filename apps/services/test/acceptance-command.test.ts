@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -92,6 +93,7 @@ test('a partial run prints a partial summary and exits nonzero for incomplete ca
   assert.match(r.stdout, /^PARTIAL/m);
   assert.match(r.stdout, /^partial stages: foundry/m);
   assert.doesNotMatch(r.stdout, /^acceptance:/m);
+  assert.doesNotMatch(r.stdout, /^service tests:/m, 'unrun service counts printed');
 });
 
 for (const [result, status, line] of [
@@ -127,6 +129,44 @@ test('cleanup removes the exact image built before startup failed', () => {
   assert.match(built.image, /^local-services:acceptance-/);
   assert.deepEqual(calls.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args),
     [['image', 'rm', built.image]], 'removed the built tag');
+});
+
+test('the full command reports mixed outcomes in the transcript and saved summary', t => {
+  const out = mkdtempSync(join(tmpdir(), 'acceptance-report-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const command = join(import.meta.dirname, '../scripts/acceptance.ts');
+  const stub = join(import.meta.dirname, 'acceptance-stage-stub.mjs');
+  const args = ['--experimental-test-module-mocks', '--import', stub, command, '--out', out];
+  const options = { encoding: 'utf8' as const, env: { ...process.env, STUB_RESULT: 'mixed' } };
+  const result = spawnSync(process.execPath, args, options);
+  assert.equal(result.status, 1, 'mixed stages succeeded');
+  const lines = result.stdout.trimEnd().split('\n');
+  const file = JSON.parse(readFileSync(join(out, 'acceptance-summary.json'), 'utf8'));
+  const stages = ['foundry', 'services', 'containers', 'outage'];
+  assert.deepEqual(file.stages, stages, 'saved stages changed');
+  const ids = file.summary.map((row: { case: string }) => row.case);
+  assert.deepEqual(ids, [...CASES], 'saved cases changed');
+  const failed = file.summary.find((row: { case: string }) => row.case === 'T1');
+  const omitted = file.summary.find((row: { case: string }) => row.case === 'T3');
+  const covered = file.summary.find((row: { case: string }) => row.case === 'T4');
+  assert.equal(failed.status, 'FAIL');
+  assert.equal(omitted.status, 'NOT RUN');
+  assert.equal(covered.status, 'PASS');
+  assert.equal(typeof omitted.notCovered, 'string', 'missing coverage note in summary');
+  assert.deepEqual(lines.filter(line => line.startsWith('          not covered:')), ['          not covered: ' + covered.notCovered]);
+  const partNames = requiredParts('T1').map(p => p.part);
+  assert.deepEqual(failed.parts.map((p: { part: string }) => p.part), partNames, 'saved part list changed');
+  assert.deepEqual(lines.filter(line => line.startsWith('          FAIL ')), [
+    '          FAIL ' + partNames[0] + ': fixture failure',
+    '          FAIL ' + partNames[1],
+  ], 'failed part details changed');
+  assert.equal(lines.at(-2), 'service tests: tests 5, pass 4, fail 1', 'service counts changed');
+  const ran = CASES.length - 1;
+  assert.equal(lines.at(-1), `acceptance: ${ran} cases run, ${ran - 1} pass, 1 fail, 1 not run`, 'full totals changed');
+  const partial = spawnSync(process.execPath, [...args, '--partial'], options);
+  assert.equal(partial.status, 1);
+  assert.equal(partial.stdout.trimEnd().split('\n').at(-1),
+    `partial stages: ${stages.join(', ')}, ${ran} cases run, 1 fail`, 'partial totals changed');
 });
 
 test('cleanup preserves an image that existed before the run', t => {
