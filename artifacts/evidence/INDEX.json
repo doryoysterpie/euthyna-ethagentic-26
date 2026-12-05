@@ -23,6 +23,9 @@
     "T8c": "PASS",
     "T8d": "PASS",
     "T9a": "PASS",
+    "T9b": "PASS",
+    "T9c": "PASS",
+    "T9d": "PASS",
     "T10a": "PASS",
     "T10b": "PASS",
     "T10c": "PASS",
@@ -38,140 +41,140 @@
     {
       "file": "deployment-manifest.anvil.json",
       "source": "(outside the repository)",
-      "sha256": "71f5d952da76b317b3bf50a20c4476353fa9c6641b41b931976fe47e581a53f6",
+      "sha256": "95ab12e037b265b36c4451b68df9fb32f85dc2d6f970b7f592406298ec0cca77",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.json",
       "source": "(outside the repository)",
-      "sha256": "05c561ab95b141bdc0e7c01f0817436e555c9409adf489b81da2420e2847e26b",
+      "sha256": "f53c3eb72242693e36004fc004de079187bf64501a120f0c27ef5b8d920bbe41",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.settlement.json",
       "source": "(outside the repository)",
-      "sha256": "868ecde5b2499954a70b5046f7f6502bec8ef080944e691abbf504e0d6b0c38e",
+      "sha256": "b19b2eb1269f3f025fbd2eea435b843453f145f50c4b0b9c1190fca3bb247a29",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.calldata.json",
       "source": "(outside the repository)",
-      "sha256": "53cd263a25d52c64ea59af7ec0416df5a059ce222355d3f7eebf9f8dcd6cdfbb",
+      "sha256": "2ae2d4c01b94005b75b0dedace213895a64fa762b22cb8490674d2afa8f71b16",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.json",
       "source": "(outside the repository)",
-      "sha256": "3e3edf5e22c22cd1a72f14140ee2d66275b0d83ef6e581b4c7c9dd6a7543c305",
+      "sha256": "32de996529df8ccf1eacc8468e4835af84ba94cecb8de556ebc32fb8a2ca9da3",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.settlement.json",
       "source": "(outside the repository)",
-      "sha256": "24a27446682b3808e91ba65913e1f8ea20f00a49a1f21e92d3510251f81f262b",
+      "sha256": "b37bdac529e2a28414dadccc06f19ba32454f3a7a189dfa62362be19b2cc5b1c",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order2-recovered-settled.calldata.json",
       "source": "(outside the repository)",
-      "sha256": "b08863166d570a86e94fdc6f3ae20cf6fe9cd300d634b61937d3ec72cf908fdb",
+      "sha256": "bd6b0c7497208705c6dc7316d7f23a569effda832cec3aa37a844ead1053c368",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.json",
       "source": "(outside the repository)",
-      "sha256": "6501f078df42f34fd30b4c5140379f24068381e08870ed3272739958df2efaa9",
+      "sha256": "5be1bf2285084f0d645e446c314e66b9d940acdc78c479d21de61e988c6ee723",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.settlement.json",
       "source": "(outside the repository)",
-      "sha256": "650aa71e9a24c5165bfa9004287b712fe87a2ad7949c4d55f691bdeac122bbef",
+      "sha256": "008e906e0cc390c5038283f5b48ee16fd112881a354cfafe3759247b9f0d01be",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.calldata.json",
       "source": "(outside the repository)",
-      "sha256": "edbc55094e1eb5cee9aa3eb75dbacd1140c3fa7e613d1fa62cdcc2c07d1a1d57",
+      "sha256": "2267a1e083d766dd8d0ad57de27b7815d534ba90ffb1162fd62e59e7b25b7ea7",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.json",
       "source": "(outside the repository)",
-      "sha256": "49af7e12cf3e6ebd5cb3920d07db9ec621646b7d4dd5c597535eced7cd13d3a6",
+      "sha256": "a5bd5b8db4aeafa9ecfdd86881f7428f862f176c7d15e7ebf20a03289dcf4ad4",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.settlement.json",
       "source": "(outside the repository)",
-      "sha256": "75e382683a1466ec232afd252a8df0cc02d611f46fc46e5845ff7556ede4321e",
+      "sha256": "4b19f79481c76fba2da12e17938bd720bcebfcbc8a986fdc9642f199193e8a1f",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order5-mismatch-settled.calldata.json",
       "source": "(outside the repository)",
-      "sha256": "a7ab25dcc51dc44e1e6b2a512fa8a4b031221834d80a0b3689cfab113f5d5955",
+      "sha256": "0c5ca583fda74044586227405eec5f1742a33357e185c0f2de23513d2ab2b82c",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-resigned-tamper.json",
       "source": "(outside the repository)",
-      "sha256": "5a5b3a1035875cdaca685c8dc2bfd3a78a29afc4d593aa391d2c9e8e440a72b6",
+      "sha256": "f0529d9bc6d210577559e418af60002b0583981cd20023a73080102a283f55cc",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "rogue-authority-bundle.json",
       "source": "(outside the repository)",
-      "sha256": "ce3b5d7055820495c9c93c473312c269786f3b5f487447f9193bbbb4b9a35c1f",
+      "sha256": "6027be0183df1700633f3de0cc8f3336d2f383b9ef7eba138b637d8de1f68bbe",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "rogue-authority-settlement.json",
       "source": "(outside the repository)",
-      "sha256": "897f8ace50c7c1dada6c709f24918dac3bc131caaf647609809e9b8f7ef0844b",
+      "sha256": "c0c6da82b8b4ee96d7c213b8a4195ab7b3d2fb90bf693f5e388e6f64e47e2c64",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-beta-match-settled.receipt-cache.json",
       "source": "(outside the repository)",
-      "sha256": "527707b07562aaaed17452a3f6e04154311e8f4312eddfd17e38e3a03ff86177",
+      "sha256": "694297ca70caed62faddd46c3fee1c22fefb536b0065c6455611bce538e51301",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order1-outage-modes.json",
       "source": "(outside the repository)",
-      "sha256": "52dbfd73630e51ec9a4a0f2ee09ce4f4d999348c4d627e4a10fac5fb0b6e2619",
+      "sha256": "44e455e93fefbe38da54bec4f43df6ae090434d2f2fb1d4ccfb0c132f707b1fa",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-alpha-match-settled.receipt-cache.json",
       "source": "(outside the repository)",
-      "sha256": "07094d112b47e4e465b49967c1cbea54780247eecb281d4ae389d4dbe3f65bbe",
+      "sha256": "78b95e3f8b891c9b139123a69c98dbe1e3dc7e3ba37139ba427408d7e53936b3",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "order4-outage-modes.json",
       "source": "(outside the repository)",
-      "sha256": "5b91997fc5d03d0337e356472dacd994e1559f744d54d55283d1539736c8a297",
+      "sha256": "32753ad60e01dd0b62b6735da8f6d94afab65628bd0546b258d1501e37755dcd",
       "network": "local-anvil",
       "chainId": 31337
     },
@@ -192,14 +195,14 @@
     {
       "file": "pnpm-test-acceptance.txt",
       "source": "pnpm test:acceptance",
-      "sha256": "a17197926a1e33276d14b8a7bdbffaf7bb57e6962f1f7708e0872dbae7086e71",
+      "sha256": "c28e9d190270f9b477952229d9710f6052f748e193282b0fb83d2ddb417f7bbc",
       "network": "local-anvil",
       "chainId": 31337
     },
     {
       "file": "acceptance-summary.json",
       "source": "(outside the repository)",
-      "sha256": "950ef14f14869eca53f0c14336a436d5ded863c5ca683ea5b0e60f49bd9fb2ac",
+      "sha256": "f0044b63601fb6c1ea0b2557fd250795fc0ea0213e7a3dafb15f1820739c392f",
       "network": "local-anvil",
       "chainId": 31337
     },
