@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -31,4 +32,20 @@ test('the guide and its run script name existing package commands', () => {
     }
   }
   assert.ok(count > 0, 'no package commands');
+});
+
+test('the run script stops after a failed setup command', () => {
+  const preamble = read(script).split('umask 077')[0]!;
+  const result = spawnSync('bash', ['-c', preamble + '\nprintf "setup reached\\n"\nfalse\nprintf "setup continued\\n"'], { encoding: 'utf8' });
+  assert.equal(result.stdout, 'setup reached\n', 'failed setup continued');
+  assert.equal(result.status, 1);
+});
+
+test('stack cleanup refuses a failed image listing', () => {
+  const cleanup = read(script).match(/^stop_stack\(\) \{[\s\S]*?^\}/m);
+  assert.ok(cleanup, 'missing cleanup function');
+  const stub = 'docker() { if [[ "$1 $2" == "image ls" ]]; then echo "listing reached" >&2; return 7; fi; return 0; }';
+  const result = spawnSync('bash', ['-c', [stub, cleanup[0], 'if stop_stack; then exit 0; else exit 1; fi'].join('\n')], { encoding: 'utf8' });
+  assert.equal(result.stderr, 'listing reached\n');
+  assert.equal(result.status, 1, 'failed image listing accepted');
 });

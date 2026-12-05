@@ -44,21 +44,22 @@ for attempt in {1..50}; do
   sleep 0.2
 done
 test "$(cast chain-id --rpc-url "$rpc")" = 31337
-pnpm --filter @euthyna/services deploy:local --rpc "$rpc"
+deployment=$(node apps/services/scripts/deploy-local.ts --rpc "$rpc" --out-root "$run_dir/deployments" --contracts-out "$PWD/contracts/out")
+export EUTHYNA_DEPLOYMENT_DIR="$deployment"
 trap 'stop_stack; kill "$chain_pid" 2>/dev/null || true' EXIT
 docker compose build
 pnpm stack:up --no-build
 pnpm check:isolation
-node apps/services/scripts/run-order.ts all --rpc "$rpc" --out "$run_dir/orders" >"$run_dir/orders.log"
+node apps/services/scripts/run-order.ts all --deployment "$deployment" --rpc "$rpc" --out "$run_dir/orders" >"$run_dir/orders.log"
 tail -n 1 "$run_dir/orders.log"
 
 order_dirs=("$run_dir"/orders/order1-*)
 test "${#order_dirs[@]}" -eq 1
 bundle="${order_dirs[0]}/AuditBundle.json"
 tx=$(node -p 'require(process.argv[1]).txHash' "${order_dirs[0]}/settlement.json")
-node packages/verifier/bin/verifyctl.js verify --manifest deployment-manifest.anvil.json --bundle "$bundle" --rpc "$rpc" --tx "$tx" >"$run_dir/report.json"
+node packages/verifier/bin/verifyctl.js verify --manifest "$deployment/manifest.json" --bundle "$bundle" --rpc "$rpc" --tx "$tx" >"$run_dir/report.json"
 node -e 'const r=require(process.argv[1]); console.log(...[r.stage1,r.stage2,r.stage3].map(s=>s.status))' "$run_dir/report.json"
-node apps/services/scripts/outage.ts --rpc "$rpc" --manifest deployment-manifest.anvil.json --bundle "$bundle" --tx "$tx" --out "$run_dir/outage" >"$run_dir/outage.jsonl"
+node apps/services/scripts/outage.ts --rpc "$rpc" --manifest "$deployment/manifest.json" --bundle "$bundle" --tx "$tx" --out "$run_dir/outage" >"$run_dir/outage.jsonl"
 node -e 'for(const line of require("node:fs").readFileSync(process.argv[1],"utf8").trim().split("\n")) { const r=JSON.parse(line); console.log(r.mode,...r.stages.map(s=>s.status)) }' "$run_dir/outage.jsonl"
 stop_stack
 kill "$chain_pid"

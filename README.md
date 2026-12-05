@@ -1,4 +1,6 @@
-# Run and verify local orders
+# Euthyna
+
+## Run and verify local orders
 
 From a fresh clone, install nvm, pnpm, Python 3, Forge, Cast, Anvil and Docker Compose. Start the Docker engine.
 
