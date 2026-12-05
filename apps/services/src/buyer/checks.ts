@@ -10,6 +10,7 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { MAX_SECONDS } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts';
 
@@ -187,10 +188,12 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
   check(rq.acceptanceHash === digestOf(domain, 'OrderAcceptance', a), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
   check(rq.requestedFieldsCommit === q.requiredFieldsCommit, 'LINK_MISMATCH', 'releaseRequest.requestedFieldsCommit');
   times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry, expiry: mandate.message.expiry });
-  // The vault reserves only at a time t with requestedAt <= t <= quoteExpiry and t <= the mandate's
-  // expiry, so a body whose request is later than either expiry can never be released.
+  // The vault reserves only at a time t it reads in MIN_SECONDS..MAX_SECONDS (src/clock.ts), with
+  // requestedAt <= t <= quoteExpiry and t <= the mandate's expiry, so a body whose request is later
+  // than either expiry or than MAX_SECONDS can never be released. acceptedAt <= requestedAt (times()).
   check(rq.requestedAt <= q.quoteExpiry, 'QUOTE_EXPIRED', 'releaseRequest.requestedAt <= quoteExpiry');
   check(rq.requestedAt <= mandate.message.expiry, 'MANDATE_EXPIRED', 'releaseRequest.requestedAt <= expiry');
+  check(rq.requestedAt <= MAX_SECONDS, 'CLOCK_OUT_OF_RANGE', 'releaseRequest.requestedAt <= 2^63 - 1');
   return { winner, mandate, quote, acceptance, request };
 }
 
