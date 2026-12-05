@@ -625,6 +625,37 @@
           "ok": true
         }
       ]
+    },
+    {
+      "case": "T9a-overlap",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T9a-overlap",
+          "part": "test \"retry RESERVED, beta holds no record, mandate live: 20 overlapping retries resend once and return identical bytes\"",
+          "ok": true
+        },
+        {
+          "case": "T9a-overlap",
+          "part": "test \"retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping retries are refused MANDATE_EXPIRED and no value is sent\"",
+          "ok": true
+        },
+        {
+          "case": "T9a-overlap",
+          "part": "test \"retry RESERVED, acknowledgement lost, after quote expiry: 20 overlapping retries issue one receipt from the stored ack and resend nothing\"",
+          "ok": true
+        },
+        {
+          "case": "T9a-overlap",
+          "part": "test \"retry DELIVERED: 20 overlapping retries return the stored bytes and contact no provider\"",
+          "ok": true
+        },
+        {
+          "case": "T9a-overlap",
+          "part": "test \"/verify repeated 20 times at once for one deliveryId: identical stored result, the check runs once\"",
+          "ok": true
+        }
+      ]
     }
   ]
 }
