@@ -2,7 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { writeFileAtomic } from '../src/files.ts';
 import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { imageFor, keyIsolationLine, storeIsolationLine, type RequiredPart } from './acceptance-parts.ts';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -177,8 +177,8 @@ async function startAnvil(): Promise<{ rpc: string; proc: ChildProcess }> {
   return { rpc, proc };
 }
 
-function verify(rpc: string, bundlePath: string, txHash: string): Report {
-  const r = run(process.execPath, [verifyctl, 'verify', '--manifest', join(repoRoot, 'deployment-manifest.anvil.json'), '--bundle', bundlePath, '--rpc', rpc, '--tx', txHash]);
+function verify(deployment: string, rpc: string, bundlePath: string, txHash: string): Report {
+  const r = run(process.execPath, [verifyctl, 'verify', '--manifest', join(deployment, 'manifest.json'), '--bundle', bundlePath, '--rpc', rpc, '--tx', txHash]);
   try {
     const report = JSON.parse(r.stdout) as Report;
     const stages = [report.stage1, report.stage2, report.stage3];
@@ -242,7 +242,9 @@ async function containersStage() {
   const anvil = await startAnvil();
   try {
     const deploy = run(process.execPath, ['scripts/deploy-local.ts', '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out')], { cwd: servicesDir });
-    if (deploy.status !== 0) throw new Error('local deployment failed');
+    const deployment = deploy.stdout.trimEnd();
+    if (deploy.status !== 0 || !isAbsolute(deployment) || /[\r\n]/.test(deployment)) throw new Error('local deployment failed');
+    env.EUTHYNA_DEPLOYMENT_DIR = deployment;
     const prior = run('docker', ['image', 'ls', '-q', image], { env });
     if (prior.status !== 0) throw new Error('image enumeration failed');
     if (!prior.stdout.trim()) ownedImage = image;
@@ -251,7 +253,7 @@ async function containersStage() {
       if (r.status !== 0) throw new Error(`docker compose ${args.join(' ')} exited ${r.status}`);
     }
 
-    const orders = run(process.execPath, ['scripts/run-order.ts', 'all', '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out'), '--out', outDir], { cwd: servicesDir, env });
+    const orders = run(process.execPath, ['scripts/run-order.ts', 'all', '--deployment', deployment, '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out'), '--out', outDir], { cwd: servicesDir, env });
     const restart = orders.stdout.split('\n').find((line) => line.startsWith('{"noRestartBetweenScenarios"'));
     const end = restart && JSON.parse(restart);
     record('T1', 'all five scenarios finish on the same containers', orders.status === 0 && end?.noRestartBetweenScenarios === true && end?.isolationCheck === true);
@@ -296,19 +298,19 @@ async function containersStage() {
 
     const bundleOf = (s: Scenario) => join(s.saved ?? '', 'AuditBundle.json');
     const pass3: [Expect, Expect, Expect] = ['PASS', 'PASS', 'PASS'];
-    if (o1.txHash) expectStages('T1', 'verifyctl Order #1', verify(anvil.rpc, bundleOf(o1), o1.txHash), pass3);
+    if (o1.txHash) expectStages('T1', 'verifyctl Order #1', verify(deployment, anvil.rpc, bundleOf(o1), o1.txHash), pass3);
     else record('T1', 'verifyctl Order #1', false, 'no settlement');
-    if (o4.txHash) expectStages('T1', 'verifyctl Order #4', verify(anvil.rpc, bundleOf(o4), o4.txHash), pass3);
+    if (o4.txHash) expectStages('T1', 'verifyctl Order #4', verify(deployment, anvil.rpc, bundleOf(o4), o4.txHash), pass3);
     else record('T1', 'verifyctl Order #4', false, 'no settlement');
     if (o5.txHash) {
-      expectStages('T2', 'verifyctl Order #5', verify(anvil.rpc, bundleOf(o5), o5.txHash), pass3);
+      expectStages('T2', 'verifyctl Order #5', verify(deployment, anvil.rpc, bundleOf(o5), o5.txHash), pass3);
       const result = (JSON.parse(readFileSync(bundleOf(o5), 'utf8')) as { records: { result: { message: { checkCompleted: unknown } } } }).records.result.message;
       record('T2', 'Order #5 result has checkCompleted = true', result.checkCompleted === true);
     } else record('T2', 'verifyctl Order #5', false, 'no settlement');
-    if (o2.txHash) expectStages('T3', 'verifyctl Order #2', verify(anvil.rpc, bundleOf(o2), o2.txHash), pass3);
+    if (o2.txHash) expectStages('T3', 'verifyctl Order #2', verify(deployment, anvil.rpc, bundleOf(o2), o2.txHash), pass3);
     else record('T3', 'verifyctl Order #2', false, 'no settlement');
 
-    if (o1.txHash && o1.saved) t7(anvil.rpc, o1, env);
+    if (o1.txHash && o1.saved) t7(deployment, anvil.rpc, o1, env);
     else for (const c of ['T7a-i', 'T7a-ii', 'T7a-iii', 'T7b'] as const) record(c, 'Order #1 bundle', false, 'no settlement');
 
     // Last: the rogue world's clock moves the chain's time forward.
@@ -317,7 +319,7 @@ async function containersStage() {
     if (rogue.status !== 0) record('T7c', 'rogue order settles on its own vault', false, `command exited ${rogue.status}`);
     else {
       const s = JSON.parse(readFileSync(join(rogueDir, 'rogue-authority-settlement.json'), 'utf8')) as { txHash: string };
-      expectStages('T7c', 'verifyctl rogue-authority-bundle.json', verify(anvil.rpc, join(rogueDir, 'rogue-authority-bundle.json'), s.txHash),
+      expectStages('T7c', 'verifyctl rogue-authority-bundle.json', verify(deployment, anvil.rpc, join(rogueDir, 'rogue-authority-bundle.json'), s.txHash),
         [{ fail: ['UNTRUSTED_AUTHORITY@mandate'] }, 'ANY', { fail: ['WRONG_VAULT'] }]);
     }
   } finally {
@@ -331,7 +333,7 @@ type Bundle = {
   openings: { beta: { requiredNames: string[] }; result: { verdictCode: number; resultOutcomeSalt: string } };
 };
 
-function t7(rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
+function t7(deployment: string, rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
   const original = readFileSync(join(o1.saved!, 'AuditBundle.json'), 'utf8');
   const tamperDir = join(outDir, 't7a');
   mkdirSync(tamperDir, { recursive: true });
@@ -346,17 +348,17 @@ function t7(rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
   const i = edited('order1-verdict-opening-edited', (b) => {
     b.openings.result.verdictCode = b.openings.result.verdictCode === 1 ? 2 : 1;
   });
-  expectStages('T7a-i', 'opened verdict edited', verify(rpc, i, o1.txHash!), ['PASS', { fail: ['OPENING_MISMATCH'] }, 'PASS']);
+  expectStages('T7a-i', 'opened verdict edited', verify(deployment, rpc, i, o1.txHash!), ['PASS', { fail: ['OPENING_MISMATCH'] }, 'PASS']);
 
   const ii = edited('order1-released-name-edited', (b) => {
     b.openings.beta.requiredNames[1] = b.openings.beta.requiredNames[0]!;
   });
-  expectStages('T7a-ii', 'opened released name edited', verify(rpc, ii, o1.txHash!), ['PASS', { fail: ['OPENING_MISMATCH'] }, 'PASS']);
+  expectStages('T7a-ii', 'opened released name edited', verify(deployment, rpc, ii, o1.txHash!), ['PASS', { fail: ['OPENING_MISMATCH'] }, 'PASS']);
 
   const iii = edited('order1-agreed-fee-edited', (b) => {
     b.records.acceptance!.message.agreedFee = String(BigInt(String(b.records.acceptance!.message.agreedFee)) + 1n);
   });
-  expectStages('T7a-iii', 'signed agreedFee edited without re-signing', verify(rpc, iii, o1.txHash!),
+  expectStages('T7a-iii', 'signed agreedFee edited without re-signing', verify(deployment, rpc, iii, o1.txHash!),
     [{ fail: ['UNTRUSTED_AUTHORITY@acceptance'] }, { fail: ['FEE_MISMATCH at acceptance.agreedFee', 'LINK_MISMATCH at receipt.acceptanceHash'] }, { fail: ['ANCHOR_HASH_MISMATCH'] }]);
 
   const resigned = run('docker', ['compose', 'exec', '-T', 'provider-beta', 'node', 'src/provider/providerctl.ts', 'resign-tamper'], { env, input: original });
@@ -372,7 +374,7 @@ function t7(rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
     after.openings.result.verdictCode !== before.openings.result.verdictCode &&
       after.openings.result.resultOutcomeSalt !== before.openings.result.resultOutcomeSalt &&
       after.records.result!.signature !== before.records.result!.signature);
-  expectStages('T7b', 'verifyctl order1-beta-resigned-tamper.json', verify(rpc, path, o1.txHash!), ['PASS', 'PASS', { fail: ['ANCHOR_HASH_MISMATCH'] }]);
+  expectStages('T7b', 'verifyctl order1-beta-resigned-tamper.json', verify(deployment, rpc, path, o1.txHash!), ['PASS', 'PASS', { fail: ['ANCHOR_HASH_MISMATCH'] }]);
 }
 
 // ---------------------------------------------------------------------------------------------
