@@ -1,34 +1,71 @@
-// The leak scanner finds each invoice value, and each leaf inside a structured value, planted as
-// text and as its UTF-8 bytes in hex, and finds nothing in text that holds none of them.
+// The leak scanner looks for every leaf of an invoice, strings, numbers and Booleans alike, as text,
+// as JSON-escaped text and as the hex of each; it refuses an invoice holding a leaf too short to scan
+// for; and it finds nothing in text that holds none of the values.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import type { Invoice } from '@euthyna/shared';
 import { stringToHex } from 'viem';
-import { findLeaks, invoiceValueNeedles, MIN_LEAF_CHARS } from '../src/chain/leak.ts';
+import { findLeaks, invoiceValueNeedles, UnscannableInvoice, unscannableLeaves } from '../src/chain/leak.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
 
-const invoice = parseInvoice(JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'scenarios', 'invoice.json'), 'utf8')));
-const needles = invoiceValueNeedles(invoice);
+const raw = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'scenarios', 'invoice.json'), 'utf8')) as Record<string, unknown>;
+const invoice = parseInvoice(raw);
 const filler = `0x${'ab'.repeat(64)}`;
+const withItem = (item: Record<string, unknown>): Invoice => parseInvoice({ ...raw, line_items: [item] });
+const hex = (t: string) => stringToHex(t).slice(2);
 
-test('each line item leaf of at least MIN_LEAF_CHARS characters is a needle of its own', () => {
-  const item = invoice.line_items[0] as Record<string, unknown>;
-  for (const leaf of [String(item.description), String(item.unit_price), String(item.quantity)]) {
-    const found = needles.some((n) => n.text === leaf && n.label.startsWith('value of line_items['));
-    assert.equal(found, leaf.length >= MIN_LEAF_CHARS, `line item leaf of ${leaf.length} characters`);
+test('every line item leaf, whatever its type, is a needle of its own', () => {
+  const needles = invoiceValueNeedles(withItem({ description: 'Refrigerated pallet haul', quantity: 1200, unit_price: '6150.25' }));
+  for (const [label, text] of [['description', 'Refrigerated pallet haul'], ['quantity', '1200'], ['unit_price', '6150.25']]) {
+    assert.ok(needles.some((n) => n.label === `value of line_items[0].${label}` && n.text === text), `line item ${label}`);
   }
 });
 
-test('every needle planted alone, as text or as hex, is found under its own label', () => {
+test('every needle planted alone is found under its own label as text, as JSON-escaped text, and as the hex of each', () => {
+  const needles = invoiceValueNeedles(invoice);
   assert.ok(needles.length > 9, 'only the nine whole values are needles');
   for (const n of needles) {
-    assert.deepEqual(findLeaks(`${filler}${n.text}${filler}`, [n]), [{ label: n.label, form: 'text' }], `${n.label} as text`);
-    assert.deepEqual(findLeaks(`${filler}${stringToHex(n.text).slice(2)}${filler}`, [n]), [{ label: n.label, form: 'hex' }], `${n.label} as hex`);
+    const escaped = JSON.stringify(n.text).slice(1, -1);
+    assert.equal(findLeaks(`${filler}${n.text}${filler}`, [n]).length, 1, `${n.label} as text`);
+    assert.equal(findLeaks(`${filler}${escaped}${filler}`, [n]).length, 1, `${n.label} escaped`);
+    assert.equal(findLeaks(`${filler}${hex(n.text)}${filler}`, [n]).length, 1, `${n.label} as hex`);
+    assert.equal(findLeaks(`${filler}${hex(escaped)}${filler}`, [n]).length, 1, `${n.label} escaped, as hex`);
   }
 });
 
-test('text that holds none of the values gives no hit', () => {
-  assert.deepEqual(findLeaks(filler, needles), []);
+test('a value holding quotation marks is found inside JSON, where it is escaped, as text and as hex', () => {
+  const quoted = parseInvoice({ ...raw, vendor_name: 'The "Northgate" Freight Co' });
+  const needles = invoiceValueNeedles(quoted);
+  const json = JSON.stringify({ decisionRationale: quoted.vendor_name });
+  assert.deepEqual(findLeaks(json, needles), [{ label: 'value of vendor_name', form: 'escaped' }]);
+  assert.deepEqual(findLeaks(`0x${hex(json)}`, needles), [{ label: 'value of vendor_name', form: 'escaped-hex' }]);
+});
+
+test('a number leaf is found as text and as hex', () => {
+  const needles = invoiceValueNeedles(withItem({ description: 'Refrigerated pallet haul', quantity: 1200, unit_price: '6150.25' }));
+  const q = needles.filter((n) => n.label === 'value of line_items[0].quantity');
+  assert.deepEqual(findLeaks(`${filler}1200${filler}`, q), [{ label: 'value of line_items[0].quantity', form: 'text' }]);
+  assert.deepEqual(findLeaks(`${filler}${hex('1200')}${filler}`, q), [{ label: 'value of line_items[0].quantity', form: 'hex' }]);
+});
+
+for (const [what, item, label] of [
+  ['a one-digit quantity', { description: 'Refrigerated pallet haul', quantity: 3, unit_price: '6150.25' }, 'value of line_items[0].quantity'],
+  ['a Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', hazardous: false }, 'value of line_items[0].hazardous'],
+  ['a true Boolean leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25', insured: true }, 'value of line_items[0].insured'],
+  ['a null leaf', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: null }, 'value of line_items[0].unit_price'],
+  ['a three-character string', { description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6.5' }, 'value of line_items[0].unit_price'],
+] as const) {
+  test(`an invoice holding ${what} is refused as unscannable, naming the leaf and not its value`, () => {
+    const bad = withItem(item as Record<string, unknown>);
+    assert.deepEqual(unscannableLeaves(bad), [label]);
+    assert.throws(() => invoiceValueNeedles(bad), (err: unknown) => err instanceof UnscannableInvoice && err.labels.length === 1 && err.labels[0] === label);
+  });
+}
+
+test('the scenario invoice is scannable, and text that holds none of its values gives no hit', () => {
+  assert.deepEqual(unscannableLeaves(invoice), []);
+  assert.deepEqual(findLeaks(filler, invoiceValueNeedles(invoice)), []);
 });

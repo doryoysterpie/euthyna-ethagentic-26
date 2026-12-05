@@ -4,7 +4,7 @@
   "po_number": "PO-2026-55821",
   "invoice_amount": "18450.75",
   "line_items": [
-    { "description": "Refrigerated pallet haul", "quantity": 3, "unit_price": "6150.25" }
+    { "description": "Refrigerated pallet haul", "quantity": "3 pallets", "unit_price": "6150.25" }
   ],
   "internal_risk_note": "Watchlist review pending Q4",
   "vendor_name": "Northgate Freight Services",
