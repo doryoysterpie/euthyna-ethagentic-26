@@ -1,3 +1,4 @@
+import { checkEvidencePrivacy } from '../scripts/evidence-privacy.ts';
 // Rechecks the frozen evidence in artifacts/evidence/ against its INDEX.json: every listed file
 // exists and has the listed SHA-256, every file in the directory is listed once, every entry names
 // the index's network and chain, and no file listed as missing is present.
@@ -58,4 +59,8 @@ test('the frozen cases and parts equal the current acceptance plan', () => {
 test('the index contains all required files and only the allowed missing entries', () => {
   assert.deepEqual(index.files.map(f => f.file).sort(), [...requiredEvidence].sort());
   assert.deepEqual(index.missing, optionalEvidence);
+});
+
+test('frozen payloads and indexes contain no local identifiers', () => {
+  checkEvidencePrivacy(DIR);
 });
