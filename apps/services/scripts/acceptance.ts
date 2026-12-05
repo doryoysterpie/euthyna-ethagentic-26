@@ -1,7 +1,7 @@
 // Acceptance suite: T1 to T8, T9a and T10 across Foundry, a local Anvil chain and the containers.
 //
 //   pnpm test:acceptance                      (from the repository root)
-//   node apps/services/scripts/acceptance.ts [--stages foundry,services,containers] [--out DIR]
+//   node apps/services/scripts/acceptance.ts [--partial --stages foundry,services] [--out DIR]
 //
 // Stages:
 //   foundry     `forge test` in the contracts directory; the vault reverts of T5 and T6.
@@ -14,8 +14,8 @@
 //               bundle; T7c is saved as rogue-authority/rogue-authority-bundle.json under the same
 //               output directory.
 //
-// Environment: COMPOSE_PROJECT_NAME (default euthyna-lane-a; the project `euthyna` is refused),
-// EUTHYNA_IMAGE (default euthyna-services:lane-a), CONTRACTS_DIR (default contracts),
+// Environment: COMPOSE_PROJECT_NAME (default a unique name; the project `euthyna` is refused),
+// EUTHYNA_IMAGE (default local-services:<project>), CONTRACTS_DIR (default contracts),
 // VERIFYCTL (default packages/verifier/bin/verifyctl.js). Needs forge, anvil and docker on PATH.
 // Prints one line per case and a summary, writes <out>/acceptance-summary.json, and exits 1 if any
 // case fails.
@@ -25,6 +25,8 @@ import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { writeFileAtomic } from '../src/files.ts';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
+import { caseStatus, completed, imageFor, keyIsolationLine, type RequiredPart } from './acceptance-parts.ts';
+import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 
 const servicesDir = resolve(import.meta.dirname, '..');
@@ -32,16 +34,23 @@ const repoRoot = resolve(servicesDir, '..', '..');
 
 const { values } = parseArgs({
   options: {
+    partial: { type: 'boolean', default: false },
     stages: { type: 'string', default: 'foundry,services,containers' },
     out: { type: 'string', default: join(servicesDir, 'out', 'acceptance') },
   },
 });
 const stages = new Set(values.stages.split(','));
+const fullStages = ['foundry', 'services', 'containers'];
+if ([...stages].some(stage => !fullStages.includes(stage))) throw new Error('unknown acceptance stage');
+if (stages.size < fullStages.length && !values.partial) {
+  console.error('use --partial with a stage subset');
+  process.exit(1);
+}
 const outDir = resolve(values.out);
 const contractsDir = resolve(process.env.CONTRACTS_DIR ?? join(repoRoot, 'contracts'));
 const verifyctl = resolve(process.env.VERIFYCTL ?? join(repoRoot, 'packages', 'verifier', 'bin', 'verifyctl.js'));
-const project = process.env.COMPOSE_PROJECT_NAME ?? 'euthyna-lane-a';
-const image = process.env.EUTHYNA_IMAGE ?? 'euthyna-services:lane-a';
+const project = process.env.COMPOSE_PROJECT_NAME ?? `acceptance-${randomUUID()}`;
+const image = process.env.EUTHYNA_IMAGE ?? imageFor(project);
 if (project === 'euthyna') throw new Error('the acceptance suite does not run under the compose project `euthyna`');
 
 const CASES = [
@@ -280,17 +289,15 @@ async function containersStage() {
     record('T8d', 'isolation command succeeds', iso.status === 0 && iso.stdout.trimEnd().endsWith('isolation check: all passed'));
     const lines = iso.stdout.split('\n');
     // Each case reads only its own lines, so a failure on one line does not fail the other case.
-    const expectLines = (c: Case, part: string, patterns: RegExp[], count: number) => {
-      const own = lines.filter((l) => patterns.some((re) => re.test(l.replace(/^(PASS|FAIL) {2}/, ''))));
+    const expectLines = (c: Case, part: string, matches: (line: string) => boolean, count: number) => {
+      const own = lines.filter((l) => matches(l.replace(/^(PASS|FAIL) {2}/, '')));
       const bad = own.filter((l) => !l.startsWith('PASS'));
       record(c, part, own.length === count && bad.length === 0, (bad.length ? 'failed isolation check' : '') || (own.length === count ? undefined : `${own.length} of ${count} lines`));
     };
     expectLines('T8a', 'vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES',
-      [/^vault-release (opens its own store$|opening its own store gave)/, /^buyer-agent opening \/data\/vault\/vault\.sqlite /], 2);
+      line => /^vault-release (opens its own store$|opening its own store failed$)|^buyer-agent opening \/data\/vault\/vault\.sqlite /.test(line), 2);
     expectLines('T8d', 'each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset',
-      [/^\S+ (holds only: |holds key names )/, /^\S+ (has no test clock offset$|sets TEST_CLOCK_OFFSET_SECONDS)/,
-        /^\S+ (has no mounted secret file$|has mounted secret files)/, /^\S+ (holds no deployer or relayer key$|holds: )/],
-      16);
+      keyIsolationLine, 16);
 
     const bundleOf = (s: Scenario) => join(s.saved ?? '', 'AuditBundle.json');
     const pass3: [Expect, Expect, Expect] = ['PASS', 'PASS', 'PASS'];
@@ -380,14 +387,91 @@ function t7(rpc: string, o1: Scenario, env: NodeJS.ProcessEnv) {
 // ---------------------------------------------------------------------------------------------
 
 mkdirSync(outDir, { recursive: true });
-if ([...stages].some((stage) => !['foundry', 'services', 'containers'].includes(stage))) throw new Error('unknown acceptance stage');
 if (stages.has('foundry')) foundryStage();
 if (stages.has('services')) servicesStage();
 if (stages.has('containers')) await containersStage();
 
+const containerParts: Partial<Record<Case, string[]>> = {
+  "T1": [
+    "all five scenarios finish on the same containers",
+    "Order #1 settles to beta at 4000000, every runner check",
+    "Order #4 settles to alpha at 3000000, every runner check",
+    "verifyctl Order #1 Stage 1 PASS",
+    "verifyctl Order #1 Stage 2 PASS",
+    "verifyctl Order #1 Stage 3 PASS",
+    "verifyctl Order #4 Stage 1 PASS",
+    "verifyctl Order #4 Stage 2 PASS",
+    "verifyctl Order #4 Stage 3 PASS"
+  ],
+  "T2": [
+    "Order #5: MISMATCH, HOLD_FOR_MANUAL_CALLBACK, 4000000 paid to beta, every runner check",
+    "verifyctl Order #5 Stage 1 PASS",
+    "verifyctl Order #5 Stage 2 PASS",
+    "verifyctl Order #5 Stage 3 PASS",
+    "Order #5 result has checkCompleted = true"
+  ],
+  "T3": [
+    "Order #2: first request 403 FIELD_NOT_PERMITTED with no outbound request, second request settles 4000000 to beta",
+    "verifyctl Order #2 Stage 1 PASS",
+    "verifyctl Order #2 Stage 2 PASS",
+    "verifyctl Order #2 Stage 3 PASS"
+  ],
+  "T4": [
+    "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction"
+  ],
+  "T7a-i": [
+    "opened verdict edited Stage 1 PASS",
+    "opened verdict edited Stage 2 FAIL with OPENING_MISMATCH",
+    "opened verdict edited Stage 3 PASS"
+  ],
+  "T7a-ii": [
+    "opened released name edited Stage 1 PASS",
+    "opened released name edited Stage 2 FAIL with OPENING_MISMATCH",
+    "opened released name edited Stage 3 PASS"
+  ],
+  "T7a-iii": [
+    "signed agreedFee edited without re-signing Stage 1 FAIL with UNTRUSTED_AUTHORITY@acceptance",
+    "signed agreedFee edited without re-signing Stage 2 FAIL with FEE_MISMATCH at acceptance.agreedFee, LINK_MISMATCH at receipt.acceptanceHash",
+    "signed agreedFee edited without re-signing Stage 3 FAIL with ANCHOR_HASH_MISMATCH"
+  ],
+  "T7b": [
+    "the verdict is rewritten with a fresh salt and a new result signature",
+    "verifyctl order1-beta-resigned-tamper.json Stage 1 PASS",
+    "verifyctl order1-beta-resigned-tamper.json Stage 2 PASS",
+    "verifyctl order1-beta-resigned-tamper.json Stage 3 FAIL with ANCHOR_HASH_MISMATCH"
+  ],
+  "T7c": [
+    "verifyctl rogue-authority-bundle.json Stage 1 FAIL with UNTRUSTED_AUTHORITY@mandate",
+    "verifyctl rogue-authority-bundle.json Stage 2 (not asserted)",
+    "verifyctl rogue-authority-bundle.json Stage 3 FAIL with WRONG_VAULT"
+  ],
+  "T8a": [
+    "vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES"
+  ],
+  "T8b": [
+    "order1: buyer holds no value or value salt; winner one delivery of two fields; loser nothing",
+    "order4: buyer holds no value or value salt; winner one delivery of two fields; loser nothing"
+  ],
+  "T8c": [
+    "order1: calldata clean; bundle holds no value or value salt and holds the metadata salts",
+    "order4: calldata clean; bundle holds no value or value salt and holds the metadata salts"
+  ],
+  "T8d": [
+    "isolation command succeeds",
+    "each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset"
+  ]
+};
+function requiredParts(c: Case): RequiredPart[] {
+  const required = (containerParts[c] ?? []).map(part => ({ stage: 'containers', part }));
+  for (const name of SERVICE_TESTS[c] ?? []) required.push({ stage: 'services', part: `test "${name}"` });
+  if (FOUNDRY[c]) required.push({ stage: 'foundry', part: `forge ${FOUNDRY[c]}` });
+  if (c === 'T6') required.push({ stage: 'foundry', part: 'contract test command' });
+  if (c === 'T9a') required.push({ stage: 'services', part: 'service test command' });
+  return required;
+}
 const summary = CASES.map((c) => {
   const mine = parts.filter((p) => p.case === c);
-  const status = mine.length === 0 ? 'NOT RUN' : mine.every((p) => p.ok) ? 'PASS' : 'FAIL';
+  const status = caseStatus(requiredParts(c), mine, stages);
   return { case: c, status, parts: mine, ...(NOT_COVERED[c] ? { notCovered: NOT_COVERED[c] } : {}) };
 });
 for (const s of summary) {
@@ -398,6 +482,9 @@ for (const s of summary) {
 const ran = summary.filter((s) => s.status !== 'NOT RUN');
 const failed = ran.filter((s) => s.status === 'FAIL');
 if (serviceTotals) console.log(`service tests: ${serviceTotals}`);
-console.log(`acceptance: ${ran.length} cases run, ${ran.length - failed.length} pass, ${failed.length} fail, ${summary.length - ran.length} not run`);
+const passed = summary.filter(s => s.status === 'PASS').length;
+const missing = summary.some(s => s.status === 'NOT RUN' && requiredParts(s.case).some(p => stages.has(p.stage)));
+if (values.partial) console.log(`partial stages: ${[...stages].join(', ')}, ${ran.length} cases run, ${failed.length} fail`);
+else console.log(`acceptance: ${ran.length} cases run, ${passed} pass, ${failed.length} fail, ${summary.length - ran.length} not run`);
 writeFileAtomic(join(outDir, 'acceptance-summary.json'), `${JSON.stringify({ stages: [...stages], summary }, null, 2)}\n`);
-process.exit(failed.length === 0 && ran.length > 0 ? 0 : 1);
+process.exit((values.partial ? ran.length > 0 && !missing && failed.length === 0 : completed(summary.map(s => s.status))) ? 0 : 1);
