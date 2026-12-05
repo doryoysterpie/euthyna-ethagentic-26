@@ -1,50 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { RecordDomain } from '@euthyna/shared';
 import { handleDeliver, handleQuote, type ProviderServiceDeps } from '../src/provider/service.ts';
 import { migrateProviderStore } from '../src/provider/store.ts';
 import type { Pinned } from '../src/config.ts';
 import { openStore } from '../src/store.ts';
 import { WireError } from '../src/records/wire.ts';
 import { checkRelease, parseReleaseBody } from '../src/vault/release-checks.ts';
-import { seedRoutes } from '../src/vault/routes.ts';
-import { migrateVaultStore } from '../src/vault/schema.ts';
-
-const evidence = new URL('../../../packages/verifier/test/fixtures/sepolia/', import.meta.url);
-function read(name: string) {
-  return JSON.parse(readFileSync(new URL(name, evidence), 'utf8'));
-}
-
-function recordedRelease(name: string) {
-  const { domain, openings, records } = read(name);
-  const manifest = read('manifest.json');
-  const provider = (key: 'alpha' | 'beta') => ({
-    signer: manifest.providers[key].signer, payout: manifest.providers[key].payoutRecipient,
-  });
-  const pinned: Pinned = {
-    bankAuthority: manifest.bankAuthority, releaseAuthority: manifest.releaseAuthority, buyerAgent: manifest.buyerAgent,
-    providers: { alpha: provider('alpha'), beta: provider('beta') },
-  };
-  const db = openStore(':memory:');
-  migrateVaultStore(db);
-  seedRoutes(db, Object.entries(pinned.providers).map(([key, p]) => ({
-    providerSigner: p.signer, payoutAddress: p.payout, baseUrl: 'http://' + key,
-  })));
-  const orderId: string = records.mandate.message.orderId;
-  const allowed = { names: openings.mandate.allowedNames, mandatePolicySalt: openings.mandate.mandatePolicySalt };
-  db.prepare(
-    'INSERT INTO mandates (order_id, mandate_hash, mandate_json, allowed_fields, invoice_json, salts_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(
-    orderId.toLowerCase(), records.acceptance.message.mandateHash, JSON.stringify(records.mandate),
-    JSON.stringify(allowed), '{}', '{}', 0,
-  );
-  const selected = records.acceptance.message.payoutRecipient.toLowerCase() === pinned.providers.alpha.payout.toLowerCase()
-    ? openings.alpha : openings.beta;
-  const body = { mandate: records.mandate, quotes: [records.alpha, records.beta], acceptance: records.acceptance,
-    releaseRequest: records.releaseRequest, requestedFields: selected.requiredNames, quoteFieldsSalt: selected.quoteFieldsSalt };
-  return { ctx: { db, domain: domain as RecordDomain, pinned }, body, orderId, ack: records.deliveryAck.message };
-}
+import { recordedRelease, readPublicEvidence } from './recorded-release.ts';
 
 for (const name of ['order1.json', 'order4.json']) {
   test('release verifies the recorded opening and identifiers in ' + name, t => {
@@ -88,9 +50,10 @@ test('provider quote and delivery require the pinned buyer before writing a reco
   assert.deepEqual(JSON.parse(handleDeliver(deps, delivery).body), { code: 'NOT_OUR_QUOTE' });
   const other = dependencies(wrong);
   const responses = [handleQuote(other, body), handleDeliver(other, delivery)];
-  assert.deepEqual(responses.map(r => [r.status, JSON.parse(r.body).code]), [
-    [403, 'BINDING_MISMATCH'], [403, 'BINDING_MISMATCH'],
-  ], 'provider accepted a different pinned buyer');
+  for (const result of responses) {
+    assert.ok(result.status === 403 && result.body === JSON.stringify({ code: 'BINDING_MISMATCH' }),
+      'different pinned buyer must return only its refusal code');
+  }
   assert.equal(providerDb.prepare('SELECT COUNT(*) AS count FROM deliveries').get()?.count, 0);
   assert.equal(providerDb.prepare('SELECT COUNT(*) AS count FROM quotes').get()?.count, 0);
 });
@@ -117,7 +80,7 @@ test('release parsing identifies the malformed input before record validation', 
 test('release verifies each record signature, including both quotes', t => {
   const { ctx, body } = recordedRelease('order1.json');
   t.after(() => ctx.db.close());
-  const other = read('order4.json').records;
+  const other = readPublicEvidence('order4.json').records;
   const inputs = [
     { ...body, mandate: { ...body.mandate, signature: other.mandate.signature } },
     { ...body, acceptance: { ...body.acceptance, signature: other.acceptance.signature } },
@@ -145,7 +108,7 @@ test('release requires the stored mandate and its digest', t => {
 test('release binds the pinned signer set, selected quotes and signed request', t => {
   const { ctx, body } = recordedRelease('order1.json');
   t.after(() => ctx.db.close());
-  const other = read('order4.json').records;
+  const other = readPublicEvidence('order4.json').records;
   const pins = { ...ctx.pinned, providers: { ...ctx.pinned.providers, alpha: ctx.pinned.providers.beta } };
   const inputs = [
     checkRelease({ ...ctx, pinned: pins }, body),
@@ -162,7 +125,7 @@ test('release checks the field opening, the stored allowlist and the payment rou
   const { ctx, body, orderId } = recordedRelease('order1.json');
   t.after(() => ctx.db.close());
   const bad = [
-    { ...body, quoteFieldsSalt: read('order4.json').openings.alpha.quoteFieldsSalt },
+    { ...body, quoteFieldsSalt: readPublicEvidence('order4.json').openings.alpha.quoteFieldsSalt },
     { ...body, requestedFields: [...body.requestedFields, body.requestedFields[0]] },
     { ...body, requestedFields: [...body.requestedFields, 'unknown'] },
   ];
@@ -170,7 +133,7 @@ test('release checks the field opening, the stored allowlist and the payment rou
     const r = checkRelease(ctx, input);
     assert.ok(!r.ok && r.code === 'OPENING_MISMATCH', 'mismatched opening accepted');
   }
-  const stored = read('order1.json').openings.mandate;
+  const stored = readPublicEvidence('order1.json').openings.mandate;
   const update = ctx.db.prepare('UPDATE mandates SET allowed_fields = ? WHERE order_id = ?');
   update.run(JSON.stringify({ names: [body.requestedFields[0]], mandatePolicySalt: stored.mandatePolicySalt }), orderId);
   const denied = checkRelease(ctx, body);
