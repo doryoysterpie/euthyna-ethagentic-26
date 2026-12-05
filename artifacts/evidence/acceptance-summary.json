@@ -480,6 +480,39 @@
       ]
     },
     {
+      "case": "T9b",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T9b",
+          "part": "test \"T9b: receipt response lost: the identical retry returns the stored receipt byte for byte and contacts no provider; one delivery, one check, one payment\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T9c",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T9c",
+          "part": "test \"T9c: /verify response lost: the retry returns the stored result byte for byte and the check counter reads 1; one delivery, one payment\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T9d",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T9d",
+          "part": "test \"T9d: the first /deliver never reaches the provider and the mandate expires: the resend is refused 403 MANDATE_EXPIRED, no field byte, row RESERVED, no payment\"",
+          "ok": true
+        }
+      ]
+    },
+    {
       "case": "T10a",
       "status": "PASS",
       "parts": [

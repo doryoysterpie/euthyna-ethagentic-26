@@ -1,4 +1,4 @@
-$ node apps/services/scripts/acceptance.ts --out /tmp/q8codex/audit27.CrQk6O
+$ node apps/services/scripts/acceptance.ts --out /tmp/q8codex/audit31.tiNkiK
 PASS    T1
 PASS    T2
 PASS    T3
@@ -22,6 +22,9 @@ PASS    T8b
 PASS    T8c
 PASS    T8d
 PASS    T9a
+PASS    T9b
+PASS    T9c
+PASS    T9d
 PASS    T10a
 PASS    T10b
 PASS    T10c
@@ -32,5 +35,5 @@ PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
 PASS    T9a-overlap
-service tests: tests 614, pass 614, fail 0
-acceptance: 31 cases run, 31 pass, 0 fail, 0 not run
+service tests: tests 617, pass 617, fail 0
+acceptance: 34 cases run, 34 pass, 0 fail, 0 not run

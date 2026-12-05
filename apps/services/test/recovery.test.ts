@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import type { Hex } from 'viem';
+import { zeroHash, type Hex } from 'viem';
 import { localDevAccount } from '../src/chain/contracts.ts';
 import type { WireAuditBundle } from '../src/buyer/flow.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
@@ -156,10 +156,14 @@ test('T9b: receipt response lost: the identical retry returns the stored receipt
 
   const { receipt, ack } = JSON.parse(retry.text) as { receipt: unknown; ack: unknown };
   const checksBefore = checkCount(w.providerDb.beta);
-  const v = await w.call(`${w.urls.beta}/verify`, 'POST', { receipt });
-  assert.equal(v.status, 200);
-  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n);
-  assert.equal(await settleOnce(o, receipt, ack, JSON.parse(v.text)), o.qb.quote.message.fee);
+  const firstVerify = await call(`${beta.url}/verify`, { receipt });
+  const retryVerify = await call(`${beta.url}/verify`, { receipt });
+  assert.ok(firstVerify !== 'lost' && firstVerify.status === 200, 'first verification failed');
+  assert.ok(retryVerify !== 'lost' && retryVerify.status === 200, 'verification retry failed');
+  assert.equal(toBeta(atRetry, 'POST /verify'), 2, 'verification requests');
+  assert.ok(retryVerify.text === firstVerify.text, 'stored verification bytes differ');
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n, 'one provider check');
+  assert.equal(await settleOnce(o, receipt, ack, JSON.parse(retryVerify.text)), o.qb.quote.message.fee);
   assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
 });
 
@@ -212,6 +216,12 @@ test('T9d: the first /deliver never reaches the provider and the mandate expires
     const row = readReservation(w.vaultDb, o.orderId);
     assert.equal(row?.state, 'RESERVED');
     assert.ok(row?.receiptJson === null, 'no receipt, so nothing to settle');
+    await assert.rejects(
+      settleOnce(o, row.receiptJson, row.ackJson, {
+        result: null, opening: { verdictCode: 0, resultOutcomeSalt: zeroHash },
+      }),
+      { message: 'ReleaseReceipt: not a signed record' },
+    );
     assert.equal(await chain.balanceOf(payout), balanceBefore, 'no payment');
   } finally {
     w.clock.advance(-advance);
