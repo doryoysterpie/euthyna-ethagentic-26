@@ -12,7 +12,9 @@
     "test:keys": "pnpm --filter @euthyna/services exec node scripts/key-tests.ts",
     "keys:generate": "node apps/services/scripts/generate-keys.ts",
     "stack:up": "sh docker/up.sh",
-    "check:isolation": "sh docker/check-isolation.sh"
+    "check:isolation": "sh docker/check-isolation.sh",
+    "prepare": "node -e \"if (require('node:fs').existsSync('.git')) require('node:child_process').execFileSync('git', ['config','--local','core.hooksPath','.githooks'])\"",
+    "evidence:freeze": "node apps/services/scripts/freeze-evidence.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
