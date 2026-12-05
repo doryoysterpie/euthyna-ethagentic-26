@@ -3,17 +3,17 @@
   "settlementVault": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
   "mockUSDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
   "paymentTokenDecimals": 6,
-  "bankAuthority": "0x9C8EEA21815C5A34108ab863299Dae40a2C573Bd",
-  "releaseAuthority": "0x24b8d5D762ea9E2D104392Caf741f14441AA03d6",
-  "buyerAgent": "0xF7263F5bCF23Af3fEdBb30790163D93985408fF9",
+  "bankAuthority": "0x50Dbc3bD34cD7B601995Edcb960dfb9C4baBb96a",
+  "releaseAuthority": "0xE367C076D29ef02cC88c435581b81a94A749023C",
+  "buyerAgent": "0x93cF00dD3702D1e1Ac0a177AC2dd2Db713b88901",
   "providers": {
     "alpha": {
-      "signer": "0xEE98A3C32f63A48d66B3f6Ba6C874377A8631E67",
-      "payoutRecipient": "0x74C343A2adeF6E6c8be7916d71Ae2d7583F794B6"
+      "signer": "0x1D386F9658DE1F23216F47fF7c459f92cEfd1F8D",
+      "payoutRecipient": "0x16CB67930408e0bc463d57084203e888F5e99205"
     },
     "beta": {
-      "signer": "0x44D829B07568595B087Aa4C367582144Bdb71fD8",
-      "payoutRecipient": "0x6a23FfAf338c9FA70358537D0b0704388cc5db8E"
+      "signer": "0x6357647EED6ea9C349F14137E0696e42DfB82F14",
+      "payoutRecipient": "0xBe34cfd66Bb8c0eB578e26620ca3a1CA2f109e02"
     }
   }
 }
