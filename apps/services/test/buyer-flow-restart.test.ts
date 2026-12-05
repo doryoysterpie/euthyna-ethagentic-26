@@ -76,7 +76,7 @@ function buyer(env: NodeJS.ProcessEnv, orderId: string) {
   return { child, done };
 }
 
-test('an order runner killed after its release reserved the order replays the same bytes on restart, asks for no new quote and settles', async () => {
+test('an order runner killed after its release reserved the order replays the same bytes on restart, asks for no new quote and reaches SETTLEABLE with the bank status CHECK_MATCHED', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const dir = mkdtempSync(join(tmpdir(), 'buyer-flow-restart-'));
