@@ -10,10 +10,10 @@ import { invoiceFields } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { CheckFailure } from '../src/buyer/checks.ts';
-import { runOrder, type BuyerDeps } from '../src/buyer/flow.ts';
+import { BuyerError, runOrder, type BuyerDeps } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
-import { parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
@@ -344,5 +344,97 @@ test('a mandate answer with a non-200 status is refused by its status even when 
     assert.equal(quoteRows(), before, 'a quote was asked for');
   } finally {
     p.server.close();
+  }
+});
+
+test('a buyer clock one second behind the quotes: TIME_ORDER before anything is stored or sent, and a later run with the clock in step settles', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    const d = depsFor({ vault: pv.url });
+    const behind = { ...d, clock: { nowSeconds: () => w.clock.nowSeconds() - 1n } };
+    await refused(runOrder(behind, orderId as Hex), 'TIME_ORDER', 'quotedAt <= acceptedAt');
+    assert.equal(storedReleases(d), 0, 'a body that fails the time order was stored');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
+    const out = await runOrder(d, orderId as Hex);
+    assert.equal(out.outcome, 'SETTLEABLE');
+  } finally {
+    pv.server.close();
+  }
+});
+
+/** A vault proxy that replaces the bank's 200 answer to the forwarded result. */
+async function bankAnswers(change: (body: { orderId: string; status: string }) => object) {
+  return proxy(w.urls.vault, (s, a) => (s.method === 'POST' && /^\/orders\/[^/]+\/result$/.test(s.url) && a.status === 200 ? JSON.stringify(change(JSON.parse(a.text))) : undefined));
+}
+
+for (const [what, change, code, subject] of [
+  ['an empty object', () => ({}), 'LINK_MISMATCH', 'bank.orderId'],
+  ['the status for the other verdict', (b: { orderId: string; status: string }) => ({ ...b, status: b.status === 'CHECK_MATCHED' ? 'HOLD_FOR_MANUAL_CALLBACK' : 'CHECK_MATCHED' }), 'STATUS_MISMATCH', 'bank.status'],
+  ['another order', (b: { orderId: string; status: string }) => ({ ...b, orderId: `0x${'2'.repeat(64)}` }), 'LINK_MISMATCH', 'bank.orderId'],
+] as const) {
+  test(`a bank answer to the result that holds ${what}: ${code}, no SETTLEABLE outcome`, async () => {
+    setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+    setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+    const pv = await bankAnswers(change);
+    try {
+      const { orderId } = w.newOrder();
+      await refused(runOrder(depsFor({ vault: pv.url }), orderId as Hex), code, subject);
+      assert.equal(posts(pv.seen, /\/result$/), 1, 'the result was not forwarded');
+    } finally {
+      pv.server.close();
+    }
+  });
+}
+
+/** Rewrites the stored body: `change` edits the acceptance message, which the buyer re-signs, and the request is re-signed to match it unless `keepRequest`. */
+function restore(d: BuyerDeps, orderId: Hex, change: (a: Record<string, unknown>) => object, keepRequest = false): void {
+  const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
+  const body = JSON.parse(row.body) as { acceptance: unknown; releaseRequest: unknown };
+  const acceptance = parseSigned('OrderAcceptance', body.acceptance);
+  const message = { ...acceptance.message, ...change(acceptance.message as unknown as Record<string, unknown>) } as typeof acceptance.message;
+  body.acceptance = signedToWire('OrderAcceptance', signRecord(w.domain, 'OrderAcceptance', message, w.keys.buyer));
+  if (!keepRequest) {
+    const request = parseSigned('ReleaseRequest', body.releaseRequest);
+    body.releaseRequest = signedToWire('ReleaseRequest', signRecord(w.domain, 'ReleaseRequest', { ...request.message, acceptanceHash: digestOf(w.domain, 'OrderAcceptance', message) }, w.keys.buyer));
+  }
+  d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(JSON.stringify(body), orderId.toLowerCase());
+}
+
+test('a restart whose stored acceptance, signed by the buyer, carries another considered-quotes root: LINK_MISMATCH, the stored body is not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  restore(d, orderId, () => ({ consideredQuotesRoot: `0x${'3'.repeat(64)}` }));
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'LINK_MISMATCH', 'acceptance.consideredQuotesRoot');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
+  }
+});
+
+test('a restart whose stored request, signed by the buyer, names another acceptance: LINK_MISMATCH, the stored body is not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  restore(d, orderId, (a) => ({ acceptedAt: (a.acceptedAt as bigint) + 1n }), true);
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
+  }
+});
+
+test('a body stored without its context, as scripts/smoke-release.ts stores one, is refused and not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  d.store.prepare('DELETE FROM release_context WHERE order_id = ?').run(orderId.toLowerCase());
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await assert.rejects(runOrder({ ...d, vaultUrl: pv.url }, orderId), (err: unknown) => err instanceof BuyerError && /stored for this order without its context/.test(err.message));
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
   }
 });
