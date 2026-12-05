@@ -9,8 +9,13 @@ import { checkStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 
 const MARKER = 'strict-json-marker';
 
-for (const text of ['{}', '[]', '"x"', '0', '-1', '1.5', '6150.25', 'true', 'false', 'null', ' { "a" : [ 1 , { "b" : null } ] , "c" : "d" } ', '{"a":{"a":1},"b":[{"a":2},{"a":3}]}', '9007199254740991', '-9007199254740991']) {
-  test(`${text.trim()} passes`, () => {
+for (const [what, text] of [
+  ['an empty object', '{}'], ['an empty array', '[]'], ['a string', '"x"'], ['zero', '0'], ['a negative integer', '-1'],
+  ['a fraction', '1.5'], ['a fraction with two places', '2.25'], ['true', 'true'], ['false', 'false'], ['null', 'null'],
+  ['nested values with spaces', ' { "a" : [ 1 , { "b" : null } ] , "c" : "d" } '], ['one name at several depths', '{"a":{"a":1},"b":[{"a":2},{"a":3}]}'],
+  ['2^53 - 1', '9007199254740991'], ['-(2^53 - 1)', '-9007199254740991'],
+] as const) {
+  test(`${what} passes`, () => {
     assert.doesNotThrow(() => checkStrictJson(text));
   });
 }
@@ -25,6 +30,12 @@ for (const [what, text, kind] of [
   ['-(2^53), which reads back as written', `{"${MARKER}":-9007199254740992}`, 'inexact number'],
   ['1000000000000000100, whose double is written 1000000000000000100', `{"${MARKER}":1000000000000000100}`, 'inexact number'],
   ['an exponent', `{"${MARKER}":1e3}`, 'inexact number'],
+  ['1e+23, the text JavaScript writes for its value', `{"${MARKER}":1e+23}`, 'inexact number'],
+  ['-1e+23, the text JavaScript writes for its value', `{"${MARKER}":-1e+23}`, 'inexact number'],
+  ['1.0e3, a fraction with an exponent', `{"${MARKER}":1.0e3}`, 'inexact number'],
+  ['1E2, an exponent written with a capital', `{"${MARKER}":1E2}`, 'inexact number'],
+  ['5e-324, the text JavaScript writes for its value', `{"${MARKER}":5e-324}`, 'inexact number'],
+  ['a leading zero', `{"${MARKER}":0100}`, 'malformed'],
   ['a negative zero', `{"${MARKER}":-0}`, 'inexact number'],
   ['a number in an array, after an exact one', `{"${MARKER}":[1,2.0]}`, 'inexact number'],
   ['a trailing comma', `{"${MARKER}":1,}`, 'malformed'],

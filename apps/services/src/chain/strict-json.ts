@@ -1,9 +1,10 @@
 // A strict pass over JSON text, run before JSON.parse, which keeps only the last of two members with
 // one name and reads a number's text as the nearest double. The pass reads every member and every
-// number as written: it refuses an object holding a member name twice, at any depth, and a number
-// whose text is not the text JavaScript writes for the value it reads as (a trailing zero,
-// an exponent), or an integer whose exact value, read from its digits, lies outside
-// -(2^53 - 1)..2^53 - 1. Its errors name the kind of fault, never the text.
+// number as written: it refuses an object holding a member name twice, at any depth, and any number
+// written with an exponent. An integer is accepted only as the token -?(0|[1-9][0-9]*) whose exact
+// value, read from its digits, lies within -(2^53 - 1)..2^53 - 1; a fraction only where its text is
+// the text JavaScript writes for the value it reads as (no trailing zero). Its errors name the kind of
+// fault, never the text.
 
 export class StrictJsonError extends Error {
   readonly kind: 'malformed' | 'duplicate member' | 'inexact number';
@@ -14,7 +15,8 @@ export class StrictJsonError extends Error {
 }
 
 const WS = new Set([' ', '\t', '\n', '\r']);
-const INTEGER = /^-?[0-9]+$/;
+const INTEGER = /^-?(?:0|[1-9][0-9]*)$/;
+const FRACTION = /^-?(?:0|[1-9][0-9]*)\.[0-9]+$/;
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const STRING = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
@@ -93,8 +95,9 @@ export function checkStrictJson(text: string): void {
     if (c === 'f') return literal('false');
     if (c === 'n') return literal('null');
     const n = token(NUMBER);
-    if (JSON.stringify(Number(n)) !== n) fail('inexact number');
-    if (INTEGER.test(n) && (BigInt(n) > SAFE || BigInt(n) < -SAFE)) fail('inexact number');
+    if (INTEGER.test(n)) {
+      if (n === '-0' || BigInt(n) > SAFE || BigInt(n) < -SAFE) fail('inexact number');
+    } else if (!FRACTION.test(n) || JSON.stringify(Number(n)) !== n) fail('inexact number');
   };
   value(0);
   space();
