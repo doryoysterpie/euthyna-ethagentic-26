@@ -4,3 +4,5 @@
 packages:
   - "apps/services"
   - "packages/shared"
+overrides:
+  ws@8.21.0: 8.23.0
