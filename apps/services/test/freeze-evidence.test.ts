@@ -142,7 +142,8 @@ test('a late digest failure preserves the published index and files', () => {
     require('node:module').syncBuiltinESMExports();`);
   const r = freeze(s, { NODE_OPTIONS: '--require=' + preload });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /file written differs/);
+  assert.match(r.stderr, /^Error: order1-beta-match-settled\.calldata\.json: the file written differs from its source$/m,
+    'short copy did not identify the affected file');
   untouched(s);
 });
 
@@ -296,6 +297,25 @@ for (const kind of ['missing', 'directory', 'empty'] as const) {
     untouched(s);
   });
 }
+
+test('the index lists every published payload once with its network and source', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'valid evidence was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8')) as {
+    files: { file: string; network: string; chainId: number; source: string }[];
+  };
+  const payloads = readdirSync(s.to).filter(name => name !== 'INDEX.json').sort();
+  assert.ok(payloads.includes('forge-test-vv.txt'), 'forge transcript missing');
+  assert.deepEqual(index.files.map(entry => entry.file).sort(), payloads, 'index differs from published files');
+  for (const entry of index.files) {
+    assert.ok(entry.network === 'local-anvil' && entry.chainId === 31337, 'index network differs');
+    assert.ok(typeof entry.source === 'string' && entry.source.length > 0, 'index source missing');
+  }
+  assert.equal(index.files.find(entry => entry.file === 'forge-test-vv.txt')?.source, 'forge test -vv',
+    'forge transcript source differs');
+});
 
 for (const [label, marker] of [
   ['macOS path', ['', 'Users', 'fixture', 'file'].join('/')],
