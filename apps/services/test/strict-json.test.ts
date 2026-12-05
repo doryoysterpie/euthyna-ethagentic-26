@@ -1,6 +1,7 @@
 // The strict JSON pass reads every member and every number as written: a member name held twice at
 // any depth, however it is escaped, and a number whose text is not the text JavaScript writes for its
-// value are refused, as is text that is not one JSON value. Its message names the kind of fault only.
+// value are refused, as is an integer outside -(2^53 - 1)..2^53 - 1 even where its text reads back as
+// written, and text that is not one JSON value. Its message names the kind of fault only.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,7 +9,7 @@ import { checkStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 
 const MARKER = 'strict-json-marker';
 
-for (const text of ['{}', '[]', '"x"', '0', '-1', '1.5', '6150.25', 'true', 'false', 'null', ' { "a" : [ 1 , { "b" : null } ] , "c" : "d" } ', '{"a":{"a":1},"b":[{"a":2},{"a":3}]}', '9007199254740991']) {
+for (const text of ['{}', '[]', '"x"', '0', '-1', '1.5', '6150.25', 'true', 'false', 'null', ' { "a" : [ 1 , { "b" : null } ] , "c" : "d" } ', '{"a":{"a":1},"b":[{"a":2},{"a":3}]}', '9007199254740991', '-9007199254740991']) {
   test(`${text.trim()} passes`, () => {
     assert.doesNotThrow(() => checkStrictJson(text));
   });
@@ -20,6 +21,9 @@ for (const [what, text, kind] of [
   ['a member name held twice, once written with an escape', `{"ab":1,"a\\u0062":2,"${MARKER}":0}`, 'duplicate member'],
   ['a trailing zero', `{"${MARKER}":3000.50}`, 'inexact number'],
   ['an integer beyond 2^53', `{"${MARKER}":9007199254740993}`, 'inexact number'],
+  ['2^53, which reads back as written', `{"${MARKER}":9007199254740992}`, 'inexact number'],
+  ['-(2^53), which reads back as written', `{"${MARKER}":-9007199254740992}`, 'inexact number'],
+  ['1000000000000000100, whose double is written 1000000000000000100', `{"${MARKER}":1000000000000000100}`, 'inexact number'],
   ['an exponent', `{"${MARKER}":1e3}`, 'inexact number'],
   ['a negative zero', `{"${MARKER}":-0}`, 'inexact number'],
   ['a number in an array, after an exact one', `{"${MARKER}":[1,2.0]}`, 'inexact number'],
