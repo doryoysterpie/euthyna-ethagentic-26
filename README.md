@@ -40,10 +40,10 @@ With Anvil running on port 8545:
 nvm use
 pnpm install
 pnpm keys:generate
-pnpm test
 pnpm --filter @euthyna/shared build
-pnpm --filter @euthyna/verifier build
 (cd contracts && forge soldeer install && forge build)
+node apps/services/scripts/build-verifier.ts
+pnpm test
 export EUTHYNA_DEPLOYMENT_DIR="$(node apps/services/scripts/deploy-local.ts)"
 docker compose build
 pnpm stack:up
@@ -51,7 +51,7 @@ pnpm check:isolation
 docker compose down -v
 ```
 
-`deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. It refuses a path that already exists, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `chain.env`, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. The order runner takes the same directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+`deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. It refuses a path that already exists, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `chain.env`, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. Compose mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host. The order runner takes the same deployment directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`.
 
 `pnpm check:isolation` checks the running stack in this order:
 
