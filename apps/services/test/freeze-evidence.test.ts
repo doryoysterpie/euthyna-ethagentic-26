@@ -114,6 +114,20 @@ test('a good run writes each indexed file exactly as its source and indexes its 
   assert.equal(readFileSync(join(s.to, 'forge-test-vv.txt'), 'utf8'), 'all forge tests\n');
 });
 
+test('the isolation transcript preserves checks without container filenames', () => {
+  const s = setUp();
+  const lines = [
+    'PASS  buyer-agent opening /data/vault/vault.sqlite fails with EACCES',
+    'PASS  image: /usr/local/bin/node holds PEM private-key header text with no key body',
+    'PASS  image: /usr/lib/libsample.so holds 2 PEM key blocks installed by Debian package sample, not a service credential',
+  ];
+  writeFileSync(join(s.from, 'check-isolation.txt'), lines.join('\n'));
+  assert.equal(freeze(s).status, 0, 'container paths prevented publication');
+  const saved = readFileSync(join(s.to, 'check-isolation.txt'), 'utf8');
+  assert.equal(saved, lines.join('\n').replace('/data/vault/vault.sqlite', '<VAULT_STORE>')
+    .replace('/usr/local/bin/node', '<IMAGE_FILE>').replace('/usr/lib/libsample.so', '<IMAGE_FILE>'));
+});
+
 for (const kind of ['missing bundle', 'missing cache', 'missing outage result', 'empty log', 'truncated log', 'missing case', 'stale part']) {
   test(`freeze refuses ${kind} and preserves the previous directory`, () => {
     const s = setUp();

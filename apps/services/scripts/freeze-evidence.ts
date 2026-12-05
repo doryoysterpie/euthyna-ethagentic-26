@@ -151,7 +151,11 @@ function fill() {
   text('pnpm-test-acceptance.txt', 'pnpm test:acceptance', transcript);
   copy('acceptance-summary.json', join(from, 'acceptance-summary.json'));
   const isolation = join(from, 'check-isolation.txt');
-  const isolationText = scrubOutput(readFileSync(isolation, 'utf8'), repoRoot);
+  const isolationText = scrubOutput(readFileSync(isolation, 'utf8'), repoRoot)
+    .replace(/^PASS  buyer-agent opening \/data\/vault\/vault\.sqlite fails with EACCES$/gm,
+      'PASS  buyer-agent opening <VAULT_STORE> fails with EACCES')
+    .replace(/^PASS  image: \/[^\r\n]+?(?= holds (?:PEM private-key header text|\d+ PEM key blocks installed by Debian package))/gm,
+      'PASS  image: <IMAGE_FILE>');
   if (!isolationText.trim()) throw new Error('empty isolation transcript');
   text('check-isolation.txt', rel(isolation), isolationText);
   if (files.length !== requiredEvidence.length || !requiredEvidence.every(name => files.some(f => f.file === name))) {
