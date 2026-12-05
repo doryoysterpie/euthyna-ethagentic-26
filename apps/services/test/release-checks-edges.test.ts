@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { commitFieldSet, type FieldName } from '@euthyna/shared';
 import type { Hex } from 'viem';
-import { checkRelease } from '../src/vault/release-checks.ts';
-import { digestOf } from '../src/records/wire.ts';
+import { checkRelease, parseReleaseBody } from '../src/vault/release-checks.ts';
+import { digestOf, WireError } from '../src/records/wire.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -121,4 +121,20 @@ test('the selected quote count must match its otherwise valid field opening', as
   const quotes = [o.qa.quote, quote];
   const acceptance = w.accept(o.mandate, quote, quotes);
   assert.equal(code(o.body(acceptance, undefined, quotes)), '403 FIELD_SET_MISMATCH', 'wrong field count was accepted');
+});
+
+test('release parsing refuses non-string and padded quote salts with the wire error', async () => {
+  const { body } = await betaParts();
+  const valid = body();
+  const salt = valid.quoteFieldsSalt;
+  for (const malformed of [[salt], 'x' + salt, salt + 'x']) {
+    let error: unknown;
+    try {
+      parseReleaseBody({ ...valid, quoteFieldsSalt: malformed });
+    } catch (caught) {
+      error = caught;
+    }
+    assert.ok(error instanceof WireError && error.message === 'quoteFieldsSalt must be bytes32',
+      'invalid salt missed its wire error');
+  }
 });
