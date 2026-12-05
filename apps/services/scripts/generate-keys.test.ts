@@ -488,8 +488,10 @@ test('umask 077 preserves the documented file modes', withRoot((root) => {
   assertComplete(root);
 }));
 
-test('rendered Compose maps each service to its distinct required key file; the only optional file is the shared chain.env', withRoot((root) => {
-  const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8' });
+/** Renders Compose in `root` with every COMPOSE_ variable cleared, and checks each service's env files. */
+function assertKeyFiles(root: string): void {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('COMPOSE_')));
+  const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8', env });
   assert.equal(r.status, 0);
   const services = JSON.parse(r.stdout).services;
   for (const role of ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']) {
@@ -498,6 +500,22 @@ test('rendered Compose maps each service to its distinct required key file; the 
     assert.deepEqual(files.map((file: {path: string; required?: boolean}) => [file.path, file.required ?? true]), [
       [join(docker, 'domain.env'), true], [join(docker, 'chain.env'), false], [join(docker, 'secrets', role + '.env'), true],
     ]);
+  }
+}
+
+test('rendered Compose maps each service to its distinct required key file; the only optional file is the shared chain.env', withRoot((root) => {
+  assertKeyFiles(root);
+}));
+
+test('the rendered Compose check ignores a COMPOSE_FILE in the environment that adds an env file', withRoot((root) => {
+  writeFileSync(join(root, 'compose-extra.yml'), 'services:\n  vault-release:\n    env_file:\n      - path: docker/extra.env\n        required: false\n');
+  const saved = process.env.COMPOSE_FILE;
+  process.env.COMPOSE_FILE = 'docker-compose.yml:compose-extra.yml';
+  try {
+    assertKeyFiles(root);
+  } finally {
+    if (saved === undefined) delete process.env.COMPOSE_FILE;
+    else process.env.COMPOSE_FILE = saved;
   }
 }));
 
