@@ -27,11 +27,24 @@ import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 
 const servicesDir = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(servicesDir, '..', '..');
-const { values } = parseArgs({ options: { live: { type: 'boolean', default: false }, out: { type: 'string' } } });
+const { values } = parseArgs({ options: { live: { type: 'boolean', default: false }, out: { type: 'string' }, replay: { type: 'boolean' } } });
 const mode = values.live ? 'live' : 'fork';
 const outDir = resolve(values.out ?? join(servicesDir, 'out', `sepolia-${mode}`));
 const contractsDir = resolve(process.env.CONTRACTS_DIR ?? join(repoRoot, 'contracts'));
 const verifyctl = resolve(process.env.VERIFYCTL ?? join(repoRoot, 'packages', 'verifier', 'bin', 'verifyctl.js'));
+if (values.replay) {
+  if (values.live) throw new Error('choose one rehearsal mode');
+  const upstream = process.env.FORK_RPC_URL;
+  if (!upstream) throw new Error('FORK_RPC_URL is required');
+  const { replayFork, ReplayError } = await import('./sepolia-fork-replay.ts');
+  try {
+    await replayFork(upstream, join(repoRoot, 'apps/web/public/evidence'), verifyctl, outDir);
+  } catch (error) {
+    console.error(error instanceof ReplayError ? error.message : 'fork rehearsal failed');
+    process.exit(1);
+  }
+  process.exit(0);
+}
 const project = process.env.COMPOSE_PROJECT_NAME ?? 'euthyna-lane-a';
 const image = process.env.EUTHYNA_IMAGE ?? 'euthyna-services:lane-a';
 if (project === 'euthyna') throw new Error('this run does not use the compose project `euthyna`');
