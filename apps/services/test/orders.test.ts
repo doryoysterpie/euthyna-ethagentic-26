@@ -53,5 +53,5 @@ test('policy and invoice input is validated', () => {
   assert.throws(() => parseBankPolicy({ allowedFields: ['vendor_id'], maxFee: 5, mandateTtlSeconds: 1 }));
   const { vendor_id: _v, ...missing } = fixture.invoice;
   assert.throws(() => parseInvoice(missing), /vendor_id/);
-  assert.throws(() => parseInvoice({ ...fixture.invoice, extra: 'x' }), /unknown fields/);
+  assert.throws(() => parseInvoice({ ...fixture.invoice, R6_MARKER: 'x' }), (err: unknown) => err instanceof Error && err.message === 'invoice has an unknown field');
 });

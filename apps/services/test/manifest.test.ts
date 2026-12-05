@@ -28,3 +28,19 @@ for (const [label, change] of [
     assert.throws(() => parseManifest({ ...manifest, ...change }));
   });
 }
+
+test('a manifest holding a key twice, or an unknown key, is refused by a fixed message that names neither key nor position', () => {
+  const MARKER = 'R6_MARKER';
+  const messageOf = (raw: unknown) => {
+    try {
+      parseManifest(raw);
+      return undefined;
+    } catch (err) {
+      return (err as Error).message;
+    }
+  };
+  const text = JSON.stringify(manifest).replace(/^\{/, `{"${MARKER}":1,"${MARKER}":2,`);
+  assert.equal(messageOf(text), 'JSON key held twice with different values');
+  assert.equal(messageOf({ ...manifest, [MARKER]: 1 }), 'manifest: unknown key');
+  assert.equal(messageOf(`{"${MARKER}":`), 'Malformed JSON');
+});

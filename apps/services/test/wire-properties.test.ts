@@ -68,7 +68,7 @@ test('any key outside the record type is refused, including __proto__ and constr
     fc.pre(!fieldsOf(name).some((f) => f.name === k));
     const raw = { ...message };
     Object.defineProperty(raw, k, { value: v, enumerable: true, configurable: true, writable: true });
-    refuses(() => parseMessage(name, raw), /unknown fields/);
+    assert.throws(() => parseMessage(name, raw), (err: unknown) => err instanceof WireError && err.message === `${name}: unknown field`);
   }), RUNS);
 });
 

@@ -72,8 +72,8 @@ export function parseInvoice(raw: unknown): Invoice {
       throw new Error(`invoice.${name} must be a non-empty string`);
     }
   }
-  const extra = Object.keys(obj).filter((k) => !isFieldName(k));
-  if (extra.length > 0) throw new Error(`invoice has unknown fields: ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message does not name it.
+  if (Object.keys(obj).some((k) => !isFieldName(k))) throw new Error('invoice has an unknown field');
   return obj as unknown as Invoice;
 }
 
