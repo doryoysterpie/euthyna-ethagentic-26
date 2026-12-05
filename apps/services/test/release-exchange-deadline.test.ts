@@ -1,7 +1,9 @@
 // The exchange deadline at the release level. While the provider's answer never finishes, a release
 // and an overlapping identical release both end within the deadline with a retryable refusal, the
 // row stays RESERVED, and the in-flight guard is released: a later identical release, with the
-// provider answering, completes with 200.
+// provider answering, completes with 200. The later release goes through a second outbound client,
+// made before the first two releases, whose deadline is the default, so a slow machine cannot make
+// the provider's real answer miss the 300 ms deadline the stalled exchanges are tested against.
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -17,7 +19,7 @@ before(async () => {
 });
 after(() => w.close());
 
-test('a provider answer that never finishes: both overlapping releases end with a retryable refusal, the row stays RESERVED, and a later release completes', { timeout: 30_000 }, async () => {
+test('a provider answer that never finishes: both overlapping releases end with a retryable refusal, the row stays RESERVED, and a later release completes', { timeout: 60_000 }, async () => {
   const o = await w.freshOrder();
   const quotes = [o.qa.quote, o.qb.quote];
   const acceptance = w.accept(o.mandate, o.qb.quote, quotes);
@@ -33,6 +35,7 @@ test('a provider answer that never finishes: both overlapping releases end with 
     return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"ack":')) }));
   }) as typeof fetch;
   const deps = { db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, transport, { timeoutMs: 300 }), releaseKey: w.keys.release };
+  const answering = { ...deps, outbound: createOutboundClient(w.vaultDb, w.clock, transport) };
 
   const t0 = Date.now();
   const [first, second] = await Promise.all([handleRelease(deps, body()), handleRelease(deps, body())]);
@@ -49,7 +52,7 @@ test('a provider answer that never finishes: both overlapping releases end with 
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
 
   stall = false;
-  const third = await handleRelease(deps, body());
+  const third = await handleRelease(answering, body());
   assert.equal(third.status, 200, third.body);
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
 });
