@@ -1,6 +1,7 @@
 // bankctl: order administration, run only inside the vault-release container as vaultsvc.
 //
 //   bankctl set-policy   < policy.json    replaces the bank policy file (mode 0600) atomically
+//   bankctl show-policy                   prints the bank policy's three fields, or null when there is no file
 //   bankctl create-order < invoice.json   signs a Mandate for the invoice and stores the order
 //
 // Output carries the order id and the Mandate digest only.
@@ -18,8 +19,14 @@ const dataRoot = process.env.DATA_DIR ?? '/data';
 const policyFile = process.env.BANK_POLICY_FILE ?? `${dataRoot}/vault/bank-policy.json`;
 const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json';
 
+/** Standard input read as JSON; the parser's own message, which quotes the input, is never printed. */
 function stdinJson(): unknown {
-  return JSON.parse(readFileSync(0, 'utf8'));
+  const text = readFileSync(0, 'utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('the input is not JSON');
+  }
 }
 
 function main(command: string | undefined): void {
@@ -31,8 +38,37 @@ function main(command: string | undefined): void {
       console.log(JSON.stringify({ policyFile }));
       return;
     }
+    case 'show-policy': {
+      let text: string;
+      try {
+        text = readFileSync(policyFile, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          console.log('null');
+          return;
+        }
+        console.error('bankctl: show-policy: the bank policy file cannot be read');
+        process.exit(1);
+      }
+      let policy: { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
+      try {
+        const raw = JSON.parse(text) as { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
+        parseBankPolicy(raw);
+        policy = raw;
+      } catch {
+        console.error('bankctl: show-policy: the bank policy file does not hold a valid policy');
+        process.exit(1);
+      }
+      console.log(JSON.stringify({ allowedFields: policy.allowedFields, maxFee: policy.maxFee, mandateTtlSeconds: policy.mandateTtlSeconds }));
+      return;
+    }
     case 'create-order': {
-      const policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+      let policy;
+      try {
+        policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+      } catch {
+        throw new Error('create-order: the bank policy file does not hold a valid policy');
+      }
       const invoice = parseInvoice(stdinJson());
       const pinned = loadPinned(addressesFile);
       const db = openStore(storePath(dataRoot, 'vault-release'));
@@ -53,7 +89,7 @@ function main(command: string | undefined): void {
       return;
     }
     default:
-      console.error('usage: bankctl set-policy < policy.json | bankctl create-order < invoice.json');
+      console.error('usage: bankctl set-policy < policy.json | bankctl show-policy | bankctl create-order < invoice.json');
       process.exit(2);
   }
 }

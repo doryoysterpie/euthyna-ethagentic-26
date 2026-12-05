@@ -1,5 +1,6 @@
 import {
   commitFieldSet,
+  consideredQuotesRoot,
   deliveryId,
   invoiceFields,
   orderedTimestampPairs,
@@ -9,19 +10,28 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { MAX_SECONDS } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts';
 
 // What the buyer checks in each answer before it signs anything that relies on it, or reports a
 // stage as passed. Each check is one the repository verifier makes on the finished order
 // (packages/verifier/src/local.ts), applied as soon as the buyer holds the records it needs:
-//   the mandate: the bank's signature, the order, the buyer it names, and the allowed-field opening;
-//   each quote, chosen or not: its pinned provider's signature and signer, the order, the mandate
-//     digest, the required-field opening and count, and issuedAt <= quotedAt;
+//   the mandate: the bank's signature, the order, the buyer it names, issuedAt and expiry at most
+//     2^63 - 1, and the allowed-field opening;
+//   each quote, chosen or not: its pinned provider's signature and signer, quotedAt and quoteExpiry at
+//     most 2^63 - 1, the order, the mandate digest, the required-field opening and count, and
+//     issuedAt <= quotedAt;
+//   a release body, before it is stored and before it is sent: the signatures it carries, every
+//     time it carries at most 2^63 - 1, the acceptance's order, mandate digest, selected quote, considered-quotes root, fee and payout,
+//     the request's order, acceptance digest and requested-field commitment, their time order, and
+//     every time bound the vault applies at reservation that the body alone decides (the request no
+//     later than the quote's expiry or the mandate's);
 //   the release: the selected provider's acknowledgement and the release service's receipt, every
 //     digest link between them and the signed acceptance and request, and their time order;
 //   the result: the selected provider's signature, the receipt link, the outcome opening, a
-//     completed check, the fee, the pinned payout address and the time order.
+//     completed check, the fee, the pinned payout address and the time order;
+//   the bank's answer to the result: the order and the status the verdict calls for.
 // A failed check throws CheckFailure with the verifier's failure code and the subject.
 
 export class CheckFailure extends Error {
@@ -65,6 +75,11 @@ function signed<N extends Parameters<typeof parseSigned>[0]>(name: N, value: unk
   }
 }
 
+/** A signed or stored time must fit what the vault's clock can read and its store can hold: at most 2^63 - 1. */
+export function checkStorableTime(value: bigint, subject: string): void {
+  check(value <= MAX_SECONDS, 'CLOCK_OUT_OF_RANGE', `${subject} <= 2^63 - 1`);
+}
+
 function times(t: Partial<OrderTimestamps>): void {
   for (const [a, b] of orderedTimestampPairs) {
     const left = t[a];
@@ -88,6 +103,8 @@ export function checkMandate(domain: RecordDomain, pinned: Pinned, orderId: Hex,
   check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
   check(mandate.message.orderId === orderId.toLowerCase(), 'LINK_MISMATCH', 'mandate.orderId');
   check(mandate.message.buyerAgent === pinned.buyerAgent, 'UNTRUSTED_AUTHORITY', 'mandate.buyerAgent');
+  checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
+  checkStorableTime(mandate.message.expiry, 'mandate.expiry');
   check(commitFieldSet(policySalt, allowedFields) === mandate.message.allowedFieldsCommit, 'OPENING_MISMATCH', 'mandate.allowedFieldsCommit');
   return { wire: v.mandate, mandate, allowedFields, digest: digestOf(domain, 'Mandate', mandate.message) };
 }
@@ -108,6 +125,8 @@ export function checkQuote(domain: RecordDomain, pinned: Pinned, name: 'alpha' |
   const q = quote.message;
   check(signedBy(domain, 'QuoteEnvelope', quote, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', name);
   check(q.providerSigner === pinned.providers[name].signer, 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
+  checkStorableTime(q.quotedAt, `${name}.quotedAt`);
+  checkStorableTime(q.quoteExpiry, `${name}.quoteExpiry`);
   check(q.orderId === m.mandate.message.orderId, 'LINK_MISMATCH', `${name}.orderId`);
   check(q.mandateHash === m.digest, 'LINK_MISMATCH', `${name}.mandateHash`);
   check(commitFieldSet(quoteFieldsSalt, requiredFields) === q.requiredFieldsCommit, 'OPENING_MISMATCH', `${name}.requiredFieldsCommit`);
@@ -135,22 +154,66 @@ export interface ReleaseContext {
   readonly request: Signed<'ReleaseRequest'>;
 }
 
-/** Reads a stored or freshly signed release body back into its context, checking the signatures it carries. */
+/**
+ * Reads a release body, freshly signed or stored, into its context, and checks it as the verifier
+ * checks the finished order: the signatures it carries, alpha's and beta's quotes in that order, every
+ * link from the acceptance and the request to the mandate and the quotes, and the time order up to the
+ * request. A body that fails is never stored and never sent.
+ */
 export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'alpha' | 'beta', bodyText: string): ReleaseContext {
-  const body = object(JSON.parse(bodyText), 'release body');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    throw new CheckFailure('MALFORMED', 'release body');
+  }
+  const body = object(parsed, 'release body');
   const mandate = signed('Mandate', body.mandate, 'mandate');
   const acceptance = signed('OrderAcceptance', body.acceptance, 'acceptance');
   const request = signed('ReleaseRequest', body.releaseRequest, 'releaseRequest');
-  check(Array.isArray(body.quotes), 'MALFORMED', 'quotes');
-  const quote = (body.quotes as unknown[])
-    .map((q, i) => signed('QuoteEnvelope', q, `quotes[${i}]`))
-    .find((q) => digestOf(domain, 'QuoteEnvelope', q.message) === acceptance.message.selectedQuoteHash);
-  check(quote !== undefined, 'NO_SELECTED_QUOTE', 'acceptance.selectedQuoteHash');
+  check(Array.isArray(body.quotes) && body.quotes.length === 2, 'MALFORMED', 'quotes');
+  const quotes = (body.quotes as unknown[]).map((q, i) => signed('QuoteEnvelope', q, `quotes[${i}]`));
+  const digests = quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.message));
+  (['alpha', 'beta'] as const).forEach((name, i) => {
+    check(signedBy(domain, 'QuoteEnvelope', quotes[i]!, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', `quotes[${i}]`);
+  });
+  const quote = quotes[winner === 'alpha' ? 0 : 1]!;
   check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
-  check(signedBy(domain, 'QuoteEnvelope', quote!, pinned.providers[winner].signer), 'UNTRUSTED_AUTHORITY', winner);
   check(signedBy(domain, 'OrderAcceptance', acceptance, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'acceptance');
   check(signedBy(domain, 'ReleaseRequest', request, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'releaseRequest');
-  return { winner, mandate, quote: quote!, acceptance, request };
+  // Every time the body carries must be one the vault can read and store.
+  checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
+  checkStorableTime(mandate.message.expiry, 'mandate.expiry');
+  quotes.forEach((x, i) => {
+    checkStorableTime(x.message.quotedAt, `quotes[${i}].quotedAt`);
+    checkStorableTime(x.message.quoteExpiry, `quotes[${i}].quoteExpiry`);
+  });
+  checkStorableTime(acceptance.message.acceptedAt, 'acceptance.acceptedAt');
+  checkStorableTime(request.message.requestedAt, 'releaseRequest.requestedAt');
+  const orderId = mandate.message.orderId;
+  const mandateDigest = digestOf(domain, 'Mandate', mandate.message);
+  const a = acceptance.message;
+  const q = quote.message;
+  const rq = request.message;
+  for (const [subject, id] of [['acceptance.orderId', a.orderId], ['releaseRequest.orderId', rq.orderId], ['quotes[0].orderId', quotes[0]!.message.orderId], ['quotes[1].orderId', quotes[1]!.message.orderId]] as const) {
+    check(id === orderId, 'LINK_MISMATCH', subject);
+  }
+  check(a.mandateHash === mandateDigest, 'LINK_MISMATCH', 'acceptance.mandateHash');
+  check(quotes.every((x) => x.message.mandateHash === mandateDigest), 'LINK_MISMATCH', 'quotes.mandateHash');
+  check(a.selectedQuoteHash === digests[winner === 'alpha' ? 0 : 1], 'NO_SELECTED_QUOTE', 'acceptance.selectedQuoteHash');
+  check(a.consideredQuotesRoot === consideredQuotesRoot(digests), 'LINK_MISMATCH', 'acceptance.consideredQuotesRoot');
+  check(a.agreedFee === q.fee, 'FEE_MISMATCH', 'acceptance.agreedFee');
+  check(a.agreedFee <= mandate.message.maxFee, 'FEE_ABOVE_CAP', 'acceptance.agreedFee');
+  check(a.payoutRecipient === q.payoutRecipient && a.payoutRecipient === pinned.providers[winner].payout, 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
+  check(rq.acceptanceHash === digestOf(domain, 'OrderAcceptance', a), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
+  check(rq.requestedFieldsCommit === q.requiredFieldsCommit, 'LINK_MISMATCH', 'releaseRequest.requestedFieldsCommit');
+  times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry, expiry: mandate.message.expiry });
+  // The vault reserves only at a time t it reads in MIN_SECONDS..MAX_SECONDS (src/clock.ts), with
+  // requestedAt <= t <= quoteExpiry and t <= the mandate's expiry, so a body whose request is later
+  // than either expiry can never be released. acceptedAt <= requestedAt (times()).
+  check(rq.requestedAt <= q.quoteExpiry, 'QUOTE_EXPIRED', 'releaseRequest.requestedAt <= quoteExpiry');
+  check(rq.requestedAt <= mandate.message.expiry, 'MANDATE_EXPIRED', 'releaseRequest.requestedAt <= expiry');
+  return { winner, mandate, quote, acceptance, request };
 }
 
 export interface CheckedRelease {
@@ -197,6 +260,17 @@ export function checkRelease(domain: RecordDomain, pinned: Pinned, c: ReleaseCon
   return { receipt, ack, receiptDigest: digestOf(domain, 'ReleaseReceipt', r) };
 }
 
+/** The bank-side status each verdict calls for. */
+export const BANK_STATUS_FOR_VERDICT = { 1: 'CHECK_MATCHED', 2: 'HOLD_FOR_MANUAL_CALLBACK' } as const;
+
+/** The bank's answer to a forwarded result: this order, and the status the opened verdict calls for. */
+export function checkBankStatus(orderId: Hex, verdictCode: 1 | 2, answer: unknown): string {
+  const body = object(answer, 'bank answer');
+  check(typeof body.orderId === 'string' && body.orderId.toLowerCase() === orderId.toLowerCase(), 'LINK_MISMATCH', 'bank.orderId');
+  check(body.status === BANK_STATUS_FOR_VERDICT[verdictCode], 'STATUS_MISMATCH', 'bank.status');
+  return body.status as string;
+}
+
 export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseContext, released: CheckedRelease, answer: unknown): void {
   const body = object(answer, 'verify answer');
   const result = signed('VerificationResult', body.result, 'result');
@@ -215,4 +289,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
   check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
   check(m.payoutRecipient === pinned.providers[c.winner].payout, 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
   times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
+  // SettlementVault settles only in a block with completedAt <= block.timestamp <= the mandate's
+  // expiry, so a result completed after the expiry can never be settled.
+  check(m.completedAt <= c.mandate.message.expiry, 'MANDATE_EXPIRED', 'result.completedAt <= expiry');
 }

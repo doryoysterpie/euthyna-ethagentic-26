@@ -38,9 +38,11 @@ export function loadPinned(path: string): Pinned {
 }
 
 export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomain {
-  // The shared domain type holds the chain ID as a number, so the exact decimal text is checked
-  // against 1..2^53 - 1 before it is converted: no value is rounded on the way in.
-  const text = env.RECORD_CHAIN_ID ?? '31337';
+  // Both values come from the deployment's chain.env; neither has a default. The shared domain type
+  // holds the chain ID as a number, so the exact decimal text is checked against 1..2^53 - 1 before
+  // it is converted: no value is rounded on the way in.
+  const text = env.RECORD_CHAIN_ID;
+  if (text === undefined) throw new Error('RECORD_CHAIN_ID must be set');
   if (!/^[1-9][0-9]*$/.test(text) || BigInt(text) > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new Error('RECORD_CHAIN_ID must be a decimal integer from 1 to 2^53 - 1');
   }

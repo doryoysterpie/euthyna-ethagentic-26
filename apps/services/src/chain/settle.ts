@@ -1,0 +1,337 @@
+import { secp256k1 } from '@noble/curves/secp256k1';
+import { evidenceBundleHash, type RecordDomain } from '@euthyna/shared';
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  decodeEventLog,
+  decodeFunctionData,
+  encodeFunctionData,
+  erc20Abi,
+  getAddress,
+  hexToBytes,
+  http,
+  isAddressEqual,
+  keccak256,
+  serializeTransaction,
+  toHex,
+  type Abi,
+  type Address,
+  type Hex,
+  type TransactionSerializable,
+} from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import type { WireAuditBundle } from '../buyer/flow.ts';
+import { digestOf, parseSigned } from '../records/wire.ts';
+import { domainOf, type Manifest } from './manifest.ts';
+import { localStages, passed, type LocalStages } from './verifier.ts';
+
+// The relayer: builds the five-record settlement envelope from an audit bundle, calls
+// SettlementVault.settleOrder, and reads the settlement back from the chain. The RPC URL and the
+// manifest are inputs, so the same code runs against a local chain or Sepolia. Before anything is
+// read from the chain, the bundle and the manifest must pass verifyctl's Stages 1 and 2
+// (src/chain/verifier.ts); otherwise LocalChecksFailed is thrown and nothing is sent.
+
+/** Signs a 32-byte digest synchronously: one secp256k1 signature, with no I/O and nothing awaited. */
+export type DigestSigner = (digest: Hex) => { r: Hex; s: Hex; yParity: number };
+
+/** The relayer's signer: RFC 6979 secp256k1 with a low s, as viem's local accounts sign. */
+export function keySigner(privateKey: Hex): DigestSigner {
+  const key = hexToBytes(privateKey);
+  return (digest) => {
+    const sig = secp256k1.sign(hexToBytes(digest), key, { lowS: true });
+    return { r: toHex(sig.r, { size: 32 }), s: toHex(sig.s, { size: 32 }), yParity: sig.recovery };
+  };
+}
+
+export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
+  return {
+    name: 'SettlementVault',
+    version: '1',
+    chainId: bundle.domain.chainId,
+    verifyingContract: getAddress(bundle.domain.verifyingContract),
+  };
+}
+
+export function winningQuoteOf(bundle: WireAuditBundle) {
+  const domain = bundleDomain(bundle);
+  const acceptance = parseSigned('OrderAcceptance', bundle.records.acceptance);
+  for (const name of ['alpha', 'beta'] as const) {
+    const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
+    if (digestOf(domain, 'QuoteEnvelope', quote.message) === acceptance.message.selectedQuoteHash) return { name, quote };
+  }
+  throw new Error('the acceptance selects neither quote in the bundle');
+}
+
+/** Thrown when verifyctl's Stage 1 or 2 fails on the bundle and the manifest; it names the failing codes and record paths. */
+export class LocalChecksFailed extends Error {}
+
+/** Runs verifyctl's Stages 1 and 2 on the bundle and the manifest, and throws LocalChecksFailed unless both pass. */
+export async function requireLocalStages(manifest: Manifest, bundle: WireAuditBundle): Promise<LocalStages> {
+  const stages = await localStages(manifest, JSON.stringify(bundle));
+  if (!passed(stages)) {
+    const [label, stage] = stages.stage1.status === 'PASS' ? ['Stage 2', stages.stage2] : ['Stage 1', stages.stage1];
+    throw new LocalChecksFailed(`verifyctl ${label} fails: ${stage.failures.map((f) => `${f.code} ${f.subject}`).join(', ')}`);
+  }
+  return stages;
+}
+
+/** The settleOrder argument: five records and five signatures, hashes, addresses, integers and booleans only. */
+export function envelopeOf(bundle: WireAuditBundle) {
+  return {
+    mandate: parseSigned('Mandate', bundle.records.mandate),
+    winningQuote: winningQuoteOf(bundle).quote,
+    acceptance: parseSigned('OrderAcceptance', bundle.records.acceptance),
+    releaseReceipt: parseSigned('ReleaseReceipt', bundle.records.releaseReceipt),
+    result: parseSigned('VerificationResult', bundle.records.result),
+  };
+}
+
+/** evidenceBundleHash recomputed from the bundle with the shared definition. */
+export function evidenceOf(bundle: WireAuditBundle): Hex {
+  const domain = bundleDomain(bundle);
+  const env = envelopeOf(bundle);
+  return evidenceBundleHash(
+    env.mandate.message.orderId,
+    digestOf(domain, 'Mandate', env.mandate.message),
+    digestOf(domain, 'QuoteEnvelope', env.winningQuote.message),
+    digestOf(domain, 'OrderAcceptance', env.acceptance.message),
+    digestOf(domain, 'ReleaseReceipt', env.releaseReceipt.message),
+    digestOf(domain, 'VerificationResult', env.result.message),
+  );
+}
+
+function chainFor(chainId: number, rpcUrl: string) {
+  return { id: chainId, name: `chain-${chainId}`, nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } } as const;
+}
+
+export interface Settlement {
+  readonly orderId: Hex;
+  readonly txHash: Hex;
+  readonly blockNumber: bigint;
+  readonly calldata: Hex;
+}
+
+export class ChainBehindResult extends Error {}
+
+/**
+ * Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult(message)
+ * at the deadline. A failure of `work` at or after the deadline (an aborted request) is reported as
+ * that ChainBehindResult too.
+ */
+async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - Date.now()));
+  });
+  const bounded = work.catch((err: unknown) => {
+    throw Date.now() >= deadline ? new ChainBehindResult(message) : err;
+  });
+  try {
+    return await Promise.race([bounded, late]);
+  } finally {
+    clearTimeout(timer);
+    bounded.catch(() => undefined);
+  }
+}
+
+/**
+ * The vault refuses a result whose completedAt is later than block.timestamp, and a node estimates gas
+ * against its latest block, which on a public chain is up to one slot behind the clock that signed the
+ * result. Polls the latest block until its timestamp reaches completedAt; throws ChainBehindResult after
+ * timeoutMs without sending anything. The deadline is checked immediately before every block read
+ * starts and after every answer, and each read is bounded by it, so no read starts after the deadline
+ * and an answer that arrives late never authorises a send. Every exit at the deadline gives one
+ * message, whichever check reaches it first.
+ */
+export async function waitForChainTime(
+  pub: { getBlock: (args: { blockTag: 'latest' }) => Promise<{ timestamp: bigint }> },
+  notBefore: bigint,
+  options: { timeoutMs?: number; pollMs?: number; deadline?: number } = {},
+): Promise<bigint> {
+  const { timeoutMs = 60_000, pollMs = 1_000 } = options;
+  const deadline = options.deadline ?? Date.now() + timeoutMs;
+  const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
+  for (;;) {
+    if (Date.now() >= deadline) throw new ChainBehindResult(behind);
+    const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
+    if (Date.now() > deadline) throw new ChainBehindResult(behind);
+    if (timestamp >= notBefore) return timestamp;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new ChainBehindResult(behind);
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
+  }
+}
+
+export async function settle(args: {
+  rpcUrl: string;
+  manifest: Manifest;
+  vaultAbi: Abi;
+  relayerKey: Hex;
+  bundle: WireAuditBundle;
+  chainTime?: { timeoutMs?: number; pollMs?: number };
+  /**
+   * Called with the signed transaction's hash once it is signed and before the final deadline check,
+   * so the caller can report it whatever follows; a hash reported this way may never be broadcast.
+   */
+  onSigned?: (txHash: Hex) => void;
+  /** Signs the transaction digest; by default keySigner(relayerKey). Tests supply a stand-in. */
+  signDigest?: DigestSigner;
+}): Promise<Settlement> {
+  const { rpcUrl, manifest, vaultAbi, relayerKey, bundle } = args;
+  const account = privateKeyToAccount(relayerKey);
+  const signDigest = args.signDigest ?? keySigner(relayerKey);
+  await requireLocalStages(manifest, bundle);
+  const expected = domainOf(manifest);
+  const domain = bundleDomain(bundle);
+  if (domain.chainId !== expected.chainId || !isAddressEqual(domain.verifyingContract, expected.verifyingContract)) {
+    throw new Error('the bundle was signed for another chain or vault than the manifest names');
+  }
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const chainId = await pub.getChainId();
+  if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
+  const chain = chainFor(chainId, rpcUrl);
+  const env = envelopeOf(bundle);
+  // One deadline bounds every step from the first block read to the broadcast: the wait for chain
+  // time, the simulation and the wallet's preparation reads (nonce, fees, gas estimate), each raced
+  // against the deadline. Every read in that path goes through a transport that checks the deadline
+  // immediately before each request starts, with an AbortSignal fired when the path is left, at the
+  // deadline or before it. Signing is one synchronous call: the deadline is checked, then the digest
+  // is signed, with nothing awaited between them. The hash is then reported, and the final deadline
+  // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
+  const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
+  const deadline = Date.now() + timeoutMs;
+  const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
+  const stop = new AbortController();
+  let serializedTransaction: Hex;
+  try {
+    const inner = http(rpcUrl, { fetchOptions: { signal: stop.signal }, retryCount: 0 })({ chain, retryCount: 0 });
+    const bounded = custom(
+      {
+        request: async ({ method, params }: { method: string; params?: unknown }) => {
+          if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+          return inner.request({ method, params } as Parameters<typeof inner.request>[0]);
+        },
+      },
+      { retryCount: 0 },
+    );
+    const reader = createPublicClient({ transport: bounded });
+    const wallet = createWalletClient({ account, chain, transport: bounded });
+    const now = await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
+    // SettlementVault refuses a block past the mandate's expiry; nothing is simulated or sent for one.
+    if (now > env.mandate.message.expiry) throw new Error("the chain's latest block is past the mandate's expiry");
+    // The call is simulated first so a revert is reported with its decoded error name.
+    await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
+    const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
+    const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
+    const unsigned = serializeTransaction(request as TransactionSerializable);
+    const digest = keccak256(unsigned);
+    if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+    serializedTransaction = serializeTransaction(request as TransactionSerializable, signDigest(digest));
+  } finally {
+    // Every exit from the bounded path, at the deadline or before it, aborts what it left running,
+    // so no read starts after it.
+    stop.abort();
+  }
+  // The hash is the signed transaction's own; the node's answer is compared with it and never used.
+  const txHash = keccak256(serializedTransaction);
+  args.onSigned?.(txHash);
+  if (Date.now() >= deadline) throw new ChainBehindResult(notReady);
+  const broadcast = pub.sendRawTransaction({ serializedTransaction });
+  const answered = await broadcast;
+  if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {
+    throw new Error("the node answered the broadcast with a hash other than the signed transaction's");
+  }
+  const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
+  if (receipt.status !== 'success') throw new Error(`settleOrder reverted in ${txHash}`);
+  const tx = await pub.getTransaction({ hash: txHash });
+  return { orderId: env.mandate.message.orderId, txHash, blockNumber: receipt.blockNumber, calldata: tx.input };
+}
+
+export interface ReadBack {
+  readonly settled: boolean;
+  readonly anchoredEvidence: Hex;
+  readonly recomputedEvidence: Hex;
+  readonly event: { orderId: Hex; evidenceBundleHash: Hex; payoutRecipient: Address; agreedFee: bigint };
+  readonly transfer: { token: Address; from: Address; to: Address; value: bigint };
+}
+
+/** Reads the settlement back from the chain: the stored evidence, the event and the token transfer. */
+export async function readBack(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
+  const { rpcUrl, manifest, vaultAbi, bundle, txHash } = args;
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const orderId = envelopeOf(bundle).mandate.message.orderId;
+  const vault = { address: manifest.settlementVault, abi: vaultAbi } as const;
+  // One chain state: the getters are read at the receipt's block, and that block's hash is checked
+  // against the receipt before and after the reads, as packages/verifier/src/chain.ts reads them.
+  const receipt = await pub.getTransactionReceipt({ hash: txHash });
+  const { blockNumber, blockHash } = receipt;
+  const canonical = async () => {
+    const block = await pub.getBlock({ blockNumber });
+    if (block.hash !== blockHash) throw new Error('the receipt block is no longer the canonical block at its height');
+  };
+  await canonical();
+  const settled = (await pub.readContract({ ...vault, functionName: 'settledOrders', args: [orderId], blockNumber })) as boolean;
+  const anchoredEvidence = (await pub.readContract({ ...vault, functionName: 'anchoredEvidence', args: [orderId], blockNumber })) as Hex;
+  await canonical();
+
+  const events = receipt.logs
+    .filter((l) => isAddressEqual(l.address, manifest.settlementVault))
+    .map((l) => decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }))
+    .filter((e) => e.eventName === 'OrderSettled');
+  const transfers = receipt.logs
+    .filter((l) => isAddressEqual(l.address, manifest.mockUSDC))
+    .map((l) => decodeEventLog({ abi: erc20Abi, data: l.data, topics: l.topics }))
+    .filter((e) => e.eventName === 'Transfer');
+  if (events.length !== 1 || transfers.length !== 1) {
+    throw new Error(`expected one OrderSettled and one Transfer, found ${events.length} and ${transfers.length}`);
+  }
+  const e = events[0]?.args as unknown as ReadBack['event'];
+  const t = transfers[0]?.args as unknown as { from: Address; to: Address; value: bigint };
+  return {
+    settled,
+    anchoredEvidence,
+    recomputedEvidence: evidenceOf(bundle),
+    event: e,
+    transfer: { token: manifest.mockUSDC, from: t.from, to: t.to, value: t.value },
+  };
+}
+
+/** What a settlement of this bundle must show on chain: the signed order, the winning payout and the agreed fee. */
+export interface SettlementExpectation {
+  readonly orderId: Hex;
+  readonly payout: Address;
+  readonly fee: bigint;
+}
+
+/**
+ * The expectation from the signed records: the selected provider's pinned payout recipient and the
+ * acceptance's agreed fee. It relies on the records only after requireLocalStages has passed.
+ */
+export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): SettlementExpectation {
+  const env = envelopeOf(bundle);
+  const { name } = winningQuoteOf(bundle);
+  return { orderId: env.mandate.message.orderId, payout: manifest.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
+}
+
+/** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */
+export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
+  return {
+    settled: facts.settled,
+    anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,
+    eventEqualsRecomputed: facts.event.evidenceBundleHash === facts.recomputedEvidence,
+    eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
+    eventPayout: isAddressEqual(facts.event.payoutRecipient, e.payout),
+    eventFee: facts.event.agreedFee === e.fee,
+    transferFromVault: isAddressEqual(facts.transfer.from, manifest.settlementVault),
+    transferToPayout: isAddressEqual(facts.transfer.to, e.payout),
+    transferFee: facts.transfer.value === e.fee,
+  };
+}
+
+/** The settleOrder call decoded from raw calldata, with bigints as decimal strings, for saving beside the bundle. */
+export function decodeSettleCalldata(vaultAbi: Abi, calldata: Hex): { functionName: string; args: unknown } {
+  const decoded = decodeFunctionData({ abi: vaultAbi, data: calldata });
+  const plain = JSON.parse(JSON.stringify(decoded.args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))) as unknown;
+  return { functionName: decoded.functionName, args: plain };
+}

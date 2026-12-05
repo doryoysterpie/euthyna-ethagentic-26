@@ -1,10 +1,12 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { hashRecord, recordTypes, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
 import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address, type Hex } from 'viem';
+import { MAX_SECONDS } from '../clock.ts';
 
 // JSON wire form of the shared record types, and synchronous signing and recovery over their
 // EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
-// travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture.
+// travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture. Every
+// uint64 field is a time, so it is signed and parsed only in 0..MAX_SECONDS (src/clock.ts).
 
 export interface Signed<N extends RecordName> {
   readonly message: RecordMessage<N>;
@@ -21,9 +23,9 @@ const fieldsOf = (name: RecordName): readonly Field[] => recordTypes[name] as un
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
-const MAX: Record<string, bigint> = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n };
+const MAX: Record<string, bigint> = { uint64: MAX_SECONDS, uint256: (1n << 256n) - 1n };
 
-/** True when `value` lies in the closed interval of the unsigned integer type `type`. */
+/** True when `value` lies in the closed interval of `type`; for uint64, a time, that is 0..MAX_SECONDS. */
 export function fitsUint(type: 'uint64' | 'uint256', value: bigint): boolean {
   return value >= 0n && value <= (MAX[type] ?? -1n);
 }
@@ -39,7 +41,7 @@ export function checkIntegerFields<N extends RecordName>(name: N, message: Recor
         : field.type === 'uint8'
           ? typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255
           : true;
-    if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type}: ${String(v)}`);
+    if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type === 'uint64' ? '0..2^63 - 1' : field.type}: ${String(v)}`);
   }
 }
 
@@ -77,8 +79,8 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new WireError(`${name}: not an object`);
   const obj = raw as Record<string, unknown>;
   const fields = fieldsOf(name);
-  const extra = Object.keys(obj).filter((k) => !fields.some((f) => f.name === k));
-  if (extra.length > 0) throw new WireError(`${name}: unknown fields ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message names only the record type.
+  if (Object.keys(obj).some((k) => !fields.some((f) => f.name === k))) throw new WireError(`${name}: unknown field`);
   const out: Record<string, unknown> = {};
   for (const field of fields) {
     if (!(field.name in obj)) throw new WireError(`${name}.${field.name}: missing`);

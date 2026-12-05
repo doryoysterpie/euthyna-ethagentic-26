@@ -6,12 +6,14 @@ import { test } from 'node:test';
 import fc from 'fast-check';
 import { recordTypes, type RecordName } from '@euthyna/shared';
 import { getAddress } from 'viem';
+import { MAX_SECONDS } from '../src/clock.ts';
 import { messageToWire, parseMessage, parseSigned, WireError } from '../src/records/wire.ts';
 
 type Field = { readonly name: string; readonly type: string };
 const NAMES = Object.keys(recordTypes) as RecordName[];
 const fieldsOf = (name: RecordName) => recordTypes[name] as unknown as readonly Field[];
-const MAX = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n } as const;
+// Every uint64 field is a time, bounded at MAX_SECONDS.
+const MAX = { uint64: MAX_SECONDS, uint256: (1n << 256n) - 1n } as const;
 const RUNS = { numRuns: 300 };
 
 /** Hex of `bytes` bytes with each letter in random case. */
@@ -66,7 +68,7 @@ test('any key outside the record type is refused, including __proto__ and constr
     fc.pre(!fieldsOf(name).some((f) => f.name === k));
     const raw = { ...message };
     Object.defineProperty(raw, k, { value: v, enumerable: true, configurable: true, writable: true });
-    refuses(() => parseMessage(name, raw), /unknown fields/);
+    assert.throws(() => parseMessage(name, raw), (err: unknown) => err instanceof WireError && err.message === `${name}: unknown field`);
   }), RUNS);
 });
 

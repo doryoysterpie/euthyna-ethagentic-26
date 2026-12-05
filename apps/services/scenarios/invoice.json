@@ -1,0 +1,13 @@
+{
+  "customer_name": "Harbourline Cartage Ltd",
+  "customer_account_no": "CUST-77310-Q",
+  "po_number": "PO-2026-55821",
+  "invoice_amount": "18450.75",
+  "line_items": [
+    { "description": "Refrigerated pallet haul", "quantity": "3 pallets", "unit_price": "6150.25" }
+  ],
+  "internal_risk_note": "Watchlist review pending Q4",
+  "vendor_name": "Northgate Freight Services",
+  "vendor_id": "VND-448102",
+  "payee_account_ref": "INST003-TR20491-ACCT8841209"
+}

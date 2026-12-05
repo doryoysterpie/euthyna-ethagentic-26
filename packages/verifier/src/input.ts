@@ -31,7 +31,8 @@ export interface Manifest {
 
 function object(value: unknown, keys: readonly string[], path: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(path + ': expected object')
-  for (const key of Object.keys(value)) if (!keys.includes(key)) throw Error(path + '.' + key + ': unknown key')
+  // The name of an unknown key comes from the input, so the message names only the object holding it.
+  for (const key of Object.keys(value)) if (!keys.includes(key)) throw Error(path + ': unknown key')
   for (const key of keys) if (!Object.hasOwn(value, key)) throw Error(path + '.' + key + ': missing key')
   return value as Record<string, unknown>
 }

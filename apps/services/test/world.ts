@@ -1,7 +1,7 @@
 // Test harness: vault-release and both providers on real HTTP listeners with their own temporary
 // stores, fresh keys, one shared manual clock, and a buyer that signs with its own test key.
 
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,7 @@ import {
   type ReleaseRequest,
 } from '@euthyna/shared';
 import type { Hono } from 'hono';
-import type { Hex } from 'viem';
+import type { Address, Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { fixture } from './order-fixture.ts';
 import { manualClock } from '../src/clock.ts';
@@ -35,6 +35,10 @@ import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 
 export { fixture };
+
+/** apps/services/scenarios/invoice.json: every leaf long enough for the leak scanner to look for. */
+export const scenarioInvoice = JSON.parse(readFileSync(new URL('../scenarios/invoice.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+
 export const T0 = 1_800_000_000n;
 export const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 
@@ -88,14 +92,18 @@ export interface QuoteResponse {
 
 /**
  * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
- * `verifyingContract` replaces the signing domain's contract for local settlement tests.
+ * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
  * `outboundFetch` supplies the transport used by the recording client.
+ * `outboundTimeoutMs` replaces the outbound client's 10,000 ms exchange timeout, for tests that hold a /deliver at a barrier.
+ * `deployVault`, when given, deploys a vault for the world's pinned roles and returns its address for the signing domain.
  */
 export async function startWorld(options: {
   clock?: ReturnType<typeof manualClock>;
   verifyingContract?: Hex;
   outboundFetch?: typeof fetch;
+  outboundTimeoutMs?: number;
   onReservationDecision?: Parameters<typeof vaultApp>[0]['onReservationDecision'];
+  deployVault?: (pinned: Pinned) => Promise<Address>;
 } = {}) {
   const keys = {
     bank: generatePrivateKey(),
@@ -117,7 +125,8 @@ export async function startWorld(options: {
     name: 'SettlementVault',
     version: '1',
     chainId: 31337,
-    verifyingContract: options.verifyingContract ?? '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    verifyingContract:
+      options.verifyingContract ?? (options.deployVault === undefined ? '0x5FbDB2315678afecb367f032d93F642f64180aa3' : await options.deployVault(pinned)),
   };
   const clock = options.clock ?? manualClock(T0);
   const dir = mkdtempSync(join(tmpdir(), 'world-'));
@@ -145,15 +154,16 @@ export async function startWorld(options: {
     transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
     return (options.outboundFetch ?? fetch)(input, init);
   };
-  const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
+  const outbound = createOutboundClient(vaultDb, clock, recordingFetch, options.outboundTimeoutMs === undefined ? {} : { timeoutMs: options.outboundTimeoutMs });
   const vault = await listen(vaultApp({
     db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release,
     onReservationDecision: (kind) => options.onReservationDecision?.(kind),
   }));
 
   const bankPolicy = parseBankPolicy({ allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 });
-  const newOrder = () =>
-    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(fixture.invoice));
+  /** Creates an order for `invoice`, by default the shared fixture's. */
+  const newOrder = (invoice: unknown = fixture.invoice) =>
+    createOrder({ db: vaultDb, clock, domain, buyerAgent: pinned.buyerAgent, bankKey: keys.bank }, bankPolicy, parseInvoice(invoice));
 
   async function call(url: string, method: 'GET' | 'POST', body?: unknown) {
     const init: RequestInit = { method };

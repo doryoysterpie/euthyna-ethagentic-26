@@ -10,7 +10,7 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import { bytesToHex, type Address, type Hex } from 'viem';
-import { readClock, type Clock } from '../clock.ts';
+import { readClock, withinSeconds, type Clock } from '../clock.ts';
 import { isFieldName } from '../records/leaves.ts';
 import { digestOf, fitsUint, IntegerRangeError, parseSigned, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { writeTransaction } from '../store.ts';
@@ -42,6 +42,7 @@ const random32 = (): Hex => bytesToHex(randomBytes(32));
  */
 export function parseBankPolicy(raw: unknown): BankPolicy {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
+  if (!Object.keys(raw).every((k) => k === 'allowedFields' || k === 'maxFee' || k === 'mandateTtlSeconds')) throw new Error('policy holds an undeclared property');
   const p = raw as { allowedFields?: unknown; maxFee?: unknown; mandateTtlSeconds?: unknown };
   if (!Array.isArray(p.allowedFields) || p.allowedFields.length === 0 || !p.allowedFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.allowedFields must be a non-empty list of invoice field names');
@@ -71,8 +72,8 @@ export function parseInvoice(raw: unknown): Invoice {
       throw new Error(`invoice.${name} must be a non-empty string`);
     }
   }
-  const extra = Object.keys(obj).filter((k) => !isFieldName(k));
-  if (extra.length > 0) throw new Error(`invoice has unknown fields: ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message does not name it.
+  if (Object.keys(obj).some((k) => !isFieldName(k))) throw new Error('invoice has an unknown field');
   return obj as unknown as Invoice;
 }
 
@@ -86,14 +87,14 @@ export interface CreateOrderDeps {
 
 /**
  * Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. The
- * clock read must lie in 0..2^63 - 1 and the expiry must fit uint64; otherwise it throws and stores nothing.
+ * clock read and the expiry must lie in 0..2^63 - 1 (MAX_SECONDS); otherwise it throws before signing and stores nothing.
  */
 export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: Invoice): { orderId: Hex; mandateHash: Hex } {
   const orderId = random32();
   const salts = Object.fromEntries(invoiceFields.map((n) => [n, random32()])) as Record<FieldName, Hex>;
   const mandatePolicySalt = random32();
   const issuedAt = readClock(deps.clock);
-  if (!fitsUint('uint64', issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is outside uint64');
+  if (!withinSeconds(issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is above 2^63 - 1');
   const message: Mandate = {
     orderId,
     buyerAgent: deps.buyerAgent,
