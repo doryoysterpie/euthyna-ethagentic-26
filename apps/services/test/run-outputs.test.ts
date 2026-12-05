@@ -57,6 +57,7 @@ test('a second writeDeployOutputs: a reader at every step sees the first deploym
   const second = { ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` };
   const seen: (readonly [string | undefined, string | undefined])[] = [];
   writeDeployOutputs(paths, second, second, { step: () => seen.push(pair()) });
+  assert.ok(seen.length >= 4, `only ${seen.length} steps were observed`);
   const last = pair();
   assert.notDeepEqual(first, last);
   for (const p of seen) assert.ok(JSON.stringify(p) === JSON.stringify(first) || JSON.stringify(p) === JSON.stringify(last), `a reader saw one of each: ${JSON.stringify(p)}`);
@@ -121,6 +122,7 @@ test('saveRunFiles: a reader at every step sees no run directory or the whole se
   const seen: string[] = [];
   const r = saveRunFiles(dir, files, { step: () => seen.push(JSON.stringify(existsSync(dir) ? snapshot(dir) : null)) });
   assert.deepEqual(r, { flushed: true });
+  assert.ok(seen.length >= 5, `only ${seen.length} steps were observed`);
   for (const s of seen) assert.ok(s === 'null' || s === JSON.stringify(files), `a reader saw part of the set: ${s}`);
   assert.deepEqual(snapshot(dir), files);
 });
