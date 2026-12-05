@@ -159,7 +159,7 @@ test('T9b: receipt response lost: the identical retry returns the stored receipt
   const checksBefore = checkCount(w.providerDb.beta);
   const v = await w.call(`${w.urls.beta}/verify`, 'POST', { receipt });
   assert.equal(v.status, 200, v.text);
-  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1);
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n);
   assert.equal(await settleOnce(o, receipt, ack, JSON.parse(v.text)), o.qb.quote.message.fee);
   assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
 });
@@ -175,14 +175,14 @@ test('T9c: /verify response lost: the retry returns the stored result byte for b
   beta.dropAfter = '/verify';
   assert.equal(await call(`${beta.url}/verify`, { receipt }), 'lost');
   const lost = beta.dropped!;
-  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1, 'beta ran and stored the check');
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n, 'beta ran and stored the check');
 
   const retry = await call(`${beta.url}/verify`, { receipt });
   assert.notEqual(retry, 'lost');
   if (retry === 'lost') return;
   assert.equal(retry.status, 200, retry.text);
   assert.equal(retry.text, lost, 'the stored result and opening, byte for byte');
-  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1, 'the check ran once');
+  assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n, 'the check ran once');
   assert.equal(await settleOnce(o, receipt, ack, JSON.parse(retry.text)), o.qb.quote.message.fee);
   assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
 });
