@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 child.spawn = () => ({ kill() {} });
 globalThis.fetch = async () => Response.json({ result: '0x7a69' });
 child.spawnSync = (cmd, args, opts) => {
-  if (cmd === process.execPath && args[0] === 'scripts/deploy-local.ts') return { status: 0, stdout: '', stderr: '' };
+  if (cmd === process.execPath && args[0] === 'scripts/deploy-local.ts') return { status: 0, stdout: process.cwd() + '\n', stderr: '' };
   if (cmd !== 'docker') throw Error('unexpected stage command');
   appendFileSync(process.env.STUB_COMMANDS, JSON.stringify({ args, image: opts.env.EUTHYNA_IMAGE }) + '\n');
   const failed = args[0] === 'compose' && args[1] === 'up';
