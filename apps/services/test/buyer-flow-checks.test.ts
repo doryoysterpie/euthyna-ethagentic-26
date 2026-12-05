@@ -155,7 +155,7 @@ test('a stub selecting a quote with an unpinned payout falls back before signing
     const out = await runOrder({ ...depsFor({ alpha: pa.url }), proposer: deterministicProposer('alpha') }, orderId as Hex);
     assert.equal(out.outcome, 'SETTLEABLE');
     assert.equal(out.winner, 'beta');
-    assert.equal(out.bundle.decision?.source, 'rule');
+    assert.ok(out.bundle.decisionRationale.startsWith('rule: '), 'fallback chooser');
     assert.equal(out.decision.model, 'rejected');
     assert.equal(out.bundle.records.acceptance.message.payoutRecipient, w.pinned.providers.beta.payout);
   } finally {

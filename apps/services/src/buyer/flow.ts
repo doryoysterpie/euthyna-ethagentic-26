@@ -87,7 +87,6 @@ export interface WireAuditBundle {
   };
   domain: { name: string; version: string; chainId: number; verifyingContract: string };
   decisionRationale: string;
-  decision?: DecisionSource;
 }
 
 export interface RunOptions {
@@ -320,6 +319,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
   const bankStatus = checkBankStatus(orderId, opening.verdictCode as 1 | 2, await expectOk('result', `${deps.vaultUrl}/orders/${orderId}/result`, { result: verified.result, opening: verified.opening }));
 
   // Step 12: the audit bundle.
+  const decision: DecisionSource = context.decision ?? { source: 'rule' };
   const bundle: WireAuditBundle = {
     records: {
       mandate: signedToWire('Mandate', m.mandate),
@@ -338,8 +338,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
       result: { verdictCode: opening.verdictCode, resultOutcomeSalt: opening.resultOutcomeSalt },
     },
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
-    decisionRationale: context.decisionRationale,
-    decision: context.decision ?? { source: 'rule' },
+    decisionRationale: decision.source + ': ' + context.decisionRationale,
   };
-  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle, decision: bundle.decision!, ...(firstRefusal ? { refusal: firstRefusal } : {}), ...kept };
+  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle, decision, ...(firstRefusal ? { refusal: firstRefusal } : {}), ...kept };
 }
