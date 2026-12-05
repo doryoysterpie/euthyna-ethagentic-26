@@ -22,8 +22,8 @@ export function checkSelectedParts(runner: Pick<StageRunner, 'CASES' | 'required
   }
   if (!total) throw new Error('empty acceptance plan');
   for (const part of observed) {
-    if (part.ok !== true) throw new Error('acceptance part failed');
     if (!pending.get(part.case)?.delete(part.part)) throw new Error('unexpected acceptance part');
+    if (part.ok !== true) throw new Error('acceptance part failed: ' + part.case + ' ' + part.part);
   }
   if (observed.length !== total) throw new Error('missing acceptance part');
   return { cases: pending.size, parts: total };
