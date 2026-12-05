@@ -15,6 +15,7 @@ import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contrac
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import type { Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
+import { preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -229,4 +230,19 @@ test('the relayer gives up with ChainBehindResult when the chain stays behind th
   );
   assert.equal(await nonce(), nonceBefore);
   assert.equal(await pub.readContract({ address: manifest.settlementVault, abi: vaultAbi, functionName: 'settledOrders', args: [orderId] }), false);
+});
+
+test('the pre-settle checks pass for a bundle as signed, and each fails alone for another created order, another fee, a needle in the calldata, an invoice value in the bundle, or another winner', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId, bundle } = await buy();
+  const invoice = parseInvoice(fixture.invoice);
+  const base = { bundle, winner: 'alpha', createdOrderId: orderId as Hex, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [...fieldNameNeedles(invoiceFields), ...invoiceValueNeedles(invoice), ...VERDICT_NEEDLES] };
+  const failing = (over: Partial<typeof base>) => Object.entries(preSettleChecks({ ...base, ...over }).checks).filter(([, ok]) => !ok).map(([k]) => k);
+  assert.deepEqual(failing({}), []);
+  assert.deepEqual(failing({ createdOrderId: `0x${'4'.repeat(64)}` }), ['orderId']);
+  assert.deepEqual(failing({ expect: { winner: 'alpha', fee: 3_000_001n } }), ['fee']);
+  assert.deepEqual(failing({ winner: 'beta' }), ['winner']);
+  assert.deepEqual(failing({ calldataNeedles: [{ label: 'the order id', text: orderId.slice(2, 40) }] }), ['calldataClean']);
+  assert.deepEqual(failing({ bundle: { ...bundle, decisionRationale: `${bundle.decisionRationale}; ${invoice.vendor_name}` } }), ['bundleHoldsNoValue']);
 });
