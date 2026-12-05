@@ -28,18 +28,37 @@ export interface Artifact {
   readonly immutableRanges: readonly { start: number; length: number }[];
 }
 
+export class InvalidArtifact extends Error {}
+
+const HEX_CODE = /^0x(?:[0-9a-fA-F]{2})+$/;
+
+/**
+ * Reads a Foundry artifact and refuses it, before anything is sent, unless its ABI is an array, its
+ * creation bytecode and deployed bytecode are each non-empty hex with whole bytes, and every immutable
+ * range lies inside the deployed bytecode. The message names the contract and the fault only.
+ */
 export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC'): Artifact {
-  const raw = JSON.parse(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), 'utf8')) as {
-    abi: Abi;
-    bytecode: { object: Hex };
-    deployedBytecode?: { object?: Hex; immutableReferences?: Record<string, { start: number; length: number }[]> };
+  let raw: {
+    abi?: unknown;
+    bytecode?: { object?: unknown };
+    deployedBytecode?: { object?: unknown; immutableReferences?: Record<string, { start: number; length: number }[]> };
   };
-  return {
-    abi: raw.abi,
-    bytecode: raw.bytecode.object,
-    deployedBytecode: raw.deployedBytecode?.object ?? '0x',
-    immutableRanges: Object.values(raw.deployedBytecode?.immutableReferences ?? {}).flat(),
-  };
+  try {
+    raw = JSON.parse(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), 'utf8'));
+  } catch {
+    throw new InvalidArtifact(`${name}: the artifact cannot be read as JSON`);
+  }
+  if (typeof raw !== 'object' || raw === null || !Array.isArray(raw.abi)) throw new InvalidArtifact(`${name}: the artifact holds no ABI`);
+  const bytecode = raw.bytecode?.object;
+  const deployed = raw.deployedBytecode?.object;
+  if (typeof bytecode !== 'string' || !HEX_CODE.test(bytecode)) throw new InvalidArtifact(`${name}: the artifact holds no creation bytecode`);
+  if (typeof deployed !== 'string' || !HEX_CODE.test(deployed)) throw new InvalidArtifact(`${name}: the artifact holds no deployed bytecode`);
+  const immutableRanges = Object.values(raw.deployedBytecode?.immutableReferences ?? {}).flat();
+  const size = (deployed.length - 2) / 2;
+  if (immutableRanges.some((r) => !Number.isSafeInteger(r.start) || !Number.isSafeInteger(r.length) || r.start < 0 || r.length <= 0 || r.start + r.length > size)) {
+    throw new InvalidArtifact(`${name}: an immutable range lies outside the deployed bytecode`);
+  }
+  return { abi: raw.abi as Abi, bytecode: bytecode as Hex, deployedBytecode: deployed as Hex, immutableRanges };
 }
 
 /** Runtime code as lower-case hex with each immutable range set to zero bytes. */

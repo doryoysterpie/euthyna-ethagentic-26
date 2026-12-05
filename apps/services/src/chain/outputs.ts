@@ -1,19 +1,22 @@
-// The files the local deploy and the order runner write on the host. Each set is written into one new
-// directory that the call creates itself (mkdir fails if anything is at that path), so no file is ever
-// renamed over, replaced or deleted:
-//   deploy outputs: manifest.json and chain.env, in a directory named from the deployment (its chain
-//     ID and vault address) under the deployments directory. Its path is what Compose and the order
-//     runner are given.
-//   run files: AuditBundle.json, the decoded calldata and the settlement facts, in the run directory.
-// Each file is written in full and flushed, then the directory and its parent are flushed. A set is
-// published only if every file read back from the directory is the text written and passes the
-// caller's check; otherwise the call fails. A directory flush that fails is reported as published and
-// not flushed (PublishResult.flushed false). A failed call removes the files it created and then the
-// directory it created, which is removed only if nothing else is in it; nothing outside the new
-// directory is touched, and the directory's path is returned only on success. The deploy reserves
-// its directory before it sends any transaction (reserveDeployment), and fills it afterwards.
+// The files the local deploy and the order runner write on the host. Each set is written into a new
+// staging directory with a unique name (mkdtemp) beside its final path, then published by one rename
+// of that directory to the final path:
+//   deploy outputs: manifest.json and chain.env, published as `<root>/<chainId>-<vault>`. Its path is
+//     what Compose and the order runner are given.
+//   run files: AuditBundle.json, the decoded calldata and the settlement facts, published as the run
+//     directory.
+// The staging directory is made, and the final path checked to be free, before the caller sends any
+// transaction. Each file is created exclusively (`wx`), written in full and flushed; the staging
+// directory is flushed; the set is read back (exactly these files, each the text written and passing
+// the caller's check); then the directory is renamed to the final path and the parent is flushed. A
+// file is recorded as this call's own only once its exclusive open has succeeded, so a failed call
+// removes only files it created, then the staging directory if it is empty. A crash leaves at most a
+// staging directory with a unique name, which no later call uses. The final path is checked to be free
+// just before the rename; a non-empty directory there makes the rename fail, and an empty directory
+// created there after that check would be replaced. A directory flush that fails is reported as
+// published and not flushed (PublishResult.flushed false).
 
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 export interface PublishResult {
@@ -21,15 +24,29 @@ export interface PublishResult {
   readonly flushed: boolean;
 }
 
-/** Test seams: `step` is called after each file is written; `syncDir` replaces the directory flush. */
+/**
+ * Test seams: `staged` receives the staging directory once it is made; `step` is called after each
+ * file is written, after the flush and before the rename; `syncDir` replaces the directory flush.
+ */
 export interface PublishHooks {
+  readonly staged?: (dir: string) => void;
   readonly step?: (what: string) => void;
   readonly syncDir?: (dir: string) => void;
 }
 
-/** Writes `text` in full to a new file at `path`, flushed; a write that makes no progress is a failure. */
-function writeWhole(path: string, text: string): void {
+/** A staging directory and the final path it is published to. */
+export interface Stage {
+  readonly staging: string;
+  readonly dir: string;
+}
+
+/**
+ * Writes `text` in full to a new file at `path`, flushed; a write that makes no progress is a
+ * failure. `opened` is called once the exclusive open has succeeded, before anything is written.
+ */
+function writeWhole(path: string, text: string, opened: () => void): void {
   const fd = openSync(path, 'wx', 0o600);
+  opened();
   try {
     const bytes = Buffer.from(text, 'utf8');
     let done = 0;
@@ -53,70 +70,85 @@ function syncDir(dir: string): void {
   }
 }
 
-/** Creates `dir` after its parent; refused with `exists` if anything is at that path. */
-function reserveDirectory(dir: string, exists: string): void {
-  mkdirSync(dirname(dir), { recursive: true, mode: 0o700 });
+/** Removes a staging directory this module made, if it is empty; one holding anything is left. */
+export function discardStage(stage: Stage): void {
   try {
-    mkdirSync(dir, { mode: 0o700 });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(exists);
-    throw err;
-  }
-}
-
-/** Removes a directory this module created, if it is empty; a directory holding anything is left. */
-export function releaseDirectory(dir: string): void {
-  try {
-    rmdirSync(dir);
+    rmdirSync(stage.staging);
   } catch {
     // Not empty, or already gone: left as it is.
   }
 }
 
 /**
- * Writes every file into the reserved directory `dir` in full and flushed, flushes it and its parent,
- * and reads the set back: the directory must hold exactly these files, each the text written and
- * passing `check`. On failure it removes the files it created, then the directory if it is empty.
+ * Makes a staging directory under `root` (created if missing) for the final path `dir`, which must be
+ * in `root` and free; refused with `exists` if anything is at `dir`. Nothing is written but the
+ * staging directory.
  */
-function fillDirectory(
-  dir: string,
+function stage(root: string, dir: string, exists: string, hooks: PublishHooks): Stage {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  if (!statSync(root).isDirectory()) throw new Error('the output root is not a directory');
+  if (existsSync(dir)) throw new Error(exists);
+  const staging = mkdtempSync(join(root, '.staging-'));
+  hooks.staged?.(staging);
+  return { staging, dir };
+}
+
+/**
+ * Writes every file into the staging directory, flushes it, reads the set back, renames the staging
+ * directory to the final path and flushes the parent. On failure it removes the files it created and
+ * then the staging directory if it is empty.
+ */
+function publish(
+  s: Stage,
   files: Readonly<Record<string, string>>,
   check: (name: string, text: string) => boolean,
+  exists: string,
   hooks: PublishHooks,
 ): PublishResult {
   const created: string[] = [];
   try {
     for (const [name, text] of Object.entries(files)) {
-      created.push(name);
-      writeWhole(join(dir, name), text);
+      writeWhole(join(s.staging, name), text, () => created.push(name));
       hooks.step?.(`wrote ${name}`);
     }
     let flushed = true;
-    for (const d of [dir, dirname(dir)]) {
-      try {
-        (hooks.syncDir ?? syncDir)(d);
-      } catch {
-        flushed = false;
-      }
+    try {
+      (hooks.syncDir ?? syncDir)(s.staging);
+    } catch {
+      flushed = false;
     }
     hooks.step?.('flushed');
     const names = Object.keys(files).sort();
-    const held = readdirSync(dir).sort();
+    const held = readdirSync(s.staging).sort();
     if (held.length !== names.length || held.some((n, i) => n !== names[i])) throw new Error('the directory read back does not hold exactly the files written');
     for (const name of names) {
-      const text = readFileSync(join(dir, name), 'utf8');
+      const text = readFileSync(join(s.staging, name), 'utf8');
       if (text !== files[name] || !check(name, text)) throw new Error('a file read back is not the file written');
+    }
+    hooks.step?.('read back');
+    if (existsSync(s.dir)) throw new Error(exists);
+    try {
+      renameSync(s.staging, s.dir);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOTEMPTY' || code === 'EEXIST' || code === 'ENOTDIR') throw new Error(exists);
+      throw err;
+    }
+    try {
+      (hooks.syncDir ?? syncDir)(dirname(s.dir));
+    } catch {
+      flushed = false;
     }
     return { flushed };
   } catch (err) {
     for (const name of created) {
       try {
-        unlinkSync(join(dir, name));
+        unlinkSync(join(s.staging, name));
       } catch {
-        // Never created, or already gone.
+        // Already gone.
       }
     }
-    releaseDirectory(dir);
+    discardStage(s);
     throw err;
   }
 }
@@ -131,14 +163,18 @@ export function chainEnvText(manifest: { chainId: number; settlementVault: strin
   return `# Generated by scripts/deploy-local.ts; matches the deployment manifest beside it\nRECORD_CHAIN_ID=${manifest.chainId}\nRECORD_VERIFYING_CONTRACT=${manifest.settlementVault}\n`;
 }
 
-/** Creates the empty deployment directory `<root>/<chainId>-<vault>` and returns its path; refused if anything is at that path. */
-export function reserveDeployment(root: string, manifest: { chainId: number; settlementVault: string }): string {
-  const dir = join(root, deploymentName(manifest));
-  reserveDirectory(dir, 'the deployment directory already exists');
-  return dir;
+const DEPLOYMENT_EXISTS = 'the deployment directory already exists';
+const RUN_EXISTS = 'the run directory already exists';
+
+/**
+ * Checks that `<root>/<chainId>-<vault>` is free and makes the staging directory for it; refused if
+ * anything is at that path. Run before any transaction.
+ */
+export function stageDeployment(root: string, manifest: { chainId: number; settlementVault: string }, hooks: PublishHooks = {}): Stage {
+  return stage(root, join(root, deploymentName(manifest)), DEPLOYMENT_EXISTS, hooks);
 }
 
-/** Reserves the deployment directory under `root`, then fills it (fillDeployment). */
+/** Stages the deployment directory under `root`, then publishes it (publishDeployment). */
 export function writeDeployOutputs(
   root: string,
   manifest: { chainId: number; settlementVault: string },
@@ -146,24 +182,24 @@ export function writeDeployOutputs(
   readManifest: (text: string) => { chainId: number; settlementVault: string },
   hooks: PublishHooks = {},
 ): PublishResult & { dir: string } {
-  return fillDeployment(reserveDeployment(root, manifest), manifest, manifestJson, readManifest, hooks);
+  return publishDeployment(stageDeployment(root, manifest, hooks), manifest, manifestJson, readManifest, hooks);
 }
 
 /**
- * Writes the deployment manifest and chain.env into the reserved directory `dir`, which must be the
- * one named for `manifest`, and returns its path. `readManifest` parses the manifest read back; it
- * must name the same chain and vault as `manifest`. On failure the directory is left empty and removed.
+ * Publishes the deployment manifest and chain.env through the stage `s`, whose final path must be the
+ * one named for `manifest`, and returns that path. `readManifest` parses the manifest read back; it
+ * must name the same chain and vault as `manifest`. On failure the staging directory is removed.
  */
-export function fillDeployment(
-  dir: string,
+export function publishDeployment(
+  s: Stage,
   manifest: { chainId: number; settlementVault: string },
   manifestJson: unknown,
   readManifest: (text: string) => { chainId: number; settlementVault: string },
   hooks: PublishHooks = {},
 ): PublishResult & { dir: string } {
-  if (basename(dir) !== deploymentName(manifest)) {
-    releaseDirectory(dir);
-    throw new Error('the deployment is not the one its directory was reserved for');
+  if (basename(s.dir) !== deploymentName(manifest)) {
+    discardStage(s);
+    throw new Error('the deployment is not the one its directory was staged for');
   }
   const files = { 'manifest.json': `${JSON.stringify(manifestJson, null, 2)}\n`, 'chain.env': chainEnvText(manifest) };
   const check = (name: string, text: string): boolean => {
@@ -176,8 +212,7 @@ export function fillDeployment(
     }
     return read.chainId === manifest.chainId && read.settlementVault.toLowerCase() === manifest.settlementVault.toLowerCase();
   };
-  const r = fillDirectory(dir, files, check, hooks);
-  return { ...r, dir };
+  return { ...publish(s, files, check, DEPLOYMENT_EXISTS, hooks), dir: s.dir };
 }
 
 /**
@@ -207,13 +242,34 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) => 
   if (envText !== chainEnvText(manifest)) throw new Error('chain.env does not match manifest.json in the deployment directory');
 }
 
-/** Publishes each named file into the new directory `dir`; refuses a `dir` that exists. `check` is applied to each file read back. */
+/** Makes a staging directory under `root` for a run directory not yet named. Run before any transaction. */
+export function stageRun(root: string, hooks: PublishHooks = {}): Stage {
+  return stage(root, join(root, '.unnamed'), RUN_EXISTS, hooks);
+}
+
+/** Refuses unless `dir`, the run directory a stage made under its root will be published as, is free. */
+export function nameRun(s: Stage, dir: string): Stage {
+  if (dirname(dir) !== dirname(s.staging)) throw new Error('the run directory is not in the staged output root');
+  if (existsSync(dir)) throw new Error(RUN_EXISTS);
+  return { staging: s.staging, dir };
+}
+
+/** Publishes each named file through the stage `s`. `check` is applied to each file read back. */
+export function publishRun(
+  s: Stage,
+  files: Readonly<Record<string, string>>,
+  check: (name: string, text: string) => boolean = () => true,
+  hooks: PublishHooks = {},
+): PublishResult {
+  return publish(s, files, check, RUN_EXISTS, hooks);
+}
+
+/** Stages under the parent of `dir` and publishes each named file as `dir`; refuses a `dir` that exists. */
 export function saveRunFiles(
   dir: string,
   files: Readonly<Record<string, string>>,
   check: (name: string, text: string) => boolean = () => true,
   hooks: PublishHooks = {},
 ): PublishResult {
-  reserveDirectory(dir, 'the run directory already exists');
-  return fillDirectory(dir, files, check, hooks);
+  return publishRun(nameRun(stage(dirname(dir), dir, RUN_EXISTS, hooks), dir), files, check, hooks);
 }

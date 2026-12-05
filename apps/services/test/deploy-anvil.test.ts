@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createPublicClient, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { DeployedCodeMismatch, deployLocal, localDevAccount, predictLocalDeployment } from '../src/chain/contracts.ts';
+import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, predictLocalDeployment } from '../src/chain/contracts.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 let anvil: ChildProcess;
@@ -44,10 +44,10 @@ const roles = () => ({ bankAuthority: privateKeyToAddress(generatePrivateKey()),
 const nonce = () => createPublicClient({ transport: http(rpcUrl) }).getTransactionCount({ address: localDevAccount(31337).address });
 
 /** A copy of contracts/out whose SettlementVault artifact is changed by `edit`. */
-function outWith(edit: (artifact: { bytecode: { object: string }; deployedBytecode: { object: string } }) => void): string {
+function outWith(edit: (artifact: { bytecode: { object: string }; deployedBytecode: { object: string } }) => void, name: 'SettlementVault' | 'MockUSDC' = 'SettlementVault'): string {
   const dir = mkdtempSync(join(tmpdir(), 'deploy-out-'));
   cpSync(OUT, dir, { recursive: true });
-  const path = join(dir, 'SettlementVault.sol', 'SettlementVault.json');
+  const path = join(dir, `${name}.sol`, `${name}.json`);
   const artifact = JSON.parse(readFileSync(path, 'utf8'));
   edit(artifact);
   writeFileSync(path, JSON.stringify(artifact));
@@ -76,12 +76,12 @@ for (const [what, edit, said] of [
 // deploy-local reads the chain ID and the vault address the deployment will produce, and creates the
 // deployment directory, before it sends any transaction: a bad --out-root sends nothing.
 const deployScript = resolve(import.meta.dirname, '..', 'scripts', 'deploy-local.ts');
-function deployRun(outRoot: string) {
+function deployRun(outRoot: string, contractsOut = OUT) {
   const dir = mkdtempSync(join(tmpdir(), 'deploy-run-'));
   const addresses = join(dir, 'addresses.json');
   const word = (c: string) => `0x${c.repeat(40)}`;
   writeFileSync(addresses, JSON.stringify({ ...roles(), providers: { alpha: { signer: word('4'), payout: word('5') }, beta: { signer: word('6'), payout: word('7') } } }));
-  return spawnSync(process.execPath, [deployScript, '--rpc', rpcUrl, '--contracts-out', OUT, '--addresses', addresses, '--out-root', outRoot], { encoding: 'utf8' });
+  return spawnSync(process.execPath, [deployScript, '--rpc', rpcUrl, '--contracts-out', contractsOut, '--addresses', addresses, '--out-root', outRoot], { encoding: 'utf8' });
 }
 
 test('deploy-local with an --out-root that is a regular file: exit 1 naming the step, and the deployer nonce is unchanged', async () => {
@@ -120,5 +120,32 @@ test('deploy-local into a fresh --out-root: the directory it prints is the one n
   const dir = join(outRoot, `${predicted.chainId}-${predicted.settlementVault.toLowerCase()}`);
   assert.equal(r.stdout, `${dir}\n`);
   assert.deepEqual(readdirSync(dir).sort(), ['chain.env', 'manifest.json']);
+  assert.deepEqual(readdirSync(outRoot), [`${predicted.chainId}-${predicted.settlementVault.toLowerCase()}`], 'a staging directory was left');
   assert.equal(await nonce(), before + 3);
 });
+
+// Every artifact fault known locally is refused before any transaction.
+const ARTIFACT_FAULTS = [
+  ['an empty deployed bytecode', 'SettlementVault', (a: { deployedBytecode: { object: string } }) => { a.deployedBytecode.object = '0x'; }],
+  ['no deployed bytecode', 'SettlementVault', (a: { deployedBytecode?: unknown }) => { delete a.deployedBytecode; }],
+  ['a deployed bytecode of odd length', 'MockUSDC', (a: { deployedBytecode: { object: string } }) => { a.deployedBytecode.object += 'a'; }],
+  ['an empty creation bytecode', 'MockUSDC', (a: { bytecode: { object: string } }) => { a.bytecode.object = '0x'; }],
+  ['an immutable range past the end of the deployed bytecode', 'SettlementVault', (a: { deployedBytecode: { object: string; immutableReferences?: object } }) => { a.deployedBytecode.immutableReferences = { '1': [{ start: (a.deployedBytecode.object.length - 2) / 2, length: 32 }] }; }],
+] as const;
+for (const [what, name, edit] of ARTIFACT_FAULTS) {
+  test(`deploy-local with ${what} in the ${name} artifact: exit 1 naming the step, nothing left under --out-root, and the deployer nonce is unchanged`, async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+    const before = await nonce();
+    const r = deployRun(outRoot, outWith(edit as never, name));
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'deploy-local: reading the contract artifacts in --contracts-out failed (InvalidArtifact)\n');
+    assert.deepEqual(readdirSync(outRoot), []);
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+  test(`deployLocal with ${what} in the ${name} artifact: InvalidArtifact, and the deployer nonce is unchanged`, async () => {
+    const before = await nonce();
+    await assert.rejects(deployLocal(rpcUrl, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message.startsWith(`${name}: `));
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+}

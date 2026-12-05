@@ -1,12 +1,13 @@
-// The deploy's manifest and chain.env, and the order runner's run files, are each written into one
-// new directory the call creates itself. A directory or a file already at that path is refused and
-// left as it was; nothing outside the new directory is renamed, replaced or deleted. A set is
-// published only if the directory read back holds exactly the files written, each the text written
-// and passing its check: a file planted or changed during the call, or a manifest that reads back as
-// another deployment, is a failure. A directory flush that fails is reported as published and not
-// flushed. A writer under a file-size limit, or under a directory that takes no new entry, exits
-// nonzero and every other directory reads as before. A failed call removes the files it created and
-// the directory it created, which is removed only if nothing else is in it.
+// The deploy's manifest and chain.env, and the order runner's run files, are each written into a new
+// staging directory with a unique name, read back, and published by one rename to the final path. A
+// directory or a file already at the final path is refused and left as it was. A set is published only
+// if the staging directory read back holds exactly the files written, each the text written and
+// passing its check: a file planted or changed during the call, or a manifest that reads back as
+// another deployment, is a failure. A failed call removes only the files whose exclusive open it won,
+// then the staging directory if it is empty; a file another writer created is left. A writer that
+// exits after its first file leaves only its own staging directory, and a retry publishes. A directory
+// flush that fails is reported as published and not flushed. A writer under a file-size limit, or under
+// a directory that takes no new entry, exits nonzero and every other directory reads as before.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { chainEnvText, fillDeployment, releaseDirectory, reserveDeployment, saveRunFiles, writeDeployOutputs } from '../src/chain/outputs.ts';
+import { chainEnvText, discardStage, nameRun, publishDeployment, saveRunFiles, stageDeployment, stageRun, writeDeployOutputs } from '../src/chain/outputs.ts';
 
 const outputs = resolve(import.meta.dirname, '..', 'src', 'chain', 'outputs.ts');
 const MANIFEST = { chainId: 31337, settlementVault: '0x00000000000000000000000000000000000000AA' };
@@ -32,6 +33,11 @@ function child(body: string, limited: boolean | number) {
 const read = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined);
 const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir).sort().map((n) => [n, read(join(dir, n))]));
 const root = () => mkdtempSync(join(tmpdir(), 'deploy-out-'));
+/** Hooks that keep the staging directory's path, plus `step`. */
+function staged(step: (what: string, staging: string) => void = () => undefined) {
+  const at = { staging: '' };
+  return { at, hooks: { staged: (d: string) => { at.staging = d; }, step: (what: string) => step(what, at.staging) } };
+}
 
 test('writeDeployOutputs creates <root>/<chainId>-<vault> holding exactly the manifest and chain.env, and returns its path', () => {
   const r0 = root();
@@ -72,14 +78,47 @@ test('writeDeployOutputs leaves every other deployment directory as it was', () 
   assert.deepEqual(readdirSync(r0).sort(), [NAME, '31337-0xother'].sort());
 });
 
-test('writeDeployOutputs when a file appears in the directory during the call: a failure; the files it wrote are removed and the planted file is left as it was', () => {
+test('writeDeployOutputs when a file appears in the staging directory during the call: a failure; the files it wrote are removed, the planted file is left, and nothing is published', () => {
   const r0 = root();
-  assert.throws(
-    () => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { step: (what) => { if (what === 'flushed') writeFileSync(join(r0, NAME, 'extra'), 'planted\n'); } }),
-    /^Error: the directory read back does not hold exactly the files written$/,
-  );
-  assert.deepEqual(snapshot(join(r0, NAME)), { extra: 'planted\n' });
+  const { at, hooks } = staged((what, d) => { if (what === 'flushed') writeFileSync(join(d, 'extra'), 'planted\n'); });
+  assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, hooks), /^Error: the directory read back does not hold exactly the files written$/);
+  assert.deepEqual(snapshot(at.staging), { extra: 'planted\n' });
+  assert.equal(existsSync(join(r0, NAME)), false);
 });
+
+test('writeDeployOutputs when another writer creates chain.env in the staging directory before this call opens it: the open fails, the other writer\'s chain.env is left as it was, and only this call\'s manifest.json is removed', () => {
+  const r0 = root();
+  const { at, hooks } = staged((what, d) => { if (what === 'wrote manifest.json') writeFileSync(join(d, 'chain.env'), 'the other writer\n'); });
+  assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, hooks), (err: unknown) => (err as NodeJS.ErrnoException).code === 'EEXIST');
+  assert.deepEqual(snapshot(at.staging), { 'chain.env': 'the other writer\n' });
+  assert.equal(existsSync(join(r0, NAME)), false);
+});
+
+test('writeDeployOutputs when a directory holding a file appears at the deployment path after the read-back: refused before the rename; that directory is left and the staging directory removed', () => {
+  const r0 = root();
+  const { hooks } = staged((what) => { if (what === 'read back') { mkdirSync(join(r0, NAME)); writeFileSync(join(r0, NAME, 'other'), 'other\n'); } });
+  assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, hooks), /^Error: the deployment directory already exists$/);
+  assert.deepEqual(readdirSync(r0), [NAME]);
+  assert.deepEqual(snapshot(join(r0, NAME)), { other: 'other\n' });
+});
+
+for (const [what, call, final] of [
+  ['writeDeployOutputs', (r0: string, step: string) => `writeDeployOutputs(${JSON.stringify(r0)}, ${JSON.stringify(MANIFEST)}, ${JSON.stringify(MANIFEST)}, JSON.parse, ${step});`, NAME],
+  ['saveRunFiles', (r0: string, step: string) => `saveRunFiles(${JSON.stringify(join(r0, 'order4-0x09'))}, { 'manifest.json': 'a\\n', 'b.json': 'b\\n' }, undefined, ${step});`, 'order4-0x09'],
+] as const) {
+  test(`${what} in a process that exits 73 once its first file is written: only a staging directory is left, nothing is published, and a retry publishes`, () => {
+    const r0 = root();
+    const r = child(call(r0, `{ step: (what) => { if (what === 'wrote manifest.json') process.exit(73); } }`), false);
+    assert.equal(r.status, 73, r.stderr);
+    const left = readdirSync(r0);
+    assert.equal(left.length, 1);
+    assert.match(left[0]!, /^\.staging-/);
+    assert.equal(existsSync(join(r0, final)), false);
+    const again = child(call(r0, '{}'), false);
+    assert.equal(again.status, 0, again.stderr);
+    assert.deepEqual(readdirSync(join(r0, final)).sort(), what === 'saveRunFiles' ? ['b.json', 'manifest.json'] : ['chain.env', 'manifest.json']);
+  });
+}
 
 test('writeDeployOutputs failing once manifest.json is written, before chain.env: nothing is left in the deployments directory', () => {
   const r0 = root();
@@ -90,30 +129,45 @@ test('writeDeployOutputs failing once manifest.json is written, before chain.env
   assert.deepEqual(readdirSync(r0), []);
 });
 
-test('a reserved deployment directory filled for another deployment: refused, and the reserved directory is removed', () => {
+test('a staged deployment published for another deployment: refused, and the staging directory is removed', () => {
   const r0 = root();
-  const dir = reserveDeployment(r0, MANIFEST);
-  assert.throws(() => fillDeployment(dir, { ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` }, MANIFEST, readJson), /^Error: the deployment is not the one its directory was reserved for$/);
+  const s = stageDeployment(r0, MANIFEST);
+  assert.throws(() => publishDeployment(s, { ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` }, MANIFEST, readJson), /^Error: the deployment is not the one its directory was staged for$/);
   assert.deepEqual(readdirSync(r0), []);
 });
 
-test('releaseDirectory removes an empty reserved directory and leaves one holding a file', () => {
+test('discardStage removes an empty staging directory and leaves one holding a file', () => {
   const r0 = root();
-  const empty = reserveDeployment(r0, MANIFEST);
-  releaseDirectory(empty);
+  discardStage(stageDeployment(r0, MANIFEST));
   assert.deepEqual(readdirSync(r0), []);
-  const held = reserveDeployment(r0, MANIFEST);
-  writeFileSync(join(held, 'kept'), 'kept\n');
-  releaseDirectory(held);
-  assert.deepEqual(snapshot(held), { kept: 'kept\n' });
+  const held = stageDeployment(r0, MANIFEST);
+  writeFileSync(join(held.staging, 'kept'), 'kept\n');
+  discardStage(held);
+  assert.deepEqual(snapshot(held.staging), { kept: 'kept\n' });
+});
+
+test('stageDeployment and stageRun under a root that is a regular file: refused, and the file is left as it was', () => {
+  const r0 = join(root(), 'file');
+  writeFileSync(r0, 'kept\n');
+  assert.throws(() => stageDeployment(r0, MANIFEST));
+  assert.throws(() => stageRun(r0));
+  assert.equal(read(r0), 'kept\n');
+});
+
+test('nameRun refuses a run directory that exists, and one outside the staged root', () => {
+  const r0 = root();
+  const s = stageRun(r0);
+  mkdirSync(join(r0, 'order4-0x0a'));
+  assert.throws(() => nameRun(s, join(r0, 'order4-0x0a')), /^Error: the run directory already exists$/);
+  assert.throws(() => nameRun(s, join(root(), 'order4-0x0b')), /^Error: the run directory is not in the staged output root$/);
+  discardStage(s);
+  assert.deepEqual(readdirSync(r0), ['order4-0x0a']);
 });
 
 test('writeDeployOutputs when a written file is changed during the call: a failure', () => {
   const r0 = root();
-  assert.throws(
-    () => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { step: (what) => { if (what === 'flushed') writeFileSync(join(r0, NAME, 'chain.env'), chainEnvText({ ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` })); } }),
-    /^Error: a file read back is not the file written$/,
-  );
+  const { hooks } = staged((what, d) => { if (what === 'flushed') writeFileSync(join(d, 'chain.env'), chainEnvText({ ...MANIFEST, settlementVault: `0x${'b'.repeat(40)}` })); });
+  assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, hooks), /^Error: a file read back is not the file written$/);
   assert.deepEqual(readdirSync(r0), []);
 });
 
@@ -187,10 +241,9 @@ test('saveRunFiles whose read-back check refuses a file: a failure', () => {
 
 test('saveRunFiles when a written file is changed during the call: a failure', () => {
   const dir = join(mkdtempSync(join(tmpdir(), 'run-out-')), 'order4-0x08');
-  assert.throws(
-    () => saveRunFiles(dir, { 'a.json': 'x\n', 'b.json': 'y\n' }, undefined, { step: (what) => { if (what === 'flushed') writeFileSync(join(dir, 'a.json'), 'other\n'); } }),
-    /^Error: a file read back is not the file written$/,
-  );
+  const { hooks } = staged((what, d) => { if (what === 'flushed') writeFileSync(join(d, 'a.json'), 'other\n'); });
+  assert.throws(() => saveRunFiles(dir, { 'a.json': 'x\n', 'b.json': 'y\n' }, undefined, hooks), /^Error: a file read back is not the file written$/);
+  assert.equal(existsSync(dir), false);
 });
 
 test('saveRunFiles whose directory flush fails: reported as published and not flushed, and the set is in place', () => {
