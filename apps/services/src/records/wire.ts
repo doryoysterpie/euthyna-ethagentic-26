@@ -79,8 +79,8 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new WireError(`${name}: not an object`);
   const obj = raw as Record<string, unknown>;
   const fields = fieldsOf(name);
-  const extra = Object.keys(obj).filter((k) => !fields.some((f) => f.name === k));
-  if (extra.length > 0) throw new WireError(`${name}: unknown fields ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message names only the record type.
+  if (Object.keys(obj).some((k) => !fields.some((f) => f.name === k))) throw new WireError(`${name}: unknown field`);
   const out: Record<string, unknown> = {};
   for (const field of fields) {
     if (!(field.name in obj)) throw new WireError(`${name}.${field.name}: missing`);
