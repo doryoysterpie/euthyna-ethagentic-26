@@ -112,15 +112,56 @@ esac
   return { dir, bin, deployment, runs: join(dir, 'runs'), log };
 }
 
-function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string } = {}) {
+function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string; out?: (dir: string) => string; rpc?: string } = {}) {
   const s = setUp(options.buyer ?? alphaWins);
   const extra = options.invoice === undefined ? [] : ['--invoice', options.invoice];
-  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', contractsOut, '--out', s.runs, '--rpc', 'http://127.0.0.1:9', ...extra], {
+  const out = options.out?.(s.dir) ?? s.runs;
+  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', contractsOut, '--out', out, '--rpc', options.rpc ?? 'http://127.0.0.1:9', ...extra], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
     encoding: 'utf8',
   });
   const commands = existsSync(s.log) ? readFileSync(s.log, 'utf8').trim().split('\n') : [];
   return { ...r, files: existsSync(s.runs) ? readdirSync(s.runs, { recursive: true }) : [], commands, dir: s.dir };
+}
+
+/** A JSON-RPC endpoint that records every method asked of it and answers each with an error. */
+async function recordingRpc(): Promise<{ url: string; methods: string[]; close: () => void }> {
+  const methods: string[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { method?: string } | { method?: string }[];
+      for (const m of Array.isArray(body) ? body : [body]) methods.push(String(m.method));
+    } catch {
+      methods.push('unreadable');
+    }
+    res.writeHead(500).end();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, methods, close: () => server.close() };
+}
+
+// The run directory's root is staged, and the run directory checked to be free, before settleOrder is
+// sent: an --out that cannot hold the run files stops the run with nothing asked of the chain.
+for (const [what, out, ran] of [
+  ['an --out that is a regular file', (dir: string) => { const p = join(dir, 'out-file'); writeFileSync(p, 'kept\n'); return p; }, 0],
+  ['an --out under a regular file', (dir: string) => { const p = join(dir, 'out-file'); writeFileSync(p, 'kept\n'); return join(p, 'runs'); }, 0],
+  ['an --out whose run directory for the order already exists', (dir: string) => { const p = join(dir, 'runs'); mkdirSync(join(p, `order4-${alphaWins.orderId}`), { recursive: true }); return p; }, 7],
+] as const) {
+  test(`${what}: stops at "output directory" with no RPC request, so the relayer nonce cannot change, and runs ${ran} container commands`, async () => {
+    const rpc = await recordingRpc();
+    try {
+      const r = await new Promise<ReturnType<typeof run>>((ok) => setImmediate(() => ok(run('ok', { out, rpc: rpc.url }))));
+      assert.notEqual(r.status, 0);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /^run-order order4: output directory: /);
+      assert.deepEqual(r.commands, ALL.slice(0, ran));
+      assert.deepEqual(rpc.methods, [], 'a request reached the chain');
+    } finally {
+      rpc.close();
+    }
+  });
 }
 
 const ALL = [
@@ -327,7 +368,7 @@ test('a settlement whose receipt shows a revert: the signed transaction hash is 
     assert.equal(status, 1);
     assert.deepEqual(stdout.trim().split('\n').map((l) => JSON.parse(l)), [{ scenario: 'order4', orderId: alphaWins.orderId, settlementTx: keccak256(sent as Hex) }]);
     assert.equal(stderr, 'run-order order4: settle: failed (Error)\n');
-    assert.equal(existsSync(s.runs), false, 'a run file was written');
+    assert.deepEqual(readdirSync(s.runs), [], 'a run file or a staging directory was left');
   } finally {
     server.close();
   }

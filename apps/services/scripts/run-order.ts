@@ -23,9 +23,12 @@
 // no invoice value and calldata with no needle are checked; after it, the read-back checks and
 // verifyctl's Stage 3 on the settlement transaction run. The settlement transaction's hash is printed
 // on stdout as soon as it is signed, before it is broadcast, so it is printed whatever happens
-// afterwards. The run files are written only when every check passes, into a new directory the run
-// creates itself, and are published only if each file read back is the file written; a failed flush
-// is reported as such, exit 1. An error is reported as `run-order <scenario>: <step>:
+// afterwards. Before anything is written to a container or the chain, the relayer key is loaded and a
+// staging directory is made under --out, so a bad key or an --out that cannot hold the run files sends
+// nothing; once the order is created, and before settleOrder is sent, the run directory
+// <scenario>-<orderId> must be free. The run files are written only when every check passes, into the
+// staging directory, read back, and published by renaming it to the run directory (outputs.ts); a run
+// that stops removes its empty staging directory, and a failed flush is reported as such, exit 1. An error is reported as `run-order <scenario>: <step>:
 // <reason>`, where the reason never quotes a container's output, the invoice, an RPC answer or an
 // argument. An unknown option, a second positional argument or an --rpc that is not an http or
 // https URL exits 2 with the usage line.
@@ -41,7 +44,7 @@ import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
 import { loadArtifact, relayerKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
-import { saveRunFiles } from '../src/chain/outputs.ts';
+import { discardStage, nameRun, publishRun, stageRun, type Stage } from '../src/chain/outputs.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { checkStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 import { readsAsVerifyctl } from '../src/chain/verifier.ts';
@@ -213,6 +216,16 @@ async function main(): Promise<number> {
   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
   const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
+  const key = await at('relayer key', () => relayerKey(manifest.chainId));
+  let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));
+  try {
+    return await afterStaging(manifest, vaultAbi, invoiceText, invoice, key, stage, (s) => { stage = s; });
+  } finally {
+    discardStage(stage);
+  }
+}
+
+async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: string, invoice: Invoice, key: Hex, staged: Stage, named: (s: Stage) => void): Promise<number> {
 
   // Scenario set-up inside the containers: each policy is set, read back and compared field by field.
   // providerctl acknowledges with the policy it stored; bankctl with the one path it wrote.
@@ -230,6 +243,9 @@ async function main(): Promise<number> {
     if (typeof id !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(id)) throw new Stop('the answer names no order');
     return id as Hex;
   });
+  const dir = join(resolve(values.out), `${name}-${orderId}`);
+  const stage = await at('output directory', () => nameRun(staged, dir));
+  named(stage);
 
   // The buyer's side runs where the buyer key lives.
   const outcome = await at('buyer run-order', () => parseBuyerOutcome(answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId]))));
@@ -261,7 +277,6 @@ async function main(): Promise<number> {
   });
 
   // The relayer settles and reads back; the read-back is bound to the signed records.
-  const key = relayerKey(manifest.chainId);
   const settlement = await at('settle', () =>
     settle({ rpcUrl: values.rpc, manifest, vaultAbi, relayerKey: key, bundle, onSigned: (txHash) => console.log(JSON.stringify({ scenario: name, orderId, settlementTx: txHash })) }),
   );
@@ -272,7 +287,6 @@ async function main(): Promise<number> {
   const checks = { ...pre.checks, ...post };
   const ok = failed(checks).length === 0;
 
-  const dir = join(values.out, `${name}-${orderId}`);
   let flushed = true;
   if (ok) {
     const decoded = decodeSettleCalldata(vaultAbi, settlement.calldata);
@@ -287,8 +301,8 @@ async function main(): Promise<number> {
       }
     };
     ({ flushed } = await at('save run files', () =>
-      saveRunFiles(
-        dir,
+      publishRun(
+        stage,
         {
           'AuditBundle.json': asJson(bundle),
           'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
