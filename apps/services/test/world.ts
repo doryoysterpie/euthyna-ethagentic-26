@@ -94,12 +94,14 @@ export interface QuoteResponse {
  * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
  * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
  * `outboundFetch` supplies the transport used by the recording client.
+ * `outboundTimeoutMs` replaces the outbound client's 10,000 ms exchange timeout, for tests that hold a /deliver at a barrier.
  * `deployVault`, when given, deploys a vault for the world's pinned roles and returns its address for the signing domain.
  */
 export async function startWorld(options: {
   clock?: ReturnType<typeof manualClock>;
   verifyingContract?: Hex;
   outboundFetch?: typeof fetch;
+  outboundTimeoutMs?: number;
   onReservationDecision?: Parameters<typeof vaultApp>[0]['onReservationDecision'];
   deployVault?: (pinned: Pinned) => Promise<Address>;
 } = {}) {
@@ -152,7 +154,7 @@ export async function startWorld(options: {
     transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
     return (options.outboundFetch ?? fetch)(input, init);
   };
-  const outbound = createOutboundClient(vaultDb, clock, recordingFetch);
+  const outbound = createOutboundClient(vaultDb, clock, recordingFetch, options.outboundTimeoutMs === undefined ? {} : { timeoutMs: options.outboundTimeoutMs });
   const vault = await listen(vaultApp({
     db: vaultDb, clock, domain, pinned, outbound, releaseKey: keys.release,
     onReservationDecision: (kind) => options.onReservationDecision?.(kind),
