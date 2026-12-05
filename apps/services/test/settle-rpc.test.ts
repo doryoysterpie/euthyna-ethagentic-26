@@ -14,6 +14,7 @@ import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, readBack, settle } from '../src/chain/settle.ts';
+import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { startWorld } from './world.ts';
 
@@ -50,9 +51,14 @@ const hex = (n: bigint | number) => `0x${BigInt(n).toString(16)}`;
 const BLOCK = 16n;
 const hashOf = (c: string) => `0x${c.repeat(64)}`;
 
-function block(hash: string) {
+/** The result's completedAt and the mandate's expiry, the bounds SettlementVault puts on block.timestamp. */
+const completedAt = () => parseSigned('VerificationResult', bundle.records.result).message.completedAt;
+const mandateExpiry = () => parseSigned('Mandate', bundle.records.mandate).message.expiry;
+
+/** A block at `timestamp`, by default the result's completedAt, inside the bounds SettlementVault applies. */
+function block(hash: string, timestamp: bigint = completedAt()) {
   return {
-    number: hex(BLOCK), hash, parentHash: hashOf('0'), timestamp: hex(1n << 40n), baseFeePerGas: '0x1', gasLimit: '0x1c9c380', gasUsed: '0x0',
+    number: hex(BLOCK), hash, parentHash: hashOf('0'), timestamp: hex(timestamp), baseFeePerGas: '0x1', gasLimit: '0x1c9c380', gasUsed: '0x0',
     difficulty: '0x0', extraData: '0x', logsBloom: `0x${'0'.repeat(512)}`, miner: `0x${'0'.repeat(40)}`, mixHash: hashOf('0'), nonce: '0x0000000000000000',
     receiptsRoot: hashOf('0'), sha3Uncles: hashOf('0'), size: '0x1', stateRoot: hashOf('0'), totalDifficulty: '0x0', transactions: [], transactionsRoot: hashOf('0'), uncles: [],
   };
@@ -229,6 +235,29 @@ test('a node that answers eth_sendRawTransaction with a hash other than the sign
     );
     assert.notEqual(sent, '', 'nothing was broadcast');
     assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m === 'eth_getTransactionReceipt' || m === 'eth_getTransactionByHash'), []);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('a chain whose latest block is past the mandate\'s expiry, which SettlementVault refuses, against a node that simulates anything: refused after the block read, with nothing simulated, prepared or sent', async () => {
+  const n = await node((method) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'), mandateExpiry() + 1n);
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_getTransactionCount') return '0x0';
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
+    if (method === 'eth_sendRawTransaction') return hashOf('b');
+    return undefined;
+  });
+  try {
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
+      (err: unknown) => err instanceof Error && err.message === "the chain's latest block is past the mandate's expiry",
+    );
+    assert.ok(n.calls.some((c) => c.method === 'eth_getBlockByNumber'), 'no block was read');
+    assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m !== 'eth_chainId' && m !== 'eth_getBlockByNumber'), []);
   } finally {
     n.server.close();
   }

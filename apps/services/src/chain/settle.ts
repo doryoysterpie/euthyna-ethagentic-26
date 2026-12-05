@@ -179,7 +179,9 @@ export async function settle(args: {
     const bounded = http(rpcUrl, { fetchOptions: { signal: stop.signal } });
     const reader = createPublicClient({ transport: bounded });
     const wallet = createWalletClient({ account, chain, transport: bounded });
-    await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
+    const now = await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
+    // SettlementVault refuses a block past the mandate's expiry; nothing is simulated or sent for one.
+    if (now > env.mandate.message.expiry) throw new Error("the chain's latest block is past the mandate's expiry");
     // The call is simulated first so a revert is reported with its decoded error name.
     await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
     const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
