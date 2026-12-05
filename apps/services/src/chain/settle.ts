@@ -101,11 +101,11 @@ export interface Settlement {
 
 export class ChainBehindResult extends Error {}
 
-/** Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult at the deadline. */
-async function beforeDeadline<T>(deadline: number, timeoutMs: number, work: Promise<T>): Promise<T> {
+/** Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult(message) at the deadline. */
+async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ChainBehindResult(`the settlement was not ready to send within ${timeoutMs} ms`)), Math.max(0, deadline - Date.now()));
+    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - Date.now()));
   });
   try {
     return await Promise.race([work, late]);
@@ -120,7 +120,8 @@ async function beforeDeadline<T>(deadline: number, timeoutMs: number, work: Prom
  * against its latest block, which on a public chain is up to one slot behind the clock that signed the
  * result. Polls the latest block until its timestamp reaches completedAt; throws ChainBehindResult after
  * timeoutMs without sending anything. Each block read is bounded by the deadline, and the deadline is
- * checked after every answer, so an answer that arrives late never authorises a send.
+ * checked after every answer, so an answer that arrives late never authorises a send. Every exit at the
+ * deadline gives one message, whichever check reaches it first.
  */
 export async function waitForChainTime(
   pub: { getBlock: (args: { blockTag: 'latest' }) => Promise<{ timestamp: bigint }> },
@@ -129,15 +130,12 @@ export async function waitForChainTime(
 ): Promise<bigint> {
   const { timeoutMs = 60_000, pollMs = 1_000 } = options;
   const deadline = options.deadline ?? Date.now() + timeoutMs;
+  const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
   for (;;) {
-    const { timestamp } = await beforeDeadline(deadline, timeoutMs, pub.getBlock({ blockTag: 'latest' }));
-    if (Date.now() > deadline) {
-      throw new ChainBehindResult(`no block at or after the result's completedAt was seen within ${timeoutMs} ms`);
-    }
+    const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
+    if (Date.now() > deadline) throw new ChainBehindResult(behind);
     if (timestamp >= notBefore) return timestamp;
-    if (Date.now() + pollMs > deadline) {
-      throw new ChainBehindResult(`the latest block is still earlier than the result's completedAt after ${timeoutMs} ms`);
-    }
+    if (Date.now() + pollMs > deadline) throw new ChainBehindResult(behind);
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }
@@ -168,13 +166,14 @@ export async function settle(args: {
   // again immediately before eth_sendRawTransaction, the only call that sends.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
+  const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
   await waitForChainTime(pub, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
   // The call is simulated first so a revert is reported with its decoded error name.
-  await beforeDeadline(deadline, timeoutMs, pub.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
+  await beforeDeadline(deadline, notReady, pub.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
   const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
-  const request = await beforeDeadline(deadline, timeoutMs, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
+  const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
   const serializedTransaction = await account.signTransaction(request as Parameters<typeof account.signTransaction>[0]);
-  if (Date.now() > deadline) throw new ChainBehindResult(`the settlement was not ready to send within ${timeoutMs} ms`);
+  if (Date.now() > deadline) throw new ChainBehindResult(notReady);
   const txHash = await pub.sendRawTransaction({ serializedTransaction });
   const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== 'success') throw new Error(`settleOrder reverted in ${txHash}`);
