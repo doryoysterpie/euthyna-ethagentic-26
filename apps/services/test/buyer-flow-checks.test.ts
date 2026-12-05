@@ -14,7 +14,8 @@ import { MAX_SECONDS } from '../src/clock.ts';
 import { BuyerError, runOrder, StoredBodyUnusable, type BuyerDeps } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
-import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { digestOf, parseSigned, signDigest, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
+import type { RecordDomain, RecordMessage, RecordName } from '@euthyna/shared';
 import { openStore } from '../src/store.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
@@ -27,6 +28,11 @@ after(() => w.close());
 
 type Seen = { method: string; url: string };
 type Rewrite = (seen: Seen, answer: { status: number; text: string }) => string | { status: number; text: string } | undefined;
+
+/** Signs as a misbehaving issuer would: over the digest directly, past the time bound signRecord enforces. */
+function signUnbounded<N extends RecordName>(domain: RecordDomain, name: N, message: RecordMessage<N>, key: Hex): Signed<N> {
+  return { message, signature: signDigest(key, digestOf(domain, name, message)) };
+}
 
 /** Forwards every request to `target`; `rewrite` may replace an answer's body, or its status and body. Records each request. */
 function proxy(target: string, rewrite: Rewrite): Promise<{ url: string; server: Server; seen: Seen[] }> {
@@ -507,20 +513,30 @@ for (const [bound, ttl, jump, code, subject] of [
  * quoting for `ttl` seconds, with the buyer's clock reading `jump` seconds ahead from its `from`th
  * read on; expects the refusal and that nothing was stored or sent.
  */
-async function nearTheEnd(belowMax: bigint, ttl: number, jump: { from: number; by: bigint }, code: string, subject: string, quotesAsked = true): Promise<void> {
+async function nearTheEnd(
+  belowMax: bigint,
+  ttl: number,
+  jump: { from: number; by: bigint },
+  code: string,
+  subject: string,
+  quotesAsked = true,
+  rogue: (near: Awaited<ReturnType<typeof startWorld>>) => { vault?: Rewrite; alpha?: Rewrite } = () => ({}),
+): Promise<void> {
   const near = await startWorld();
   try {
     near.clock.advance(MAX_SECONDS - belowMax - near.clock.nowSeconds());
     setQuotePolicy(near.providerDb.alpha, { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
     setQuotePolicy(near.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
-    const pv = await proxy(near.urls.vault, () => undefined);
+    const r = rogue(near);
+    const pv = await proxy(near.urls.vault, r.vault ?? (() => undefined));
+    const pa = await proxy(near.urls.alpha, r.alpha ?? (() => undefined));
     try {
       const { orderId } = near.newOrder();
       const store = openStore(':memory:');
       migrateBuyerStore(store);
       let reads = 0;
       const clock = { nowSeconds: () => (++reads >= jump.from ? near.clock.nowSeconds() + jump.by : near.clock.nowSeconds()) };
-      const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: near.urls.alpha, beta: near.urls.beta }, store };
+      const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: pa.url, beta: near.urls.beta }, store };
       await refused(runOrder(d, orderId as Hex), code, subject);
       assert.equal(Number((store.prepare('SELECT COUNT(*) AS n FROM releases').get() as { n: number }).n), 0, 'a body the vault can never release was stored');
       assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
@@ -528,6 +544,7 @@ async function nearTheEnd(belowMax: bigint, ttl: number, jump: { from: number; b
       assert.equal(quotes > 0, quotesAsked, quotesAsked ? 'no quote was asked' : 'a quote was asked for a mandate the vault can never honour');
     } finally {
       pv.server.close();
+      pa.server.close();
     }
   } finally {
     near.close();
@@ -536,14 +553,30 @@ async function nearTheEnd(belowMax: bigint, ttl: number, jump: { from: number; b
 
 const NO_JUMP = { from: Number.MAX_SAFE_INTEGER, by: 0n };
 
-test('a mandate whose signed expiry is past 2^63 - 1: CLOCK_OUT_OF_RANGE on the mandate, before any quote is asked or anything is stored or sent', async () => {
-  // The mandate lives 3,600 seconds from 1,000 seconds before the end.
-  await nearTheEnd(1_000n, 600, NO_JUMP, 'CLOCK_OUT_OF_RANGE', 'mandate.expiry <= 2^63 - 1', false);
+test('a mandate whose signed expiry is past 2^63 - 1, signed by the bank key outside the bank: MALFORMED on the mandate, refused by the wire bound before any quote is asked or anything is stored or sent', async () => {
+  // The bank signs nothing past the bound, so the vault's answer carries a mandate re-signed with the
+  // bank key and an expiry of 2^63.
+  await nearTheEnd(5_000n, 600, NO_JUMP, 'MALFORMED', 'mandate', false, (near) => ({
+    vault: (seen, answer) => {
+      if (seen.method !== 'GET' || !seen.url.endsWith('/mandate')) return undefined;
+      const body = JSON.parse(answer.text) as { mandate: unknown };
+      const m = parseSigned('Mandate', body.mandate);
+      return JSON.stringify({ ...body, mandate: signedToWire('Mandate', signUnbounded(near.domain, 'Mandate', { ...m.message, expiry: MAX_SECONDS + 1n }, near.keys.bank)) });
+    },
+  }));
 });
 
-test('a quote whose signed expiry is past 2^63 - 1: CLOCK_OUT_OF_RANGE on that quote, before anything is stored or sent', async () => {
-  // The mandate expires 1,400 seconds before the end; the quotes 1,000 seconds after it.
-  await nearTheEnd(5_000n, 6_000, NO_JUMP, 'CLOCK_OUT_OF_RANGE', 'alpha.quoteExpiry <= 2^63 - 1');
+test('a quote whose signed expiry is past 2^63 - 1, signed by alpha\'s key outside its service: MALFORMED on that quote, refused by the wire bound before anything is stored or sent', async () => {
+  // Alpha's service signs nothing past the bound, so its answer carries a quote re-signed with its key
+  // and an expiry of 2^63.
+  await nearTheEnd(5_000n, 600, NO_JUMP, 'MALFORMED', 'alpha', true, (near) => ({
+    alpha: (seen, answer) => {
+      if (seen.method !== 'POST' || seen.url !== '/quote' || answer.status !== 200) return undefined;
+      const body = JSON.parse(answer.text) as { quote: unknown };
+      const q = parseSigned('QuoteEnvelope', body.quote);
+      return JSON.stringify({ ...body, quote: signedToWire('QuoteEnvelope', signUnbounded(near.domain, 'QuoteEnvelope', { ...q.message, quoteExpiry: MAX_SECONDS + 1n }, near.keys.alpha)) });
+    },
+  }));
 });
 
 for (const [what, from, subject] of [
@@ -556,16 +589,16 @@ for (const [what, from, subject] of [
   });
 }
 
-test('a restart whose stored quote, signed by its provider, carries an expiry past 2^63 - 1: CLOCK_OUT_OF_RANGE, the stored body is not sent', async () => {
+test('a restart whose stored quote, signed by its provider, carries an expiry past 2^63 - 1: MALFORMED by the wire bound, the stored body is not sent', async () => {
   const { orderId, d } = await storedThenStopped();
   const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
   const body = JSON.parse(row.body) as { quotes: unknown[] };
   const beta = parseSigned('QuoteEnvelope', body.quotes[1]);
-  body.quotes[1] = signedToWire('QuoteEnvelope', signRecord(w.domain, 'QuoteEnvelope', { ...beta.message, quoteExpiry: MAX_SECONDS + 1n }, w.keys.beta));
+  body.quotes[1] = signedToWire('QuoteEnvelope', signUnbounded(w.domain, 'QuoteEnvelope', { ...beta.message, quoteExpiry: MAX_SECONDS + 1n }, w.keys.beta));
   d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(JSON.stringify(body), orderId.toLowerCase());
   const pv = await proxy(w.urls.vault, () => undefined);
   try {
-    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'CLOCK_OUT_OF_RANGE', 'quotes[1].quoteExpiry <= 2^63 - 1');
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'MALFORMED', 'quotes[1]');
     assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
   } finally {
     pv.server.close();
