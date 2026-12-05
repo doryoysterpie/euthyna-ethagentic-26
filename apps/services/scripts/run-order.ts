@@ -433,7 +433,13 @@ try {
   const before = requested === 'all' ? startedAt() : undefined;
   for (const name of requested === 'all' ? ORDER : [requested]) {
     current = name;
-    if (await runScenario(name) !== 0) process.exitCode = 1;
+    try {
+      if (await runScenario(name) !== 0) process.exitCode = 1;
+    } catch (err) {
+      if (requested !== 'all') throw err;
+      process.exitCode = 1;
+      console.log(JSON.stringify({ scenario: name, ok: false, step, error: reason(err) }));
+    }
   }
   if (before !== undefined) {
     const noRestartBetweenScenarios = before === startedAt();
