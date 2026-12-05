@@ -82,7 +82,7 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
   for (const args of [[], ['nope']]) {
     const r = run(args);
     assert.equal(r.status, 2);
-    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl show-policy | bankctl create-order < invoice.json');
+    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | show-policy | create-order < invoice.json | show-reservation <orderId> | scan <orderId> < text');
   }
 });
 

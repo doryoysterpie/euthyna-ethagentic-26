@@ -1,5 +1,5 @@
 // CLI order runner, run on the host beside the compose stack:
-//   node scripts/run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR]
+//   node scripts/run-order.ts <order1|order2|order3|order4|order5|all> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR]
 //                             [--invoice PATH] [--out DIR]
 // Sets the provider quote policies and the bank policy for the scenario, creates the order inside
 // vault-release, runs the buyer inside buyer-agent, checks the outcome, settles the five records on
@@ -37,10 +37,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { canonicalValue, invoiceFields, type FieldName, type Invoice } from '@euthyna/shared';
+import { canonicalValue, invoiceFields, MATCH, MISMATCH, type FieldName, type Invoice } from '@euthyna/shared';
 import type { Abi, Hex } from 'viem';
 import { CheckFailure } from '../src/buyer/checks.ts';
 import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
+import type { ProviderName } from '../src/buyer/flow.ts';
 import { InvalidArtifact, loadArtifact, relayerKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
@@ -55,21 +56,40 @@ const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
 const BANK_POLICY = { allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 };
 /** The bank policy file bankctl writes in the vault-release container (DATA_DIR=/data, docker/Dockerfile). */
 const BANK_POLICY_FILE = '/data/vault/bank-policy.json';
-const SCENARIOS = {
-  order1: {
-    alpha: { fee: '2000000', requiredFields: [...invoiceFields], quoteTtlSeconds: 600 },
-    beta: { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 },
-    expect: { winner: 'beta', fee: 4_000_000n },
+const quote = (fee: string, requiredFields: readonly FieldName[]) => ({ fee, requiredFields, quoteTtlSeconds: 600 });
+const NINE = quote('2000000', invoiceFields);
+const scenariosDir = resolve(import.meta.dirname, '../scenarios');
+
+interface Scenario {
+  readonly alpha: ReturnType<typeof quote>;
+  readonly beta: ReturnType<typeof quote>;
+  readonly invoice: string;
+  readonly firstRequest?: FieldName[];
+  readonly expect: { winner: ProviderName; fee: bigint; verdict: number; bankStatus: string } | 'NO_ELIGIBLE_PROVIDER';
+}
+
+const SCENARIOS: Record<string, Scenario> = {
+  order1: { alpha: NINE, beta: quote('4000000', ALLOWED), invoice: 'invoice.json', expect: { winner: 'beta', fee: 4_000_000n, verdict: MATCH, bankStatus: 'CHECK_MATCHED' } },
+  order2: {
+    alpha: NINE,
+    beta: quote('4000000', ALLOWED),
+    invoice: 'invoice.json',
+    firstRequest: ['vendor_id', 'customer_name'],
+    expect: { winner: 'beta', fee: 4_000_000n, verdict: MATCH, bankStatus: 'CHECK_MATCHED' },
   },
-  order4: {
-    alpha: { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 },
-    beta: { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 600 },
-    expect: { winner: 'alpha', fee: 3_000_000n },
+  order3: { alpha: NINE, beta: quote('6500000', ALLOWED), invoice: 'invoice.json', expect: 'NO_ELIGIBLE_PROVIDER' },
+  order4: { alpha: quote('3000000', ALLOWED), beta: quote('4000000', ALLOWED), invoice: 'invoice.json', expect: { winner: 'alpha', fee: 3_000_000n, verdict: MATCH, bankStatus: 'CHECK_MATCHED' } },
+  order5: {
+    alpha: NINE,
+    beta: quote('4000000', ALLOWED),
+    invoice: 'invoice-substituted-account.json',
+    expect: { winner: 'beta', fee: 4_000_000n, verdict: MISMATCH, bankStatus: 'HOLD_FOR_MANUAL_CALLBACK' },
   },
-} as const;
+};
+const ORDER = ['order1', 'order2', 'order3', 'order4', 'order5'];
 
 const root = resolve(import.meta.dirname, '../../..');
-const USAGE = 'usage: run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 /** Exits 2 with the usage line; the arguments given are never printed. */
 function usage(): never {
   console.error(USAGE);
@@ -83,7 +103,7 @@ try {
       rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
       deployment: { type: 'string' },
       'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
-      invoice: { type: 'string', default: resolve(import.meta.dirname, '../scenarios/invoice.json') },
+      invoice: { type: 'string' },
       out: { type: 'string', default: resolve(import.meta.dirname, '../out') },
     },
   });
@@ -91,9 +111,9 @@ try {
   usage();
 }
 const { values, positionals } = parsed;
-const name = positionals[0];
-if ((name !== 'order1' && name !== 'order4') || positionals.length !== 1 || values.deployment === undefined || !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
-const scenario = SCENARIOS[name];
+const requested = positionals[0];
+if (!requested || (requested !== 'all' && !ORDER.includes(requested)) || positionals.length !== 1 || values.deployment === undefined ||
+    !URL.canParse(values.rpc) || !['http:', 'https:'].includes(new URL(values.rpc).protocol)) usage();
 
 /** A stop whose reason is safe to print: it names a step and a cause, never a value. */
 class Stop extends Error {}
@@ -111,9 +131,9 @@ async function at<T>(s: string, body: () => T | Promise<T>): Promise<T> {
 }
 
 /** Runs a node command in a service; its output is returned to the caller only, never printed. */
-function compose(service: string, args: string[], input?: string): string {
+function run(cmd: string, args: string[], input?: string): string {
   try {
-    return execFileSync('docker', ['compose', 'exec', '-T', service, 'node', ...args], {
+    return execFileSync(cmd, args, {
       cwd: root,
       input: input ?? '',
       encoding: 'utf8',
@@ -124,6 +144,23 @@ function compose(service: string, args: string[], input?: string): string {
     const status = (err as { status?: unknown }).status;
     throw new Stop(`the container command exited ${typeof status === 'number' ? status : 'abnormally'}`);
   }
+}
+
+function compose(service: string, args: string[], input?: string): string {
+  return run('docker', ['compose', 'exec', '-T', service, 'node', ...args], input);
+}
+
+function scan(orderId: Hex, text: string): string[] {
+  const { hits } = answer(compose('vault-release', ['src/vault/bankctl.ts', 'scan', orderId], text));
+  if (!Array.isArray(hits) || !hits.every((hit) => typeof hit === 'string')) throw new Stop('invalid scan result');
+  return hits;
+}
+
+function holdings(orderId: Hex, provider: ProviderName) {
+  const dump = compose(`provider-${provider}`, ['src/provider/providerctl.ts', 'deliveries', orderId]);
+  const { deliveries, results } = answer(dump);
+  if (!Array.isArray(deliveries) || !Number.isSafeInteger(results)) throw new Stop('invalid holdings');
+  return { rows: deliveries.length, results, hits: scan(orderId, dump) };
 }
 
 /** A container's answer read as a JSON object; one that is empty, not one, or refused by verifyctl's reader stops the run without quoting it. */
@@ -213,22 +250,23 @@ function failed(checks: Record<string, boolean>): string[] {
   return Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
 }
 
-async function main(): Promise<number> {
+async function runScenario(name: string): Promise<number> {
+  const scenario = SCENARIOS[name]!;
   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
   // Every vault entry the run uses, the getters read back after the broadcast included, is resolved
   // by its full signature here, before any container command or chain request (vaultInterface).
   const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
-  const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
+  const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice ?? join(scenariosDir, scenario.invoice)));
   const key = await at('relayer key', () => relayerKey(manifest.chainId));
   let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));
   try {
-    return await afterStaging(manifest, vaultAbi, invoiceText, invoice, key, stage, (s) => { stage = s; });
+    return await afterStaging(name, scenario, manifest, vaultAbi, invoiceText, invoice, key, stage, (s) => { stage = s; });
   } finally {
     discardStage(stage);
   }
 }
 
-async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: string, invoice: Invoice, key: Hex, staged: Stage, named: (s: Stage) => void): Promise<number> {
+async function afterStaging(name: string, scenario: Scenario, manifest: Manifest, vaultAbi: Abi, invoiceText: string, invoice: Invoice, key: Hex, staged: Stage, named: (s: Stage) => void): Promise<number> {
 
   // Scenario set-up inside the containers: each policy is set, read back and compared field by field.
   // providerctl acknowledges with the policy it stored; bankctl with the one path it wrote.
@@ -251,11 +289,33 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
   named(stage);
 
   // The buyer's side runs where the buyer key lives.
-  const outcome = await at('buyer run-order', () => parseBuyerOutcome(answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId]))));
-  if (outcome.outcome !== 'SETTLEABLE') {
-    console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome }));
-    return 1;
+  const outcome = await at('buyer run-order', () => parseBuyerOutcome(answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId, '--keep-responses', ...(scenario.firstRequest ? ['--first-request', scenario.firstRequest.join(',')] : [])]))));
+  function inspectHoldings() {
+    if (!Array.isArray(outcome.responses) || outcome.responses.length === 0) throw new Stop('missing buyer responses');
+    const store = run('docker', ['compose', 'exec', '-T', 'buyer-agent', 'sh', '-ec', 'cat /data/buyer/*']);
+    if (!store) throw new Stop('empty buyer store');
+    const logs = run('docker', ['compose', 'logs', '--no-color', 'buyer-agent']);
+    const buyerHoldsNoValue = scan(orderId, [JSON.stringify(outcome), store, logs].join('\n')).length === 0;
+    const raw = compose('vault-release', ['src/vault/bankctl.ts', 'show-reservation', orderId]);
+    const reservation = raw === 'null' ? null : answer(raw);
+    return { reservation, buyerHoldsNoValue, alpha: holdings(orderId, 'alpha'), beta: holdings(orderId, 'beta') };
   }
+
+  if (scenario.expect === 'NO_ELIGIBLE_PROVIDER') {
+    const held = await at('holdings', inspectHoldings);
+    const checks = {
+      halted: outcome.outcome === 'NO_ELIGIBLE_PROVIDER',
+      nothingSent: outcome.outcome === 'NO_ELIGIBLE_PROVIDER' && Number.isSafeInteger(outcome.outboundBefore) && outcome.outboundBefore === outcome.outboundAfter,
+      noReservation: held.reservation === null,
+      noDelivery: [held.alpha, held.beta].every((p) => p.rows === 0 && p.results === 0 && p.hits.length === 0),
+      buyerHoldsNoValue: held.buyerHoldsNoValue,
+    };
+    const ok = failed(checks).length === 0;
+    console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome, transaction: 'none', checks, ok }));
+    return ok ? 0 : 1;
+  }
+  if (outcome.outcome !== 'SETTLEABLE') throw new Stop('expected a settleable outcome');
+  const expect = scenario.expect;
   const { bundle } = outcome;
 
   // Every check that needs no chain, before anything is sent. The calldata must not carry the nine
@@ -273,11 +333,33 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
     }),
   ];
   const pre = await at('pre-settle checks', async () => {
-    const p = await preSettleChecks({ manifest, bundle, createdOrderId: orderId, expect: scenario.expect, invoice, vaultAbi, calldataNeedles: needles });
+    const p = await preSettleChecks({ manifest, bundle, createdOrderId: orderId, expect, invoice, vaultAbi, calldataNeedles: needles });
     const bad = failed(p.checks);
     if (bad.length > 0 || p.expectation === undefined || p.calldata === undefined) throw new Stop(`failed: ${bad.join(', ')}`);
-    return { expectation: p.expectation, calldata: p.calldata, checks: p.checks, winner: scenario.expect.winner };
+    return { expectation: p.expectation, calldata: p.calldata, checks: p.checks, winner: expect.winner };
   });
+
+  const held = await at('holdings', inspectHoldings);
+  const winner = held[expect.winner];
+  const loser = held[expect.winner === 'alpha' ? 'beta' : 'alpha'];
+  const permitted = ALLOWED.flatMap((f) => [`value of ${f}`, `value salt of ${f}`]).sort();
+  const names = held.reservation?.names;
+  const bundleText = JSON.stringify(bundle);
+  const extra = {
+    verdict: o.result.verdictCode === expect.verdict,
+    bankStatus: outcome.bankStatus === expect.bankStatus,
+    refusal: scenario.firstRequest === undefined ? outcome.refusal === undefined :
+      outcome.refusal?.status === 403 && outcome.refusal.code === 'FIELD_NOT_PERMITTED' &&
+      Number.isSafeInteger(outcome.refusal.outboundBefore) && outcome.refusal.outboundAfter === outcome.refusal.outboundBefore,
+    reservedForAllowedFields: held.reservation?.state === 'DELIVERED' && Array.isArray(names) && [...names].sort().join() === [...ALLOWED].sort().join(),
+    buyerHoldsNoValue: held.buyerHoldsNoValue,
+    winnerHoldsOneDeliveryOfTwoFields: winner.rows === 1 && winner.results === 1 && winner.hits.join() === permitted.join(),
+    loserHoldsNothing: loser.rows === 0 && loser.results === 0 && loser.hits.length === 0,
+    bundleHoldsNoValueOrValueSalt: scan(orderId, bundleText).length === 0,
+    bundleHoldsMetadataSalts: [o.mandate.mandatePolicySalt, o.alpha.quoteFieldsSalt, o.beta.quoteFieldsSalt, o.result.resultOutcomeSalt].every((salt) => /^0x[0-9a-f]{64}$/i.test(salt)),
+    calldataHoldsNoValueOrSalt: scan(orderId, pre.calldata + '\n' + JSON.stringify(decodeSettleCalldata(vaultAbi, pre.calldata))).length === 0,
+  };
+  if (failed(extra).length) throw new Stop(`failed: ${failed(extra).join(', ')}`);
 
   // The relayer settles and reads back; the read-back is bound to the signed records.
   const settlement = await at('settle', () =>
@@ -287,7 +369,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
   const post = await at('post-settle checks', () =>
     postSettleChecks({ rpcUrl: values.rpc, manifest, bundle, settlement, facts, expectation: pre.expectation, calldata: pre.calldata, createdOrderId: orderId }),
   );
-  const checks = { ...pre.checks, ...post };
+  const checks = { ...pre.checks, ...extra, ...post };
   const ok = failed(checks).length === 0;
 
   let flushed = true;
@@ -325,6 +407,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
       txHash: settlement.txHash,
       anchoredEvidence: facts.anchoredEvidence,
       recomputedEvidence: facts.recomputedEvidence,
+      verdict: o.result.verdictCode,
       bankStatus: outcome.bankStatus,
       checks,
       ...(ok ? { saved: dir, flushed } : { failed: failed(checks) }),
@@ -335,9 +418,29 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
   return ok && flushed ? 0 : 1;
 }
 
+function startedAt(): string {
+  const ids = run('docker', ['compose', 'ps', '-q', 'vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']).split('\n');
+  if (ids.length !== 4 || new Set(ids).size !== 4 || ids.some((id) => !/^[a-f0-9]{12,64}$/.test(id))) throw new Stop('expected four running services');
+  const times = run('docker', ['inspect', '-f', '{{.Id}} {{.State.StartedAt}}', ...ids]).split('\n').sort();
+  if (times.length !== 4 || times.some((line) => !/^[a-f0-9]{64} \d{4}-/.test(line))) throw new Stop('missing container start time');
+  return times.join('\n');
+}
+
+let current = requested;
 try {
-  process.exitCode = await main();
+  const before = requested === 'all' ? startedAt() : undefined;
+  for (const name of requested === 'all' ? ORDER : [requested]) {
+    current = name;
+    if (await runScenario(name) !== 0) process.exitCode = 1;
+  }
+  if (before !== undefined) {
+    const noRestartBetweenScenarios = before === startedAt();
+    const report = run('sh', ['docker/check-isolation.sh']);
+    const isolationCheck = report.split('\n').at(-1) === 'isolation check: all passed';
+    console.log(JSON.stringify({ noRestartBetweenScenarios, isolationCheck }));
+    if (!noRestartBetweenScenarios || !isolationCheck) process.exitCode = 1;
+  }
 } catch (err) {
-  console.error(`run-order ${name}: ${step}: ${reason(err)}`);
+  console.error(`run-order ${current}: ${step}: ${reason(err)}`);
   process.exitCode = 1;
 }
