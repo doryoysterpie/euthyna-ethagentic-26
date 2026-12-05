@@ -12,7 +12,7 @@ import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import {
   decideWithModel, deterministicProposer, faultyProposer, MODEL_TIMEOUT_MS, parseProposal, type QuoteProposer,
 } from '../src/buyer/model.ts';
-import { localDevAccount } from '../src/chain/contracts.ts';
+import { localDevKey } from '../src/chain/contracts.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -102,7 +102,7 @@ test('quotes changed at runtime with the lowest-fee stub still give beta, NO_ELI
 
   // The rationale is unsigned: settlement and its anchor read only the signed records.
   await chain.alignBlockTime(w.clock);
-  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle: o4.bundle });
+  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle: o4.bundle });
   const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle: { ...o4.bundle, decisionRationale: 'changed' }, txHash: s.txHash });
   assert.equal(facts.anchoredEvidence, facts.recomputedEvidence);
 });
@@ -190,7 +190,7 @@ test('the bundle records the stub selecting beta and the rule selecting alpha af
     const payout = w.pinned.providers[winner].payout;
     const before = await chain.balanceOf(payout);
     await chain.alignBlockTime(w.clock);
-    const tx = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle: out.bundle });
+    const tx = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle: out.bundle });
     const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle: out.bundle, txHash: tx.txHash });
     assert.equal(facts.anchoredEvidence, facts.recomputedEvidence);
     assert.equal(await chain.balanceOf(payout) - before, fee);
