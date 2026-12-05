@@ -134,7 +134,7 @@ async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { 
   await chain.alignBlockTime(w.clock);
   const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle });
   const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle, txHash: s.txHash });
-  assert.equal(facts.anchoredEvidence, facts.recomputedEvidence);
+  assert.ok(facts.anchoredEvidence === facts.recomputedEvidence, 'settlement commitment differs');
   return (await chain.balanceOf(payout)) - balanceBefore;
 }
 
@@ -142,23 +142,22 @@ test('T9b: receipt response lost: the identical retry returns the stored receipt
   const o = await betaOrder();
   const since = beta.forwarded.length;
   vault.dropAfter = '/release';
-  assert.equal(await call(`${vault.url}/release`, o.body), 'lost');
+  assert.ok(await call(`${vault.url}/release`, o.body) === 'lost', 'release response reached caller');
   const lost = vault.dropped!;
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
   assert.equal(toBeta(since, 'POST /deliver'), 1);
 
   const atRetry = beta.forwarded.length;
   const retry = await call(`${vault.url}/release`, o.body);
-  assert.notEqual(retry, 'lost');
-  if (retry === 'lost') return;
-  assert.equal(retry.status, 200, retry.text);
-  assert.equal(retry.text, lost, 'the stored receipt and acknowledgement, byte for byte');
+  assert.ok(retry !== 'lost', 'retry response was lost');
+  assert.equal(retry.status, 200);
+  assert.ok(retry.text === lost, 'the stored receipt and acknowledgement, byte for byte');
   assert.equal(toBeta(atRetry), 0, 'zero requests to the provider');
 
   const { receipt, ack } = JSON.parse(retry.text) as { receipt: unknown; ack: unknown };
   const checksBefore = checkCount(w.providerDb.beta);
   const v = await w.call(`${w.urls.beta}/verify`, 'POST', { receipt });
-  assert.equal(v.status, 200, v.text);
+  assert.equal(v.status, 200);
   assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n);
   assert.equal(await settleOnce(o, receipt, ack, JSON.parse(v.text)), o.qb.quote.message.fee);
   assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
@@ -168,20 +167,19 @@ test('T9c: /verify response lost: the retry returns the stored result byte for b
   const o = await betaOrder();
   const since = beta.forwarded.length;
   const r = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
-  assert.equal(r.status, 200, r.text);
+  assert.equal(r.status, 200);
   const { receipt, ack } = JSON.parse(r.text) as { receipt: unknown; ack: unknown };
 
   const checksBefore = checkCount(w.providerDb.beta);
   beta.dropAfter = '/verify';
-  assert.equal(await call(`${beta.url}/verify`, { receipt }), 'lost');
+  assert.ok(await call(`${beta.url}/verify`, { receipt }) === 'lost', 'verification response reached caller');
   const lost = beta.dropped!;
   assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n, 'beta ran and stored the check');
 
   const retry = await call(`${beta.url}/verify`, { receipt });
-  assert.notEqual(retry, 'lost');
-  if (retry === 'lost') return;
-  assert.equal(retry.status, 200, retry.text);
-  assert.equal(retry.text, lost, 'the stored result and opening, byte for byte');
+  assert.ok(retry !== 'lost', 'retry response was lost');
+  assert.equal(retry.status, 200);
+  assert.ok(retry.text === lost, 'the stored result and opening, byte for byte');
   assert.equal(checkCount(w.providerDb.beta) - checksBefore, 1n, 'the check ran once');
   assert.equal(await settleOnce(o, receipt, ack, JSON.parse(retry.text)), o.qb.quote.message.fee);
   assert.equal(toBeta(since, 'POST /deliver'), 1, 'one delivery');
@@ -195,7 +193,7 @@ test('T9d: the first /deliver never reaches the provider and the mandate expires
   const balanceBefore = await chain.balanceOf(payout);
   beta.dropBefore = '/deliver';
   const first = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
-  assert.equal(first.status, 502, first.text);
+  assert.equal(first.status, 502);
   assert.equal(toBeta(since, 'POST /deliver'), 0);
   assert.equal(w.counts().betaDeliveries, deliveriesBefore, 'beta holds nothing');
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
@@ -205,15 +203,15 @@ test('T9d: the first /deliver never reaches the provider and the mandate expires
   try {
     const atRetry = beta.forwarded.length;
     const retry = await w.call(`${w.urls.vault}/release`, 'POST', o.body);
-    assert.equal(retry.status, 403, retry.text);
-    assert.equal(JSON.parse(retry.text).code, 'MANDATE_EXPIRED');
+    assert.equal(retry.status, 403);
+    assert.ok(JSON.parse(retry.text).code === 'MANDATE_EXPIRED', 'expected mandate expiry');
     const after = beta.forwarded.slice(atRetry);
-    assert.ok(after.every((x) => x.startsWith('GET /deliveries/')), `only the acknowledgement lookup reached beta: ${after.join(', ')}`);
+    assert.ok(after.every((x) => x.startsWith('GET /deliveries/')), 'only the acknowledgement lookup may reach beta');
     assert.equal(toBeta(since, 'POST /deliver'), 0, 'zero field bytes');
     assert.equal(w.counts().betaDeliveries, deliveriesBefore);
     const row = readReservation(w.vaultDb, o.orderId);
     assert.equal(row?.state, 'RESERVED');
-    assert.equal(row?.receiptJson, null, 'no receipt, so nothing to settle');
+    assert.ok(row?.receiptJson === null, 'no receipt, so nothing to settle');
     assert.equal(await chain.balanceOf(payout), balanceBefore, 'no payment');
   } finally {
     w.clock.advance(-advance);
