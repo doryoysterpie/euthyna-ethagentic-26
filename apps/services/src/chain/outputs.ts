@@ -131,6 +131,33 @@ export function writeDeployOutputs(
   return { ...r, dir };
 }
 
+/**
+ * Reads a deployment directory back before the stack starts: it must hold manifest.json and chain.env,
+ * neither empty; the manifest must parse with `readManifest`; and chain.env must be exactly the text
+ * chainEnvText writes for that manifest. Throws a fixed message naming the fault.
+ */
+export function checkDeploymentDir(dir: string, readManifest: (text: string) => { chainId: number; settlementVault: string }): void {
+  const read = (name: string): string => {
+    let text: string;
+    try {
+      text = readFileSync(join(dir, name), 'utf8');
+    } catch {
+      throw new Error(`the deployment directory holds no readable ${name}`);
+    }
+    if (text === '') throw new Error(`${name} in the deployment directory is empty`);
+    return text;
+  };
+  const manifestText = read('manifest.json');
+  const envText = read('chain.env');
+  let manifest: { chainId: number; settlementVault: string };
+  try {
+    manifest = readManifest(manifestText);
+  } catch {
+    throw new Error('manifest.json in the deployment directory is not a valid manifest');
+  }
+  if (envText !== chainEnvText(manifest)) throw new Error('chain.env does not match manifest.json in the deployment directory');
+}
+
 /** Publishes each named file into the new directory `dir`; refuses a `dir` that exists. `check` is applied to each file read back. */
 export function saveRunFiles(
   dir: string,

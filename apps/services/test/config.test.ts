@@ -32,9 +32,12 @@ test('a key is accepted only for its own pinned address', () => {
   assert.throws(() => keyFromEnv('K', other, {}), /missing/);
 });
 
-test('the domain needs a verifying contract and defaults to the local chain', () => {
-  assert.throws(() => domainFromEnv({}), /RECORD_VERIFYING_CONTRACT/);
-  const d = domainFromEnv({ RECORD_VERIFYING_CONTRACT: '0x5fbdb2315678afecb367f032d93f642f64180aa3' });
+test('the domain needs both a chain ID and a verifying contract; neither has a default', () => {
+  const contract = '0x5fbdb2315678afecb367f032d93f642f64180aa3';
+  assert.throws(() => domainFromEnv({}), (err: unknown) => err instanceof Error && err.message === 'RECORD_CHAIN_ID must be set');
+  assert.throws(() => domainFromEnv({ RECORD_VERIFYING_CONTRACT: contract }), (err: unknown) => err instanceof Error && err.message === 'RECORD_CHAIN_ID must be set');
+  assert.throws(() => domainFromEnv({ RECORD_CHAIN_ID: '31337' }), (err: unknown) => err instanceof Error && err.message === 'RECORD_VERIFYING_CONTRACT must be set');
+  const d = domainFromEnv({ RECORD_CHAIN_ID: '31337', RECORD_VERIFYING_CONTRACT: contract });
   assert.deepEqual(d, { name: 'SettlementVault', version: '1', chainId: 31337, verifyingContract: '0x5FbDB2315678afecb367f032d93F642f64180aa3' });
 });
 
