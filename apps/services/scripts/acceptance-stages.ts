@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { writeFileAtomic } from '../src/files.ts';
 import { createServer } from 'node:net';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -241,7 +241,9 @@ async function containersStage() {
   let ownedImage: string | undefined;
   const anvil = await startAnvil();
   try {
-    const deploy = run(process.execPath, ['scripts/deploy-local.ts', '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out')], { cwd: servicesDir });
+    mkdirSync(outDir, { recursive: true });
+    const publicationRoot = mkdtempSync(join(outDir, 'deployment-'));
+    const deploy = run(process.execPath, ['scripts/deploy-local.ts', '--rpc', anvil.rpc, '--out-root', publicationRoot, '--contracts-out', join(contractsDir, 'out')], { cwd: servicesDir });
     const deployment = deploy.stdout.trimEnd();
     if (deploy.status !== 0 || !isAbsolute(deployment) || /[\r\n]/.test(deployment)) throw new Error('local deployment failed');
     env.EUTHYNA_DEPLOYMENT_DIR = deployment;
