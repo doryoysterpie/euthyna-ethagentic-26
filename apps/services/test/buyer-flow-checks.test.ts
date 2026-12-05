@@ -12,6 +12,7 @@ import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { CheckFailure } from '../src/buyer/checks.ts';
 import { MAX_SECONDS } from '../src/clock.ts';
 import { BuyerError, runOrder, StoredBodyUnusable, type BuyerDeps } from '../src/buyer/flow.ts';
+import { deterministicProposer } from '../src/buyer/model.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { digestOf, parseSigned, signDigest, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
@@ -146,6 +147,23 @@ test('the lowest quote pays an address other than its pinned payout: it is not c
     assert.equal(out.winner, 'beta');
     assert.equal(out.bundle.records.acceptance.message.payoutRecipient, w.pinned.providers.beta.payout);
     assert.match(out.bundle.decisionRationale, /alpha: rejected, payout address is not the pinned one/);
+  } finally {
+    pa.server.close();
+  }
+});
+
+test('a stub selecting a quote with an unpinned payout falls back before signing', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const pa = await proxy(w.urls.alpha, resignQuote('alpha', () => ({ payoutRecipient: w.pinned.providers.beta.payout })));
+  try {
+    const { orderId } = w.newOrder();
+    const out = await runOrder({ ...depsFor({ alpha: pa.url }), proposer: deterministicProposer('alpha') }, orderId as Hex);
+    assert.equal(out.outcome, 'SETTLEABLE');
+    assert.equal(out.winner, 'beta');
+    assert.equal(out.bundle.decision?.source, 'rule');
+    assert.equal(out.decision.model, 'rejected');
+    assert.equal(out.bundle.records.acceptance.message.payoutRecipient, w.pinned.providers.beta.payout);
   } finally {
     pa.server.close();
   }
