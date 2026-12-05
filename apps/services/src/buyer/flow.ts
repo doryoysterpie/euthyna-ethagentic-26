@@ -40,6 +40,8 @@ export interface BuyerDeps {
   readonly clock: Clock;
   readonly pinned: Pinned;
   readonly buyerKey: Hex;
+  /** Signs the buyer's acceptance and release request with buyerKey; signRecord unless a test counts its calls. */
+  readonly sign?: typeof signRecord;
   readonly vaultUrl: string;
   readonly providerUrls: Readonly<Record<ProviderName, string>>;
   /** The buyer's own store (release-store.ts). */
@@ -202,11 +204,12 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       requestedAt: deps.clock.nowSeconds(),
     };
     checkStorableTime(request.requestedAt, 'releaseRequest.requestedAt');
+    const sign = deps.sign ?? signRecord;
     const body = JSON.stringify({
       mandate: m.wire,
       quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),
-      acceptance: signedToWire('OrderAcceptance', signRecord(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
-      releaseRequest: signedToWire('ReleaseRequest', signRecord(domain, 'ReleaseRequest', request, deps.buyerKey)),
+      acceptance: signedToWire('OrderAcceptance', sign(domain, 'OrderAcceptance', acceptance, deps.buyerKey)),
+      releaseRequest: signedToWire('ReleaseRequest', sign(domain, 'ReleaseRequest', request, deps.buyerKey)),
       requestedFields: won.requiredFields,
       quoteFieldsSalt: won.quoteFieldsSalt,
     });
