@@ -337,8 +337,9 @@ test('bankctl set-policy refuses maxFee 2^256 and mandateTtlSeconds 0, 2^53 and 
 test('bankctl create-order with the test clock offset past either bound exits 1 and stores no order', () => {
   const { dir, env } = bankEnv();
   assert.equal(runBankctl(env, 'set-policy', { allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 }).status, 0);
-  const now = BigInt(Math.floor(Date.now() / 1000));
-  for (const offset of [-now - 5n, MAX_SECONDS - now + 5n]) {
+  // Offsets that put every clock reading from 1 to 2^62 - 1 seconds outside 0..2^63 - 1, so the time
+  // the child process takes to start never matters.
+  for (const offset of [-(1n << 62n), MAX_SECONDS]) {
     const r = runBankctl({ ...env, TEST_CLOCK_OFFSET_SECONDS: offset.toString() }, 'create-order', fixture.invoice);
     assert.equal(r.status, 1, `offset ${offset}: ${r.stdout}`);
     assert.match(r.stderr, /outside 0\.\.9223372036854775807/, `offset ${offset}`);
