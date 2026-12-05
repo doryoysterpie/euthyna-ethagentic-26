@@ -8,9 +8,10 @@
 // directory deploy-local printed (its manifest.json is read) are inputs; the relayer key is
 // RELAYER_PRIVATE_KEY, or the local development account on chain 31337 only.
 //
-// The invoice is read, refused if any number in it does not read back exactly, checked as the vault
-// reads it (every value encodable, so no unpaired surrogate), checked to be scannable by the leak
-// scanner, and sent to the vault as the JSON of that checked invoice. Every container answer is
+// The invoice is read, refused if it holds a member name twice at any depth or a number that does not
+// read back exactly (src/chain/strict-json.ts), checked as the vault reads it (every value
+// encodable, so no unpaired surrogate), checked to be scannable by the leak scanner, and sent to the
+// vault as the JSON of that checked invoice. Every container answer is
 // read as JSON, refused if verifyctl's JSON reader refuses it, and checked before the run goes on.
 // Each policy is set and then read back with show-policy and compared field by field with the
 // policy set; an answer to set-policy that is lost or unusable is never read as "nothing was
@@ -42,6 +43,7 @@ import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, 
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { saveRunFiles } from '../src/chain/outputs.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
+import { checkStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 import { readsAsVerifyctl } from '../src/chain/verifier.ts';
 import { ChainBehindResult, decodeSettleCalldata, readBack, settle } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
@@ -144,19 +146,17 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {
   } catch {
     throw new Stop('the file cannot be read');
   }
-  let raw: unknown;
-  let inexact = false;
+  // Every member and every number is read as written before JSON.parse, which keeps only the last of
+  // two members with one name: a member name held twice at any depth, or a number whose text is not
+  // what it reads back as (an integer beyond 2^53, a trailing zero, an exponent), would reach the
+  // vault as another value, and is refused.
   try {
-    // A number whose source text is not what the number reads back as (an integer beyond 2^53, a
-    // trailing zero, an exponent) would reach the vault as another value; it is refused.
-    raw = JSON.parse(text, (_key, value: unknown, context?: { source?: string }) => {
-      if (typeof value === 'number' && context?.source !== JSON.stringify(value)) inexact = true;
-      return value;
-    });
-  } catch {
-    throw new Stop('the file is not JSON');
+    checkStrictJson(text);
+  } catch (err) {
+    if (!(err instanceof StrictJsonError) || err.kind === 'malformed') throw new Stop('the file is not JSON');
+    throw new Stop(err.kind === 'duplicate member' ? 'the file holds a member name twice' : 'the file holds a number that does not read back exactly');
   }
-  if (inexact) throw new Stop('the file holds a number that does not read back exactly');
+  const raw: unknown = JSON.parse(text);
   let invoice: Invoice;
   try {
     invoice = parseInvoice(raw);
