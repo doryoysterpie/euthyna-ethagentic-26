@@ -74,15 +74,15 @@ async function firstAttempt(o: Awaited<ReturnType<typeof betaOrder>>, mode: 'dro
   next = mode;
   const before = snapshot();
   const r = await release(o.body);
-  assert.equal(r.status, 502, r.text);
+  assert.equal(r.status, 502);
   assert.equal(snapshot().betaDeliveries - before.betaDeliveries, mode === 'drop' ? 1 : 0);
   const row = readReservation(w.vaultDb, o.orderId);
   assert.equal(row?.state, 'RESERVED');
-  assert.equal(row?.receiptJson, null);
+  assert.ok(row?.receiptJson === null, 'reservation has a receipt');
 }
 
 const allSame = (rs: { status: number; text: string }[], status: number) => {
-  assert.ok(rs.every((r) => r.status === status), rs.map((r) => `${r.status} ${r.text}`).join('\n'));
+  assert.ok(rs.every((r) => r.status === status), 'unexpected retry status');
   assert.equal(new Set(rs.map((r) => r.text)).size, 1, 'responses differ');
 };
 
@@ -96,7 +96,7 @@ test('retry RESERVED, beta holds no record, mandate live: 20 overlapping retries
   const after = snapshot();
   assert.equal(after.deliver - before.deliver, 1, '/deliver sends');
   assert.equal(after.betaDeliveries - before.betaDeliveries, 1);
-  assert.equal(readReservation(w.vaultDb, o.orderId)?.receiptJson, JSON.stringify(JSON.parse(rs[0]!.text).receipt));
+  assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === JSON.stringify(JSON.parse(rs[0]!.text).receipt), 'receipt bytes differ');
 });
 
 test('retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping retries are refused MANDATE_EXPIRED and no value is sent', async () => {
@@ -108,11 +108,11 @@ test('retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping
     const before = snapshot();
     const rs = await overlapping(o.body);
     allSame(rs, 403);
-    assert.equal(JSON.parse(rs[0]!.text).code, 'MANDATE_EXPIRED');
+    assert.ok(JSON.parse(rs[0]!.text).code === 'MANDATE_EXPIRED', 'expected mandate expiry');
     const after = snapshot();
     assert.equal(after.deliver - before.deliver, 0, 'no /deliver after mandate expiry');
     assert.equal(after.betaDeliveries, before.betaDeliveries);
-    assert.equal(readReservation(w.vaultDb, o.orderId)?.receiptJson, null);
+    assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === null, 'reservation has a receipt');
   } finally {
     w.clock.advance(-advance);
   }
@@ -139,11 +139,11 @@ test('retry RESERVED, acknowledgement lost, after quote expiry: 20 overlapping r
 test('retry DELIVERED: 20 overlapping retries return the stored bytes and contact no provider', async () => {
   const o = await betaOrder();
   const first = await release(o.body);
-  assert.equal(first.status, 200, first.text);
+  assert.equal(first.status, 200);
   const before = snapshot();
   const rs = await overlapping(o.body);
   allSame(rs, 200);
-  assert.equal(rs[0]!.text, first.text);
+  assert.ok(rs[0]!.text === first.text, 'stored response bytes differ');
   const after = snapshot();
   assert.equal(after.all - before.all, 0, 'requests reached beta');
   assert.equal(after.outbound - before.outbound, 0, 'outbound requests');
