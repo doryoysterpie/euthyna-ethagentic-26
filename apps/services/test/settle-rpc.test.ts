@@ -104,21 +104,97 @@ test('a block on time and wallet preparation reads 650 ms slow against a 250 ms 
   }
 });
 
-test('a block read still unanswered at the deadline: ChainBehindResult names the chain as behind the result, and nothing is simulated, prepared or sent', async () => {
-  const n = await node((method) => {
-    if (method === 'eth_chainId') return hex(manifest.chainId);
-    if (method === 'eth_getBlockByNumber') return { delayMs: 650, result: { ...block(hashOf('a')), timestamp: '0x0' } };
-    if (method === 'eth_call') return '0x';
-    if (method === 'eth_sendRawTransaction') return hashOf('b');
-    return undefined;
+test('a block read still outstanding at the deadline: ChainBehindResult names the chain as behind the result when the deadline passes, the read is still unanswered then, and nothing is simulated, prepared or sent', async () => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((ok) => { release = ok; });
+  let answered = false;
+  const n = await node(() => undefined);
+  n.server.removeAllListeners('request');
+  n.server.on('request', async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const r = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id: number; method: string; params: unknown[] };
+    n.calls.push({ method: r.method, params: r.params });
+    let result: unknown;
+    if (r.method === 'eth_chainId') result = hex(manifest.chainId);
+    else if (r.method === 'eth_getBlockByNumber') {
+      await held;
+      answered = true;
+      result = { ...block(hashOf('a')), timestamp: '0x0' };
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }));
   });
   try {
+    const started = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 250 ms$/.test(err.message),
     );
-    await new Promise((ok) => setTimeout(ok, 1_000));
+    assert.ok(Date.now() - started < 500, 'the wait ran past the deadline');
+    assert.equal(answered, false, 'the block read was answered before the deadline');
+    assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
+    release();
+    await new Promise((ok) => setTimeout(ok, 300));
     assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m !== 'eth_chainId' && m !== 'eth_getBlockByNumber'), []);
+  } finally {
+    release();
+    n.server.close();
+  }
+});
+
+test('wallet preparation reads 400 ms slow against a 250 ms deadline: no request reaches the node after the deadline, and nothing is sent', async () => {
+  const arrivals: { method: string; at: number }[] = [];
+  let started = 0;
+  const n = await node((method) => {
+    arrivals.push({ method, at: Date.now() - started });
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
+    if (method === 'eth_call') return '0x';
+    if (PREPARATION.has(method)) return { delayMs: 400, result: method === 'eth_estimateGas' ? '0x30000' : method === 'eth_getTransactionCount' ? '0x0' : '0x1' };
+    if (method === 'eth_sendRawTransaction') return hashOf('b');
+    return undefined;
+  });
+  try {
+    started = Date.now();
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
+      (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 250 ms$/.test(err.message),
+    );
+    await new Promise((ok) => setTimeout(ok, 1_500));
+    // The deadline starts just before the first block read.
+    const first = arrivals.find((a) => a.method === 'eth_getBlockByNumber')!.at;
+    const late = arrivals.filter((a) => a.at > first + 250 + 30).map((a) => `${a.method} at ${a.at - first} ms after the first block read`);
+    assert.deepEqual(late, [], 'a request reached the node after the deadline');
+    assert.ok(arrivals.some((a) => PREPARATION.has(a.method)), 'no preparation read was made');
+    assert.equal(arrivals.filter((a) => a.method === 'eth_sendRawTransaction').length, 0);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('local signing 1,000 ms slow against a 250 ms deadline: ChainBehindResult at the deadline, and nothing is sent', async () => {
+  const n = await node((method) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_getTransactionCount') return '0x0';
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
+    if (method === 'eth_sendRawTransaction') return hashOf('b');
+    return undefined;
+  });
+  const signer = privateKeyToAccount(generatePrivateKey());
+  const slow = { ...signer, signTransaction: async (...a: Parameters<typeof signer.signTransaction>) => { await new Promise((ok) => setTimeout(ok, 1_000)); return signer.signTransaction(...a); } };
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: slow, bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
+      (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 250 ms$/.test(err.message),
+    );
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms for signing, past the 250 ms deadline`);
+    await new Promise((ok) => setTimeout(ok, 1_200));
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
     n.server.close();
   }

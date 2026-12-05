@@ -95,17 +95,24 @@ export interface Settlement {
 
 export class ChainBehindResult extends Error {}
 
-/** Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult(message) at the deadline. */
+/**
+ * Settles `work` before the deadline (epoch milliseconds), or rejects with ChainBehindResult(message)
+ * at the deadline. A failure of `work` at or after the deadline (an aborted request) is reported as
+ * that ChainBehindResult too.
+ */
 async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - Date.now()));
   });
+  const bounded = work.catch((err: unknown) => {
+    throw Date.now() >= deadline ? new ChainBehindResult(message) : err;
+  });
   try {
-    return await Promise.race([work, late]);
+    return await Promise.race([bounded, late]);
   } finally {
     clearTimeout(timer);
-    work.catch(() => undefined);
+    bounded.catch(() => undefined);
   }
 }
 
@@ -129,8 +136,9 @@ export async function waitForChainTime(
     const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
     if (Date.now() > deadline) throw new ChainBehindResult(behind);
     if (timestamp >= notBefore) return timestamp;
-    if (Date.now() + pollMs > deadline) throw new ChainBehindResult(behind);
-    await new Promise((r) => setTimeout(r, pollMs));
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new ChainBehindResult(behind);
+    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
   }
 }
 
@@ -154,20 +162,33 @@ export async function settle(args: {
   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
   if (account.type !== 'local') throw new Error('the relayer account must sign locally');
   const chain = chainFor(chainId, rpcUrl);
-  const wallet = createWalletClient({ account, chain, transport: http(rpcUrl) });
   const env = envelopeOf(bundle);
   // One deadline bounds every step from the first block read to the broadcast: the wait for chain
-  // time, the simulation, the wallet's preparation reads (nonce, fees, gas estimate) and local signing. It is checked
-  // again immediately before eth_sendRawTransaction, the only call that sends.
+  // time, the simulation, the wallet's preparation reads (nonce, fees, gas estimate) and local
+  // signing. Each step is raced against the deadline, signing included, and every read in that path
+  // goes through a transport whose AbortSignal is fired when the path is left, so no request starts
+  // after the deadline. The deadline is checked again immediately before eth_sendRawTransaction, the
+  // only call that sends, which goes through the transport without that signal.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
   const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
-  await waitForChainTime(pub, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
-  // The call is simulated first so a revert is reported with its decoded error name.
-  await beforeDeadline(deadline, notReady, pub.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
-  const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
-  const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
-  const serializedTransaction = await account.signTransaction(request as Parameters<typeof account.signTransaction>[0]);
+  const stop = new AbortController();
+  let serializedTransaction: Hex;
+  try {
+    const bounded = http(rpcUrl, { fetchOptions: { signal: stop.signal } });
+    const reader = createPublicClient({ transport: bounded });
+    const wallet = createWalletClient({ account, chain, transport: bounded });
+    await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
+    // The call is simulated first so a revert is reported with its decoded error name.
+    await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
+    const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
+    const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
+    serializedTransaction = await beforeDeadline(deadline, notReady, account.signTransaction(request as Parameters<typeof account.signTransaction>[0]));
+  } finally {
+    // Every exit from the bounded path, at the deadline or before it, aborts what it left running,
+    // so no read starts after it.
+    stop.abort();
+  }
   if (Date.now() > deadline) throw new ChainBehindResult(notReady);
   const txHash = await pub.sendRawTransaction({ serializedTransaction });
   const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
