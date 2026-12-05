@@ -189,3 +189,16 @@ test('quote policy parsing preserves the first occurrence of each field and the 
   assert.equal(policy.quoteTtlSeconds, 1n);
   assert.equal(names.length, 4, 'parsing changed the supplied fields');
 });
+
+test('quote policy range refusals keep the stored policy and return only the fault', t => {
+  const db = emptyStore();
+  t.after(() => db.close());
+  setQuotePolicy(db, POLICY, 0n);
+  const prior = db.prepare('SELECT policy_json FROM quote_policy').get()?.policy_json;
+  assert.ok(typeof prior === 'string', 'initial policy missing');
+  refuses(() => setQuotePolicy(db, { ...POLICY, fee: (1n << 256n).toString() }, 0n), 'policy.fee must fit uint256');
+  for (const now of [-1n, 1n << 63n]) {
+    refuses(() => setQuotePolicy(db, { ...POLICY, fee: '17' }, now), 'policy clock must be within the supported range');
+  }
+  assert.ok(db.prepare('SELECT policy_json FROM quote_policy').get()?.policy_json === prior, 'range refusal stored a policy');
+});

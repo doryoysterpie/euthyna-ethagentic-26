@@ -100,7 +100,7 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
   }
   if (now !== undefined && (now < MIN_SECONDS || now > MAX_SECONDS)) {
-    throw new Error(`the clock reads ${now}, outside ${MIN_SECONDS}..${MAX_SECONDS}`);
+    throw new Error('policy clock must be within the supported range');
   }
   if (now !== undefined && !fitsUint('uint64', now + BigInt(p.quoteTtlSeconds))) {
     throw new Error('policy.quoteTtlSeconds must keep quoteExpiry within uint64');
