@@ -48,6 +48,7 @@ test.beforeAll(async ({ playwright, browserName }) => {
     ? await engine.connect(endpoint, { exposeNetwork: '<loopback>' })
     : await engine.launch({ headless: true })
   context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' })
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
   logRequests(context, requests)
 })
 test.afterAll(async () => {
@@ -221,7 +222,6 @@ test('375px viewport fits the manifest and copies a full address', async () => {
     ))
       assert.equal(height, oneLine, 'Copy button height equals one line')
     const chromium = browser.browserType().name() === 'chromium'
-    if (chromium) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.getByRole('button', { name: 'Copy Settlement vault address' }).click()
     if (chromium) {
       await expect
