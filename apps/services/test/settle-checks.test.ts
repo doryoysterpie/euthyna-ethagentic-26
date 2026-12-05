@@ -2,7 +2,7 @@
 // arrives after the deadline authorises nothing, and a settlement whose event names another order,
 // or whose event or transfer pays another address or another amount, fails its check.
 
-import assert from 'node:assert/strict';
+import assert, { AssertionError } from 'node:assert/strict';
 import { test } from 'node:test';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import type { Hex } from 'viem';
@@ -15,7 +15,15 @@ test('a block answer that reaches completedAt but arrives after the deadline thr
   let entered = 0;
   const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => { entered += 1; answer = () => r({ timestamp: 100n }); }) };
   const started = monotonicMs();
-  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), (err: unknown) => err instanceof ChainBehindResult);
+  let timer!: NodeJS.Timeout;
+  const stuck = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AssertionError({ message: 'the wait was still waiting for the held block answer 2,000 ms after a 15 ms deadline' })), 2_000);
+  });
+  try {
+    await assert.rejects(Promise.race([waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), stuck]), (err: unknown) => err instanceof ChainBehindResult);
+  } finally {
+    clearTimeout(timer);
+  }
   const elapsed = monotonicMs() - started;
   assert.equal(entered, 1, 'the wait did not enter the held block read, or entered a second one while it was held');
   assert.ok(elapsed >= 15, `the wait gave up ${elapsed} ms after it started, before the 15 ms deadline`);
