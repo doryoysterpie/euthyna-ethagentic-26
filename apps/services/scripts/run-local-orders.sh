@@ -18,7 +18,12 @@ pnpm test:keys
 (cd contracts && forge test)
 export COMPOSE_PROJECT_NAME="accept-$run_id"
 export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
-stop_stack() { docker compose rm -sfv && docker compose down -v; }
+stop_stack() {
+  docker compose rm -sfv && docker compose down -v --rmi local || return 1
+  if docker image inspect "$EUTHYNA_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$EUTHYNA_IMAGE"
+  fi
+}
 trap stop_stack EXIT
 pnpm test:acceptance --out "$run_dir/acceptance" >"$run_dir/acceptance.log"
 tail -n 1 "$run_dir/acceptance.log"
