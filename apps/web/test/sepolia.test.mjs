@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { expectLoadBudget } from './load-budget.mjs'
 import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test('Sepolia confirms both order fees and rejects the altered and rogue samples', async ({ playwright }) => {
@@ -25,6 +26,7 @@ test('Sepolia confirms both order fees and rejects the altered and rogue samples
       })
       await expect(panel.locator('.amount')).toHaveText(`${fee} mUSDC (RPC)`)
     }
+    await expectLoadBudget(page, { total: 833742, largestScript: 318797 })
     await expect(page.locator('#manifest')).toContainText('0xD1a4Cf045f90eAA3880AA8Dcd29b14A217C739Bf')
     await expect(page.getByText('LOCAL ANVIL EVIDENCE', { exact: true })).toHaveCount(0)
     await page.getByLabel('Use re-signed verdict').check()

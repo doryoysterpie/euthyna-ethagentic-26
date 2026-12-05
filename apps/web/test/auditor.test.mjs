@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
+import { expectLoadBudget } from './load-budget.mjs'
 import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test.describe.configure({ mode: 'serial' })
@@ -589,4 +590,26 @@ test('the browser requests only exported files and configured RPC URLs', async (
     requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),
   )
   assert.ok(requests.some((req) => req.url.endsWith('/cache/order4.json')))
+})
+
+test('cold auditor load stays within the transfer and script budgets', async () => {
+  const exported = await serveExport()
+  const fresh = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await fresh.newPage()
+    const endpoints = JSON.parse(await readFile('out/evidence/rpc.json', 'utf8'))
+    for (const url of endpoints) await page.route(new URL(url).href, route => route.abort())
+    await page.goto(exported.origin + prefix + '/auditor/')
+    for (const order of [1, 4])
+      await expect(page.locator('[data-panel="order' + order + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    const baseline = {
+      chromium: { total: 867028, largestScript: 318797 },
+      firefox: { total: 867520, largestScript: 318797 },
+      webkit: { total: 867230, largestScript: 318811 },
+    }[browser.browserType().name()]
+    await expectLoadBudget(page, baseline)
+  } finally {
+    await fresh.close()
+    await exported.close()
+  }
 })

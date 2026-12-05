@@ -189,3 +189,33 @@ test('fees keep exact base units and use confirmed decimals including zero', () 
   expect(formatFee('1200', 0, 6)).toBe('1200')
   expect(formatFee('0', null, 6)).toBe('0')
 })
+
+test('an empty endpoint list verifies offline before replaying the order cache', async () => {
+  files['order4.json'] = 'signed four'
+  files['cache/order4.json'] = 'cached four'
+  const local = { stage3: { status: 'UNCONFIRMED' } }
+  const cached = { stage3: { status: 'CACHED' } }
+  verify.mockResolvedValueOnce(local).mockResolvedValueOnce(cached)
+  statusLines.mockReturnValueOnce(['', '', '', 'local']).mockReturnValueOnce(['', '', 'chain', 'unsigned'])
+  expect(await inspect({ ...evidence, urls: [] }, 4, 'order4.json')).toEqual({
+    report: cached, localLine: 'local', chainLine: 'chain', playback: 'unsigned',
+  })
+  expect(verify.mock.calls).toEqual([
+    [manifest, 'signed four', { mode: 'offline' }],
+    [manifest, 'signed four', { mode: 'cache', tx: four, cache: 'cached four' }],
+  ])
+})
+
+test('decimals reads receive the active abort signal and skip endpoints after cancellation', async () => {
+  const controller = new AbortController()
+  const signal = controller.signal
+  createPublicClient.mockReturnValue({ getChainId: async () => {
+    controller.abort()
+    throw signal.reason
+  } })
+  await expect(tokenDecimals({ ...evidence, urls: [...urls, 'https://backup.test'] }, signal))
+    .rejects.toBe(signal.reason)
+  expect(http).toHaveBeenCalledExactlyOnceWith(urls[0], {
+    retryCount: 0, timeout: 4500, fetchOptions: { signal },
+  })
+})
