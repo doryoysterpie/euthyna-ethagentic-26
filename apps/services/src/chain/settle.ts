@@ -123,14 +123,30 @@ export function monotonicMs(): number {
 }
 
 /**
+ * Calls `fire` once monotonicMs() has reached `deadline`. A timer rounds its delay to whole
+ * milliseconds and can wake before the deadline, so one that wakes early is set again for the rest.
+ * Returns a function that cancels it.
+ */
+function atDeadline(deadline: number, fire: () => void): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  const check = (): void => {
+    const left = deadline - monotonicMs();
+    if (left <= 0) fire();
+    else timer = setTimeout(check, Math.ceil(left));
+  };
+  check();
+  return () => clearTimeout(timer);
+}
+
+/**
  * Settles `work` before the deadline (monotonicMs milliseconds), or rejects with ChainBehindResult(message)
- * at the deadline. A failure of `work` at or after the deadline (an aborted request) is reported as
- * that ChainBehindResult too.
+ * at the deadline, never before it. A failure of `work` at or after the deadline (an aborted request)
+ * is reported as that ChainBehindResult too.
  */
 async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
+  let cancel: () => void = () => undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - monotonicMs()));
+    cancel = atDeadline(deadline, () => reject(new ChainBehindResult(message)));
   });
   const bounded = work.catch((err: unknown) => {
     throw monotonicMs() >= deadline ? new ChainBehindResult(message) : err;
@@ -138,7 +154,7 @@ async function beforeDeadline<T>(deadline: number, message: string, work: Promis
   try {
     return await Promise.race([bounded, late]);
   } finally {
-    clearTimeout(timer);
+    cancel();
     bounded.catch(() => undefined);
   }
 }
