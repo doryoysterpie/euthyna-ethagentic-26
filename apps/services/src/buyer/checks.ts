@@ -21,7 +21,9 @@ import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts
 //     digest, the required-field opening and count, and issuedAt <= quotedAt;
 //   a release body, before it is stored and before it is sent: the signatures it carries, the
 //     acceptance's order, mandate digest, selected quote, considered-quotes root, fee and payout,
-//     the request's order, acceptance digest and requested-field commitment, and their time order;
+//     the request's order, acceptance digest and requested-field commitment, their time order, and
+//     every time bound the vault applies at reservation that the body alone decides (the request no
+//     later than the quote's expiry or the mandate's);
 //   the release: the selected provider's acknowledgement and the release service's receipt, every
 //     digest link between them and the signed acceptance and request, and their time order;
 //   the result: the selected provider's signature, the receipt link, the outcome opening, a
@@ -184,7 +186,11 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
   check(a.payoutRecipient === q.payoutRecipient && a.payoutRecipient === pinned.providers[winner].payout, 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
   check(rq.acceptanceHash === digestOf(domain, 'OrderAcceptance', a), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
   check(rq.requestedFieldsCommit === q.requiredFieldsCommit, 'LINK_MISMATCH', 'releaseRequest.requestedFieldsCommit');
-  times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry });
+  times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry, expiry: mandate.message.expiry });
+  // The vault reserves only at a time t with requestedAt <= t <= quoteExpiry and t <= the mandate's
+  // expiry, so a body whose request is later than either expiry can never be released.
+  check(rq.requestedAt <= q.quoteExpiry, 'QUOTE_EXPIRED', 'releaseRequest.requestedAt <= quoteExpiry');
+  check(rq.requestedAt <= mandate.message.expiry, 'MANDATE_EXPIRED', 'releaseRequest.requestedAt <= expiry');
   return { winner, mandate, quote, acceptance, request };
 }
 
