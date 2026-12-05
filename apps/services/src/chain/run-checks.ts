@@ -2,10 +2,13 @@ import { encodeFunctionData, type Abi, type Hex } from 'viem';
 import type { Invoice } from '@euthyna/shared';
 import type { WireAuditBundle } from '../buyer/flow.ts';
 import { findLeaks, invoiceValueNeedles, type Needle } from './leak.ts';
-import { decodeSettleCalldata, envelopeOf, expectationOf, type SettlementExpectation } from './settle.ts';
+import type { Manifest } from './manifest.ts';
+import { decodeSettleCalldata, envelopeOf, expectationOf, selectedProvider, type SettlementExpectation } from './settle.ts';
 
 // What the order runner checks before it sends settleOrder: the winner and fee the scenario
-// expects, the order it created, the signed records' agreement on payout and fee, an audit bundle
+// expects, the winner taken from the signed acceptance's selected quote and checked against the
+// manifest's pins (never from the buyer's unsigned label), the order it created, the signed records'
+// agreement with the pinned payout and the fee, an audit bundle
 // that holds no invoice value, and calldata, encoded here, that carries none of the needles. Nothing
 // is sent unless every check passes.
 
@@ -23,8 +26,8 @@ export interface PreSettle {
 }
 
 export function preSettleChecks(args: {
+  manifest: Manifest;
   bundle: WireAuditBundle;
-  winner: string;
   createdOrderId: Hex;
   expect: { winner: string; fee: bigint };
   invoice: Invoice;
@@ -33,7 +36,7 @@ export function preSettleChecks(args: {
 }): PreSettle {
   const { bundle, expect } = args;
   const checks = {
-    winner: args.winner === expect.winner,
+    winner: false,
     bundleHoldsNoValue: findLeaks(JSON.stringify(bundle), invoiceValueNeedles(args.invoice)).length === 0,
     recordsAgree: false,
     orderId: false,
@@ -43,7 +46,8 @@ export function preSettleChecks(args: {
   let expectation: SettlementExpectation;
   let calldata: Hex;
   try {
-    expectation = expectationOf(bundle);
+    checks.winner = selectedProvider(args.manifest, bundle).name === expect.winner;
+    expectation = expectationOf(args.manifest, bundle);
     calldata = encodeFunctionData({ abi: args.vaultAbi, functionName: 'settleOrder', args: [envelopeOf(bundle)] });
   } catch {
     return { checks };

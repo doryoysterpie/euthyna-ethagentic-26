@@ -1,0 +1,142 @@
+// The relayer against a stub JSON-RPC node: one deadline bounds the whole path from the first block
+// read to the broadcast, wallet preparation reads included, and the read-back reads the getters at the
+// receipt's block and rechecks that block's hash.
+
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import type { Hex } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
+import { migrateBuyerStore } from '../src/buyer/release-store.ts';
+import { loadArtifact } from '../src/chain/contracts.ts';
+import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
+import { ChainBehindResult, readBack, settle } from '../src/chain/settle.ts';
+import { openStore } from '../src/store.ts';
+import { startWorld } from './world.ts';
+
+const vaultAbi = loadArtifact(resolve(import.meta.dirname, '../../../contracts/out'), 'SettlementVault').abi;
+
+type World = Awaited<ReturnType<typeof startWorld>>;
+let w: World;
+let bundle: WireAuditBundle;
+let manifest: Manifest;
+
+before(async () => {
+  w = await startWorld();
+  const store = openStore(':memory:');
+  migrateBuyerStore(store);
+  const { orderId } = w.newOrder();
+  const out = await runOrder({ domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store }, orderId as Hex);
+  if (out.outcome !== 'SETTLEABLE') throw new Error('the order did not reach SETTLEABLE');
+  bundle = out.bundle;
+  const word = (c: string) => `0x${c.repeat(40)}` as Hex;
+  manifest = {
+    chainId: bundle.domain.chainId,
+    settlementVault: bundle.domain.verifyingContract as Hex,
+    mockUSDC: word('6'),
+    paymentTokenDecimals: 6,
+    bankAuthority: w.pinned.bankAuthority,
+    releaseAuthority: w.pinned.releaseAuthority,
+    buyerAgent: w.pinned.buyerAgent,
+    providers: pinsOf(w.pinned),
+  };
+});
+after(() => w?.close());
+
+const hex = (n: bigint | number) => `0x${BigInt(n).toString(16)}`;
+const BLOCK = 16n;
+const hashOf = (c: string) => `0x${c.repeat(64)}`;
+
+function block(hash: string) {
+  return {
+    number: hex(BLOCK), hash, parentHash: hashOf('0'), timestamp: hex(1n << 40n), baseFeePerGas: '0x1', gasLimit: '0x1c9c380', gasUsed: '0x0',
+    difficulty: '0x0', extraData: '0x', logsBloom: `0x${'0'.repeat(512)}`, miner: `0x${'0'.repeat(40)}`, mixHash: hashOf('0'), nonce: '0x0000000000000000',
+    receiptsRoot: hashOf('0'), sha3Uncles: hashOf('0'), size: '0x1', stateRoot: hashOf('0'), totalDifficulty: '0x0', transactions: [], transactionsRoot: hashOf('0'), uncles: [],
+  };
+}
+
+/** A JSON-RPC node: `answer` returns a result, or a delay and a result; every request is recorded. */
+function node(answer: (method: string, params: unknown[]) => unknown | { delayMs: number; result: unknown }): Promise<{ url: string; server: Server; calls: { method: string; params: unknown[] }[] }> {
+  const calls: { method: string; params: unknown[] }[] = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const r = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { id: number; method: string; params: unknown[] };
+    calls.push({ method: r.method, params: r.params });
+    const a = answer(r.method, r.params) as { delayMs?: number; result?: unknown } | undefined;
+    const delayed = typeof a === 'object' && a !== null && 'delayMs' in a;
+    if (delayed) await new Promise((ok) => setTimeout(ok, a.delayMs));
+    const result = delayed ? a.result : a;
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }));
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, server, calls })));
+}
+
+const PREPARATION = new Set(['eth_estimateGas', 'eth_getTransactionCount', 'eth_maxPriorityFeePerGas', 'eth_gasPrice', 'eth_feeHistory']);
+
+test('a block on time and wallet preparation reads 650 ms slow against a 250 ms deadline: ChainBehindResult at the deadline, and no eth_sendRawTransaction ever arrives', async () => {
+  const n = await node((method) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return { delayMs: 650, result: '0x30000' };
+    if (method === 'eth_getTransactionCount') return { delayMs: 650, result: '0x0' };
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return { delayMs: 650, result: '0x1' };
+    if (method === 'eth_sendRawTransaction') return hashOf('b');
+    return undefined;
+  });
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
+      (err: unknown) => err instanceof ChainBehindResult && /not ready to send within 250 ms/.test(err.message),
+    );
+    const elapsed = Date.now() - started;
+    assert.ok(n.calls.some((c) => PREPARATION.has(c.method)), 'no preparation read was made');
+    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms, past the 250 ms deadline`);
+    await new Promise((ok) => setTimeout(ok, 1_500));
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0, 'a transaction was broadcast after the deadline');
+  } finally {
+    n.server.close();
+  }
+});
+
+/** A node holding one receipt at block 16; the block's hash is `hashes[i]` on its i-th read (the last one repeats). */
+function receiptNode(hashes: string[]) {
+  let reads = 0;
+  return node((method) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getTransactionReceipt') {
+      return {
+        transactionHash: hashOf('c'), transactionIndex: '0x0', blockHash: hashes[0], blockNumber: hex(BLOCK), from: `0x${'1'.repeat(40)}`, to: manifest.settlementVault,
+        cumulativeGasUsed: '0x1', gasUsed: '0x1', contractAddress: null, logs: [], logsBloom: `0x${'0'.repeat(512)}`, status: '0x1', effectiveGasPrice: '0x1', type: '0x2',
+      };
+    }
+    if (method === 'eth_getBlockByNumber') return block(hashes[Math.min(reads++, hashes.length - 1)]!);
+    if (method === 'eth_call') return `0x${'0'.repeat(63)}1`;
+    return undefined;
+  });
+}
+
+test('the read-back reads both getters at the receipt block, never at latest', async () => {
+  const n = await receiptNode([hashOf('a')]);
+  try {
+    await assert.rejects(readBack({ rpcUrl: n.url, manifest, vaultAbi, bundle, txHash: hashOf('c') as Hex }), /expected one OrderSettled and one Transfer, found 0 and 0/);
+    const tags = n.calls.filter((c) => c.method === 'eth_call').map((c) => c.params[1]);
+    assert.deepEqual(tags, [hex(BLOCK), hex(BLOCK)]);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('a receipt block whose hash changes during the read-back is refused as reorganised', async () => {
+  const n = await receiptNode([hashOf('a'), hashOf('d')]);
+  try {
+    await assert.rejects(readBack({ rpcUrl: n.url, manifest, vaultAbi, bundle, txHash: hashOf('c') as Hex }), /no longer the canonical block at its height/);
+  } finally {
+    n.server.close();
+  }
+});

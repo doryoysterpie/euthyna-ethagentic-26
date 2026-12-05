@@ -184,7 +184,7 @@ async function main(): Promise<number> {
     }),
   ];
   const pre = await at('pre-settle checks', () => {
-    const p = preSettleChecks({ bundle, winner: outcome.winner, createdOrderId: orderId, expect: scenario.expect, invoice, vaultAbi, calldataNeedles: needles });
+    const p = preSettleChecks({ manifest, bundle, createdOrderId: orderId, expect: scenario.expect, invoice, vaultAbi, calldataNeedles: needles });
     const bad = failed(p.checks);
     if (bad.length > 0 || p.expectation === undefined || p.calldata === undefined) throw new Stop(`failed: ${bad.join(', ')}`);
     return { expectation: p.expectation, calldata: p.calldata, checks: p.checks };

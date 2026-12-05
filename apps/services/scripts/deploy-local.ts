@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadPinned } from '../src/config.ts';
 import { deployLocal } from '../src/chain/contracts.ts';
+import { pinsOf } from '../src/chain/manifest.ts';
 import { writeDeployOutputs } from '../src/chain/outputs.ts';
 
 const root = resolve(import.meta.dirname, '../../..');
@@ -29,9 +30,6 @@ const manifest = await deployLocal(values.rpc, values['contracts-out'], {
   buyerAgent: pinned.buyerAgent,
 });
 // The manifest also pins each provider's signer and payout recipient, the form verifyctl reads.
-const providers = {
-  alpha: { signer: pinned.providers.alpha.signer, payoutRecipient: pinned.providers.alpha.payout },
-  beta: { signer: pinned.providers.beta.signer, payoutRecipient: pinned.providers.beta.payout },
-};
+const providers = pinsOf(pinned);
 writeDeployOutputs({ manifest: values.manifest, chainEnv: values['chain-env'] }, manifest, { ...manifest, providers });
 console.log(JSON.stringify(manifest));
