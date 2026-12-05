@@ -62,7 +62,7 @@ function setUp(buyer: { orderId: string; answer: unknown }) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const log = join(dir, 'commands.log');
-  writeFileSync(join(dir, 'buyer.json'), JSON.stringify(buyer.answer));
+  writeFileSync(join(dir, 'buyer.json'), typeof buyer.answer === 'string' ? buyer.answer : JSON.stringify(buyer.answer));
   writeFileSync(
     join(bin, 'docker'),
     `#!/bin/sh
@@ -94,7 +94,7 @@ esac
 `,
   );
   chmodSync(join(bin, 'docker'), 0o755);
-  const domain = (buyer.answer as { bundle: { domain: { chainId: number; verifyingContract: string } } }).bundle.domain;
+  const domain = ((typeof buyer.answer === 'string' ? JSON.parse(buyer.answer) : buyer.answer) as { bundle: { domain: { chainId: number; verifyingContract: string } } }).bundle.domain;
   const manifest = join(dir, 'manifest.json');
   writeFileSync(
     manifest,
@@ -187,6 +187,18 @@ for (const [what, edit, part] of [
     assert.deepEqual(r.commands, ALL);
   });
 }
+
+test('a buyer answer holding a key twice with different values, which verifyctl\'s parser refuses, stops at "buyer run-order" before any check uses either value', () => {
+  const text = JSON.stringify(alphaWins.answer);
+  const twice = text.replace('"winner":"alpha"', '"winner":"beta","winner":"alpha"');
+  assert.notEqual(twice, text, 'the fixture holds no second key');
+  const r = run('ok', { buyer: { orderId: alphaWins.orderId, answer: twice } });
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(r.files, []);
+  assert.equal(r.stderr, 'run-order order4: buyer run-order: the answer is not JSON as verifyctl reads it\n');
+  assert.deepEqual(r.commands, ALL);
+});
 
 test('an audit bundle holding an invoice value stops at the pre-settle checks, without printing the value or writing a file', () => {
   const answer = structuredClone(alphaWins.answer);
