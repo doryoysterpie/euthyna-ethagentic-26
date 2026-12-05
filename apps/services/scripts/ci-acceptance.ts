@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 interface RequiredPart { stage: string; part: string }
@@ -38,13 +39,19 @@ export function checkSelectedParts(runner: Pick<StageRunner, 'CASES' | 'required
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const containers = process.argv.length === 3 && process.argv[2] === '--containers';
   if (!containers && process.argv.length !== 2) throw new Error('use --containers or run without arguments');
-  const selected = new Set(containers ? ['containers'] : ['foundry', 'services']);
-  process.argv.splice(2, process.argv.length - 2, '--partial', '--stages', [...selected].join(','));
-  const runner: StageRunner = await import(new URL('./acceptance-stages.ts', import.meta.url).href);
-  if (runner.stages.size !== selected.size || [...selected].some(stage => !runner.stages.has(stage))) {
-    throw new Error('unexpected acceptance stages');
+  if (!existsSync(new URL('./acceptance-stages.ts', import.meta.url))) {
+    if (containers) throw new Error('container runner missing from checkout');
+    const { runCheckoutCases } = await import('./ci-checkout-cases.ts');
+    await runCheckoutCases();
+  } else {
+    const selected = new Set(containers ? ['containers'] : ['foundry', 'services']);
+    process.argv.splice(2, process.argv.length - 2, '--partial', '--stages', [...selected].join(','));
+    const runner: StageRunner = await import(new URL('./acceptance-stages.ts', import.meta.url).href);
+    if (runner.stages.size !== selected.size || [...selected].some(stage => !runner.stages.has(stage))) {
+      throw new Error('unexpected acceptance stages');
+    }
+    const { parts } = await runner.runStages();
+    const result = checkSelectedParts(runner, parts, selected);
+    console.log(`${containers ? 'Container' : 'Non-Docker'} acceptance: ${result.cases} cases, ${result.parts} parts passed`);
   }
-  const { parts } = await runner.runStages();
-  const result = checkSelectedParts(runner, parts, selected);
-  console.log(`${containers ? 'Container' : 'Non-Docker'} acceptance: ${result.cases} cases, ${result.parts} parts passed`);
 }

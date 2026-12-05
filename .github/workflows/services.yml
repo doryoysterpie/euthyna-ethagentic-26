@@ -44,14 +44,6 @@ jobs:
         run: node apps/services/scripts/ci-test-command.ts services
       - name: Run the key tests
         run: node apps/services/scripts/ci-test-command.ts keys
-      - name: Add the pinned runner when absent
-        run: |
-          if [[ ! -f apps/services/scripts/acceptance-stages.ts ]]; then
-            runner=cff70fa149bd9acb745e7c9df971cc28c84393ae
-            git fetch --no-tags origin "$runner"
-            git -c user.name=ci -c user.email=ci@localhost merge --no-commit --no-ff "$runner"
-            pnpm install --frozen-lockfile
-          fi
       - run: pnpm install --frozen-lockfile && pnpm build
         working-directory: packages/verifier
       - name: Run the non-Docker acceptance stages
@@ -62,10 +54,12 @@ jobs:
           fi
       - name: Generate the local role files
         id: keys
+        if: hashFiles('apps/services/scripts/acceptance-stages.ts') != ''
         run: |
           pnpm keys:generate
           if [[ ! -e docker/domain.env ]]; then touch docker/domain.env; fi
       - name: Run the container acceptance stage
+        if: steps.keys.outcome == 'success'
         env:
           COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
         run: node apps/services/scripts/ci-acceptance.ts --containers

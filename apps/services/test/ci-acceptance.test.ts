@@ -66,3 +66,13 @@ test('the container stage requires every container case and passing part', () =>
     assert.throws(() => checkSelectedParts(unassigned, [], selected), /unassigned acceptance case: lost/);
   }
 });
+
+test('zero executed tests cannot satisfy a successful command', async () => {
+  await assert.rejects(countTests(['# tests 0', '# pass 0', '# fail 0'], false),
+    { message: 'missing or failed tests: tests 0, pass 0, fail 0' }, 'zero tests accepted');
+});
+
+test('acceptance runs only the checked-out revision', () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(workflow, /^\s*git\b.*\b(?:fetch|merge|cherry-pick|checkout)\b/m, 'another revision entered the checkout');
+});
