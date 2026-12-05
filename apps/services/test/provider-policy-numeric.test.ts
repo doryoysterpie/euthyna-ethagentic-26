@@ -148,3 +148,18 @@ test('/quote with the clock at -1 or 2^63 answers 503 CLOCK_OUT_OF_RANGE and sav
     assert.deepEqual([q.quotedAt, q.quoteExpiry], [t, t + BigInt(Number.MAX_SAFE_INTEGER)], `clock ${t}`);
   }
 });
+
+test('an unexpected provider clock error propagates before saving a quote', () => {
+  setQuotePolicy(db(), policy('3', 60), w.clock.nowSeconds());
+  const fault = new Error('clock unavailable');
+  let reads = 0;
+  const count = () => db().prepare('SELECT COUNT(*) AS n FROM quotes').get()?.n;
+  const before = count();
+  const deps: ProviderServiceDeps = {
+    db: db(), domain: w.domain, pinned: w.pinned, identity: w.pinned.providers.alpha, signerKey: w.keys.alpha,
+    clock: { nowSeconds() { reads++; throw fault; } },
+  };
+  assert.throws(() => quoteDirect(deps), error => error === fault, 'unexpected clock error was replaced');
+  assert.equal(reads, 1, 'provider clock read count differs');
+  assert.equal(count(), before, 'clock fault stored a quote');
+});
