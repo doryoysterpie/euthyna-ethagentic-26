@@ -45,7 +45,7 @@ pnpm check:isolation
 docker compose down -v
 ```
 
-`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env` and `docker/secrets/<service>.env` into each service’s environment. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env`, `docker/chain.env` and `docker/secrets/<service>.env` into each service’s environment. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
 
 `pnpm check:isolation` checks the running stack in this order:
 
