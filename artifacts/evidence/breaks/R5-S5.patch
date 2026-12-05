@@ -1,13 +1,13 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 3ceedd3..1ffc6dd 100644
+index 8fef848..d2b3962 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -130,7 +130,7 @@ export function monotonicMs(): number {
+@@ -146,7 +146,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
  async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
-   let timer: NodeJS.Timeout | undefined;
+   let cancel: () => void = () => undefined;
    const late = new Promise<never>((_, reject) => {
--    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - monotonicMs()));
-+    timer = setTimeout(() => reject(new ChainBehindResult(message)), Math.max(0, deadline - monotonicMs()) / 20);
+-    cancel = atDeadline(deadline, () => reject(new ChainBehindResult(message)));
++    cancel = atDeadline(monotonicMs() + (deadline - monotonicMs()) / 20, () => reject(new ChainBehindResult(message)));
    });
    const bounded = work.catch((err: unknown) => {
      throw monotonicMs() >= deadline ? new ChainBehindResult(message) : err;
