@@ -5,10 +5,11 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..');
 const SERVICES = ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta'] as const;
@@ -106,7 +107,7 @@ function apply(stub: string, f: Fault): void {
   if (f.fault !== 'fails after printing its usual answer') rmSync(`${base}.out`);
   if (f.fault !== 'prints nothing') writeFileSync(`${base}.status`, '1');
 }
-function check(root: string, stub: string) {
+function runChecker(root: string, stub: string) {
   const r = spawnSync('sh', [join(repoRoot, 'docker', 'check-isolation.sh')], {
     cwd: root,
     encoding: 'utf8',
@@ -115,8 +116,11 @@ function check(root: string, stub: string) {
   const exposed = (r.stdout + r.stderr).match(/[a-fA-F0-9]{64}/g)?.length ?? 0;
   assert.equal(exposed, 0, '64-hex runs in checker output');
   assert.equal(r.stderr, '', 'checker stderr must be empty');
-  const lines = r.stdout.trim().split('\n');
-  return { status: r.status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
+  return { status: r.status, lines: r.stdout.trim().split('\n') };
+}
+function check(root: string, stub: string) {
+  const { status, lines } = runChecker(root, stub);
+  return { status, pass: lines.filter((l) => l.startsWith('PASS')).length, fail: lines.filter((l) => l.startsWith('FAIL')), last: lines.at(-1) };
 }
 
 const withFixture = (body: (root: string, stub: string) => void) => () => {
@@ -319,3 +323,64 @@ for (const failure of ['nonzero', 'empty']) {
     assert.equal(existsSync(join(stub, 'scan-started')), false);
   }));
 }
+
+function stackInstructions(): string {
+  const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
+  const section = readme.split(/^### Running the stack$/m)[1]?.split(/^#{1,3} /m)[0];
+  assert.ok(section, 'README must contain the running stack instructions');
+  return section;
+}
+
+test('README service files match the resolved compose services', () => {
+  const files = stackInstructions().match(/Compose loads (.+?) into each service’s environment\. ([^\n]+)/);
+  assert.ok(files, 'README must describe the service environment files and mounts');
+  const templates = files[1]!.split(/,? and |, /).map(path => path.replace(/^`(.+)`$/, '$1'));
+  const mounts = Array.from(files[2]!.matchAll(/`([^`]+)` (read-only|read-write) at `([^`]+)`/g),
+    ([, source, mode, target]) => ({ source, target, readOnly: mode === 'read-only' }));
+  assert.ok(mounts.length && [...files[2]!.matchAll(/`[^`]+`/g)].length === mounts.length * 2,
+    'README must describe each mount source, access mode and target');
+  const compose = spawnSync('docker', ['compose', '-f', 'docker-compose.yml', 'config',
+    '--no-env-resolution', '--no-path-resolution', '--format', 'json'], { cwd: repoRoot, encoding: 'utf8' });
+  assert.ok(compose.status === 0 && compose.stdout.trim(), 'could not read the resolved Compose file set');
+  type ServiceFiles = {
+    env_file?: { path: string }[];
+    volumes?: { type: string; source: string; target: string; read_only?: boolean }[];
+  };
+  const services: Record<string, ServiceFiles> = JSON.parse(compose.stdout).services;
+  const running = Object.entries(services).filter(([name]) => name !== 'data-init');
+  assert.ok(running.length, 'Compose must define running services');
+  for (const [name, service] of running) {
+    const fromReadme = templates.map(file => file.replace('<service>', name));
+    const fromCompose = (service.env_file ?? []).map(file => file.path.replace(/^\.\//, ''));
+    assert.ok(fromCompose.length && isDeepStrictEqual(fromReadme, fromCompose),
+      'README service environment files differ from Compose');
+    const binds = (service.volumes ?? []).filter(volume => volume.type === 'bind').map(volume => ({
+      source: volume.source.replace(/^\.\//, ''), target: volume.target, readOnly: volume.read_only === true,
+    }));
+    assert.ok(isDeepStrictEqual(mounts, binds), 'README service file mount differs from Compose');
+  }
+});
+
+test('README isolation steps match the running checker in order', withFixture((root, stub) => {
+  const intro = stackInstructions().split('`pnpm check:isolation` checks the running stack in this order:')[1];
+  assert.ok(intro, 'README must introduce the ordered isolation steps');
+  const documented = [...intro.matchAll(/^(\d+)\. (.+)$/gm)];
+  const phases = [
+    { text: /vault opens its store.*buyer receives `EACCES`/, output: /opens its own store|opening .* fails with EACCES/, count: 2 },
+    { text: /assigned UID.*empty capability bounding set/, output: /runs as UID|empty capability bounding set/, count: SERVICES.length * 2 },
+    { text: /expected private-key variable names/, output: /holds only:/, count: SERVICES.length },
+    { text: /unset `TEST_CLOCK_OFFSET_SECONDS`/, output: /has no test clock offset/, count: SERVICES.length },
+    { text: /addresses derived.*match `docker\/secrets\/addresses\.json`/, output: /holds the keys in docker\/secrets/, count: SERVICES.length },
+    { text: /disposable container runs as root.*networking disabled.*scans regular files.*PEM private-key blocks/, output: /^PASS  image:/, count: PEM_LINES.length + 1 },
+  ];
+  assert.equal(documented.length, phases.length, 'README isolation step count differs from the checker');
+  const { status, lines } = runChecker(root, stub);
+  assert.ok(status === 0 && lines.pop() === 'isolation check: all passed', 'the isolation checker must reach its success summary');
+  for (const [index, phase] of phases.entries()) {
+    const [, number, description] = documented[index]!;
+    assert.ok(Number(number) === index + 1 && phase.text.test(description!), 'README isolation steps differ from the checker order');
+    const group = lines.splice(0, phase.count);
+    assert.ok(group.length === phase.count && group.every(line => phase.output.test(line)), 'executed checks differ from the README isolation steps');
+  }
+  assert.equal(lines.length, 0, 'README must describe every executed isolation check');
+}));
