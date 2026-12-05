@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { zeroHash, type Hex } from 'viem';
-import { localDevAccount } from '../src/chain/contracts.ts';
+import { localDevKey } from '../src/chain/contracts.ts';
 import type { WireAuditBundle } from '../src/buyer/flow.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
 import { checkCount } from '../src/provider/store.ts';
@@ -123,7 +123,7 @@ async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { 
       result: verified.result as WireAuditBundle['records']['result'],
     },
     openings: {
-      mandate: { allowedNames: order.allowedFields, mandatePolicySalt: order.mandatePolicySalt },
+      mandate: { allowedNames: [...order.allowedFields], mandatePolicySalt: order.mandatePolicySalt },
       alpha: { requiredNames: o.qa.opening.requiredFields, quoteFieldsSalt: o.qa.opening.quoteFieldsSalt },
       beta: { requiredNames: o.qb.opening.requiredFields, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt },
       result: verified.opening,
@@ -134,7 +134,7 @@ async function settleOnce(o: Order, receipt: unknown, ack: unknown, verified: { 
   const payout = w.pinned.providers.beta.payout;
   const balanceBefore = await chain.balanceOf(payout);
   await chain.alignBlockTime(w.clock);
-  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle });
+  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle });
   const facts = await readBack({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, bundle, txHash: s.txHash });
   assert.ok(facts.anchoredEvidence === facts.recomputedEvidence, 'settlement commitment differs');
   return (await chain.balanceOf(payout)) - balanceBefore;
