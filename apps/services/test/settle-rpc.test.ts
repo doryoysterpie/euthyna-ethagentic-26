@@ -7,13 +7,13 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Hex } from 'viem';
+import { keccak256, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, readBack, settle } from '../src/chain/settle.ts';
+import { ChainBehindResult, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { startWorld } from './world.ts';
@@ -139,8 +139,10 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 1000 ms$/.test(err.message),
     );
+    const elapsed = Date.now() - firstBlock;
     assert.notEqual(firstBlock, 0, 'no block was read');
-    assert.ok(Date.now() - firstBlock < 2_000, 'the wait ran past the deadline');
+    assert.ok(elapsed >= 900, `the wait gave up ${elapsed} ms after the first block read, before the 1,000 ms deadline`);
+    assert.ok(elapsed < 2_000, 'the wait ran past the deadline');
     assert.equal(answered, false, 'the block read was answered before the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
     release();
@@ -182,7 +184,7 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
   }
 });
 
-test('local signing 4,000 ms slow against a 1,000 ms deadline: ChainBehindResult at the deadline, and nothing is sent', async () => {
+test('local signing 4,000 ms slow against a 1,000 ms deadline: the signer is entered and given the deadline signal, ChainBehindResult at the deadline, the signal is fired by the time the signer would use the key, and nothing is sent', async () => {
   let firstBlock = 0;
   const n = await node((method) => {
     if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
@@ -196,7 +198,20 @@ test('local signing 4,000 ms slow against a 1,000 ms deadline: ChainBehindResult
     return undefined;
   });
   const signer = privateKeyToAccount(generatePrivateKey());
-  const slow = { ...signer, signTransaction: async (...a: Parameters<typeof signer.signTransaction>) => { await new Promise((ok) => setTimeout(ok, 4_000)); return signer.signTransaction(...a); } };
+  let entered = false;
+  let keyUsed = false;
+  let firedAtKey: boolean | undefined;
+  const slow = {
+    ...signer,
+    signTransaction: async (tx: Parameters<typeof signer.signTransaction>[0], options?: { signal?: AbortSignal }) => {
+      entered = true;
+      await new Promise((ok) => setTimeout(ok, 4_000));
+      firedAtKey = options?.signal?.aborted;
+      if (firedAtKey === true) throw new Error('signing stopped by the deadline signal');
+      keyUsed = true;
+      return signer.signTransaction(tx);
+    },
+  } as unknown as typeof signer;
   try {
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: slow, bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
@@ -204,8 +219,12 @@ test('local signing 4,000 ms slow against a 1,000 ms deadline: ChainBehindResult
     );
     const elapsed = Date.now() - firstBlock;
     assert.notEqual(firstBlock, 0, 'no block was read');
+    assert.ok(entered, 'the signer was never entered');
+    assert.ok(elapsed >= 900, `the relayer gave up ${elapsed} ms after the first block read, before the 1,000 ms deadline`);
     assert.ok(elapsed < 2_000, `the relayer waited ${elapsed} ms after the first block read for signing, past the 1,000 ms deadline`);
     await new Promise((ok) => setTimeout(ok, 5_000));
+    assert.equal(firedAtKey, true, 'the signer reached the key without a fired deadline signal');
+    assert.equal(keyUsed, false, 'the key was used after the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
     n.server.close();
@@ -295,6 +314,51 @@ test('a receipt block whose hash changes during the read-back is refused as reor
   const n = await receiptNode([hashOf('a'), hashOf('d')]);
   try {
     await assert.rejects(readBack({ rpcUrl: n.url, manifest, vaultAbi, bundle, txHash: hashOf('c') as Hex }), /no longer the canonical block at its height/);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('a poll that wakes at or after the deadline starts no block read: every read starts before the deadline', async () => {
+  const starts: number[] = [];
+  const pub = { getBlock: async () => { starts.push(Date.now()); return { timestamp: 0n }; } };
+  const deadline = Date.now() + 200;
+  await assert.rejects(waitForChainTime(pub, 1n, { timeoutMs: 200, pollMs: 1_000, deadline }), ChainBehindResult);
+  assert.ok(starts.length >= 1, 'no block was read');
+  assert.deepEqual(starts.filter((t) => t >= deadline).map((t) => `a block read started ${t - deadline} ms after the deadline`), []);
+});
+
+test('the signed transaction hash is reported before the broadcast, and a settlement whose receipt shows a revert fails after it was reported', { timeout: 20_000 }, async () => {
+  let sent = '';
+  const reported: string[] = [];
+  const n = await node((method, params) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
+    if (method === 'eth_blockNumber') return hex(BLOCK);
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_getTransactionCount') return '0x0';
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
+    if (method === 'eth_sendRawTransaction') {
+      assert.equal(reported.length, 1, 'the hash was not reported before the broadcast');
+      sent = params[0] as string;
+      return keccak256(sent as Hex);
+    }
+    if (method === 'eth_getTransactionReceipt') {
+      return {
+        transactionHash: keccak256(sent as Hex), transactionIndex: '0x0', blockHash: hashOf('a'), blockNumber: hex(BLOCK), from: `0x${'1'.repeat(40)}`, to: manifest.settlementVault,
+        cumulativeGasUsed: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', contractAddress: null, logs: [], logsBloom: `0x${'0'.repeat(512)}`, status: '0x0', type: '0x2',
+      };
+    }
+    return undefined;
+  });
+  try {
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 }, onSigned: (h) => reported.push(h) }),
+      (err: unknown) => err instanceof Error && /^settleOrder reverted in 0x[0-9a-f]{64}$/.test(err.message),
+    );
+    assert.notEqual(sent, '', 'nothing was broadcast');
+    assert.deepEqual(reported, [keccak256(sent as Hex)]);
   } finally {
     n.server.close();
   }
