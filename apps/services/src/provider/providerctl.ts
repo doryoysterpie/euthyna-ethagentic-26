@@ -19,6 +19,11 @@ if (role !== 'provider-alpha' && role !== 'provider-beta') {
   console.error('providerctl runs only in a provider container');
   process.exit(2);
 }
+const orderId = (process.argv[3] ?? '').toLowerCase();
+if (process.argv[2] === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) {
+  console.error('providerctl: deliveries needs an order id');
+  process.exit(1);
+}
 const db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
 migrateProviderStore(db);
 
@@ -35,8 +40,6 @@ try {
       console.log(JSON.stringify({ checks: checkCount(db).toString() }));
       break;
     case 'deliveries': {
-      const orderId = (process.argv[3] ?? '').toLowerCase();
-      if (!/^0x[0-9a-f]{64}$/.test(orderId)) throw new Error('deliveries needs an order id');
       const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
       const results = rows.filter((r) => db.prepare('SELECT 1 FROM results WHERE delivery_id = ?').get(r.delivery_id) !== undefined).length;
       console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
