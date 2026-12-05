@@ -8,13 +8,13 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, stringToHex, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import type { Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, decodeSettleCalldata, evidenceOf, readBack, settle } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -107,6 +107,9 @@ async function settleAndCheck(bundle: WireAuditBundle, payout: Hex, fee: bigint)
   assert.equal(r.event.agreedFee, fee);
   assert.deepEqual(r.transfer, { token: manifest.mockUSDC, from: manifest.settlementVault, to: payout, value: fee });
   assert.equal((await balanceOf(payout)) - before, fee);
+  const e = expectationOf(bundle);
+  assert.deepEqual(e, { orderId: s.orderId, payout, fee });
+  for (const [name, ok] of Object.entries(settlementChecks(manifest, r, e))) assert.equal(ok, true, name);
   return s;
 }
 
@@ -122,6 +125,9 @@ function assertCalldataClean(orderId: Hex, bundle: WireAuditBundle, calldata: He
     ...saltNeedles(order.salts),
     ...saltNeedles({ mandatePolicySalt: o.mandate.mandatePolicySalt, alphaQuoteFieldsSalt: o.alpha.quoteFieldsSalt, betaQuoteFieldsSalt: o.beta.quoteFieldsSalt, resultOutcomeSalt: o.result.resultOutcomeSalt }),
   ];
+  for (const n of needles) {
+    assert.equal(findLeaks(`${calldata}${stringToHex(n.text).slice(2)}`, [n]).length, 1, `the scanner does not find ${n.label} planted in the calldata`);
+  }
   assert.deepEqual(findLeaks(calldata, needles), [], 'raw calldata');
   assert.deepEqual(findLeaks(decoded, needles), [], 'decoded calldata');
   assert.ok(!/verdict/i.test(decoded), 'decoded calldata names a verdict');

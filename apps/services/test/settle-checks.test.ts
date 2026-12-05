@@ -1,0 +1,57 @@
+// The relayer's chain-time wait and its read-back checks, without a chain: a block answer that
+// arrives after the deadline authorises nothing, and a settlement whose event names another order,
+// or whose event or transfer pays another address or another amount, fails its check.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
+import type { Hex } from 'viem';
+import type { Manifest } from '../src/chain/manifest.ts';
+import { ChainBehindResult, settlementChecks, waitForChainTime, type ReadBack, type SettlementExpectation } from '../src/chain/settle.ts';
+
+test('a block answer that reaches completedAt but arrives after the deadline throws ChainBehindResult', async () => {
+  const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => setTimeout(() => r({ timestamp: 100n }), 100)) };
+  const started = Date.now();
+  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), (err: unknown) => err instanceof ChainBehindResult);
+  assert.ok(Date.now() - started >= 90, 'the wait ended before the answer came');
+});
+
+test('a block answer that reaches completedAt within the deadline returns its timestamp', async () => {
+  const pub = { getBlock: async () => ({ timestamp: 100n }) };
+  assert.equal(await waitForChainTime(pub, 50n, { timeoutMs: 1_000, pollMs: 5 }), 100n);
+});
+
+const addr = () => privateKeyToAddress(generatePrivateKey());
+const hash = (c: string): Hex => `0x${c.repeat(64)}`;
+const vault = addr();
+const manifest = { chainId: 31337, settlementVault: vault, mockUSDC: addr() } as unknown as Manifest;
+const e: SettlementExpectation = { orderId: hash('1'), payout: addr(), fee: 4_000_000n };
+const facts = (over: { event?: Partial<ReadBack['event']>; transfer?: Partial<ReadBack['transfer']> } = {}): ReadBack => ({
+  settled: true,
+  anchoredEvidence: hash('e'),
+  recomputedEvidence: hash('e'),
+  event: { orderId: e.orderId, evidenceBundleHash: hash('e'), payoutRecipient: e.payout, agreedFee: e.fee, ...over.event },
+  transfer: { token: manifest.mockUSDC, from: vault, to: e.payout, value: e.fee, ...over.transfer },
+});
+const failing = (f: ReadBack) => Object.entries(settlementChecks(manifest, f, e)).filter(([, ok]) => !ok).map(([k]) => k).sort();
+
+test('a settlement that matches the signed records passes every read-back check', () => {
+  assert.deepEqual(failing(facts()), []);
+});
+
+test('an event for another order fails eventOrder', () => {
+  assert.deepEqual(failing(facts({ event: { orderId: hash('2') } })), ['eventOrder']);
+});
+
+test('an event and a transfer that both pay another address fail eventPayout and transferToPayout', () => {
+  const other = addr();
+  assert.deepEqual(failing(facts({ event: { payoutRecipient: other }, transfer: { to: other } })), ['eventPayout', 'transferToPayout']);
+});
+
+test('an event and a transfer for another amount fail eventFee and transferFee', () => {
+  assert.deepEqual(failing(facts({ event: { agreedFee: 1n }, transfer: { value: 1n } })), ['eventFee', 'transferFee']);
+});
+
+test('a transfer from another address fails transferFromVault', () => {
+  assert.deepEqual(failing(facts({ transfer: { from: addr() } })), ['transferFromVault']);
+});
