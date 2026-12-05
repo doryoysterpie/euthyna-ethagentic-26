@@ -8,14 +8,13 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { hostname, tmpdir, userInfo } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'freeze-evidence.ts');
 const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
-function setUp(statuses: string[] = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'freeze-evidence-'));
+function setUp(statuses: string[] = [], dir = mkdtempSync(join(tmpdir(), 'freeze-evidence-'))) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(
@@ -329,6 +328,19 @@ test('the index lists every published payload once with its network and source',
   }
   assert.equal(index.files.find(entry => entry.file === 'forge-test-vv.txt')?.source, 'forge test -vv',
     'forge transcript source differs');
+});
+
+test('an input under a double-dot-prefixed directory keeps its repository-relative source', t => {
+  const repo = resolve(import.meta.dirname, '../../..');
+  const dir = mkdtempSync(join(repo, '..freeze-input-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const s = setUp([], dir);
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'valid evidence was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8'));
+  const name = 'deployment-manifest.anvil.json';
+  const entry = index.files.find((file: { file: string }) => file.file === name);
+  assert.ok(entry?.source === join(basename(dir), basename(s.from), name), 'repository source was hidden');
 });
 
 for (const [label, marker] of [
