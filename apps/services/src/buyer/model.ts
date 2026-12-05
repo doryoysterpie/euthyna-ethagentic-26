@@ -11,8 +11,17 @@ import { chooseQuote, type Decision } from './rule.ts';
 
 export const MODEL_TIMEOUT_MS = 4000;
 export const RATIONALE_MAX_LENGTH = 280;
-export const FALLBACK_BADGE =
-  'DETERMINISTIC EVALUATOR FALLBACK: external model API unreachable. Isolation, reservation, delivery and signatures are live.';
+export const fallbackCauses = {
+  timeout: 'timeout',
+  malformed: 'malformed answer',
+  rejected: 'rejected proposal',
+  unreachable: 'unreachable',
+  'proposer-error': 'proposer error',
+} as const;
+
+export function fallbackBadge(cause: keyof typeof fallbackCauses) {
+  return `DETERMINISTIC EVALUATOR FALLBACK: ${fallbackCauses[cause]}. Isolation, reservation, delivery and signatures are live.`;
+}
 
 export interface ProposalQuote<P extends string = string> {
   readonly provider: P;
@@ -51,7 +60,7 @@ export function parseProposal(raw: unknown): Proposal {
   return { selectedQuoteHash: selectedQuoteHash.toLowerCase() as Hex, rationale };
 }
 
-export type ModelOutcome = 'used' | 'timeout' | 'malformed' | 'rejected';
+export type ModelOutcome = 'used' | keyof typeof fallbackCauses;
 
 export interface ModelDecision<P extends string> extends Decision<P> {
   /** Whose choice and rationale this is. */
@@ -99,12 +108,23 @@ export async function decideWithModel<P extends string>(
   const terms = { maxFee: input.maxFee, allowedFields: input.allowedFields };
   const fallback = (model: Exclude<ModelOutcome, 'used'>, detail: string): ModelDecision<P> => ({ ...chooseQuote(terms, available()), source: 'rule', model, detail });
 
+  let raw: unknown;
+  try {
+    raw = await withinLimit(proposer, input, Math.min(timeoutMs, MODEL_TIMEOUT_MS));
+  } catch (err) {
+    if (err instanceof TimedOut) return fallback('timeout', 'proposal timed out');
+    const reason = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+    if (reason instanceof Error && 'code' in reason &&
+        ['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND'].includes(String(reason.code))) {
+      return fallback('unreachable', 'proposer unreachable');
+    }
+    return fallback('proposer-error', 'proposer failed');
+  }
   let proposal: Proposal;
   try {
-    proposal = parseProposal(await withinLimit(proposer, input, Math.min(timeoutMs, MODEL_TIMEOUT_MS)));
-  } catch (err) {
-    if (err instanceof TimedOut) return fallback('timeout', err.message);
-    return fallback('malformed', err instanceof MalformedProposal ? `malformed proposal: ${err.message}` : 'proposer failed');
+    proposal = parseProposal(raw);
+  } catch {
+    return fallback('malformed', 'malformed answer');
   }
 
   const selected = available().find((q) => q.quoteHash.toLowerCase() === proposal.selectedQuoteHash);

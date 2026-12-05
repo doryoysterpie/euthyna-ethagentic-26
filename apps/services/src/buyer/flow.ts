@@ -14,7 +14,7 @@ import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
 import { checkBankStatus, checkMandate, checkQuote, checkRelease, checkResult, checkStorableTime, eligible, releaseContext, type Quoted } from './checks.ts';
 import { readStoredRelease, storeRelease } from './release-store.ts';
-import { decideWithModel, FALLBACK_BADGE, type ModelOutcome, type QuoteProposer } from './model.ts';
+import { decideWithModel, fallbackBadge, fallbackCauses, type ModelOutcome, type QuoteProposer } from './model.ts';
 import { chooseQuote, type Decision } from './rule.ts';
 
 // The buyer's side of one order: fetch the mandate, collect a quote from each provider, choose by
@@ -226,11 +226,12 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
       const d = await decideWithModel(deps.proposer, { orderId, ...terms, quotes: presented }, deps.modelTimeoutMs, available);
       decision = d;
       source = { source: d.source, model: d.model, ...(d.detail === undefined ? {} : { detail: d.detail }) };
-      if (d.model === 'timeout' || d.model === 'malformed') (deps.log ?? console.error)(FALLBACK_BADGE);
+      if (d.model !== 'used') (deps.log ?? console.error)(fallbackBadge(d.model));
     } else {
       decision = chooseQuote(terms, available());
     }
-    const decisionRationale = [...setAside, decision.rationale].join('; ');
+    const causes = source.model && source.model !== 'used' ? [`fallback: ${fallbackCauses[source.model]}`] : [];
+    const decisionRationale = [...setAside, ...causes, decision.rationale].join('; ');
     if (decision.winner === undefined) {
       // Nothing is accepted or released; the outbound counter is read on either side to show it.
       return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, decision: source, outboundBefore: outboundBeforeQuotes, outboundAfter: await outboundCount(), ...kept };

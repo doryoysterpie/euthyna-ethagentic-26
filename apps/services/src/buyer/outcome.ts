@@ -1,3 +1,4 @@
+import { fallbackCauses } from './model.ts';
 import { invoiceFields } from '@euthyna/shared';
 import { parseSigned } from '../records/wire.ts';
 import { BANK_STATUS_FOR_VERDICT } from './checks.ts';
@@ -87,7 +88,7 @@ export function parseBuyerOutcome(value: unknown): ParsedOutcome {
     const decision = exactly(d, ['source', ...('model' in d ? ['model'] : []), ...('detail' in d ? ['detail'] : [])], 'decision');
     if (decision.source !== 'rule' && decision.source !== 'model') fail('decision');
     if (decision.source === 'model' && decision.model !== 'used') fail('decision');
-    if (decision.source === 'rule' && 'model' in decision && !['timeout', 'malformed', 'rejected'].includes(String(decision.model))) fail('decision');
+    if (decision.source === 'rule' && 'model' in decision && !Object.hasOwn(fallbackCauses, String(decision.model))) fail('decision');
     if ('detail' in decision && typeof decision.detail !== 'string') fail('decision');
     optional.push('decision');
   }
