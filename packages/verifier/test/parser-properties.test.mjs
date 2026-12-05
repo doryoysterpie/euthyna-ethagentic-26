@@ -36,6 +36,7 @@ test('each object rejects an added, removed or renamed key', () => {
         for (const [, obj] of objects(input)) {
           obj[added] = true
           expect(() => parse(input)).toThrow('unknown key')
+          expect(() => parse(input)).not.toThrow('extra_')
           delete obj[added]
           for (const key of Object.keys(obj)) {
             const value = obj[key]
@@ -146,7 +147,7 @@ test('parser errors name the object, key or scalar that violates the schema', ()
       if (schema === 1 && label === 'providers') label = 'manifest.providers'
       if (path[0] === 'records' && path.length > 1) label = path.slice(1).join('.')
       obj.extraKey = true
-      invalid(parse, input, label + '.extraKey: unknown key')
+      invalid(parse, input, label + ': unknown key')
       delete obj.extraKey
       for (const [key, value] of Object.entries(obj)) {
         delete obj[key]

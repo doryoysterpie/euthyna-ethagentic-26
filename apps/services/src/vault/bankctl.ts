@@ -19,8 +19,14 @@ const dataRoot = process.env.DATA_DIR ?? '/data';
 const policyFile = process.env.BANK_POLICY_FILE ?? `${dataRoot}/vault/bank-policy.json`;
 const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json';
 
+/** Standard input read as JSON; the parser's own message, which quotes the input, is never printed. */
 function stdinJson(): unknown {
-  return JSON.parse(readFileSync(0, 'utf8'));
+  const text = readFileSync(0, 'utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('the input is not JSON');
+  }
 }
 
 function main(command: string | undefined): void {
@@ -57,7 +63,12 @@ function main(command: string | undefined): void {
       return;
     }
     case 'create-order': {
-      const policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+      let policy;
+      try {
+        policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+      } catch {
+        throw new Error('create-order: the bank policy file does not hold a valid policy');
+      }
       const invoice = parseInvoice(stdinJson());
       const pinned = loadPinned(addressesFile);
       const db = openStore(storePath(dataRoot, 'vault-release'));
