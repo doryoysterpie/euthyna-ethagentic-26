@@ -15,7 +15,7 @@ import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contrac
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
-import { preSettleChecks } from '../src/chain/run-checks.ts';
+import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -159,6 +159,21 @@ test('Order #4 settles on Anvil: alpha paid 3000000', async () => {
   const { orderId, bundle } = await buy();
   const s = await settleAndCheck(bundle, w.pinned.providers.alpha.payout, 3_000_000n);
   assertCalldataClean(orderId, bundle, s.calldata);
+});
+
+test('the post-settle checks run verifyctl Stage 3 on the settlement: all pass for the manifest deployed, and only stage3 fails for a manifest naming other token decimals, which no other host check reads', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId, bundle } = await buy();
+  const s = await settleAndCheck(bundle, w.pinned.providers.alpha.payout, 3_000_000n);
+  const failing = async (m: Manifest) => {
+    const facts = await readBack({ rpcUrl, manifest: m, vaultAbi, bundle, txHash: s.txHash });
+    const checks = await postSettleChecks({ rpcUrl, manifest: m, bundle, settlement: s, facts, expectation: expectationOf(m, bundle), calldata: s.calldata, createdOrderId: orderId });
+    assert.ok('stage3' in checks, 'no stage3 check');
+    return Object.entries(checks).filter(([, ok]) => !ok).map(([k]) => k);
+  };
+  assert.deepEqual(await failing(manifest), []);
+  assert.deepEqual(await failing({ ...manifest, paymentTokenDecimals: manifest.paymentTokenDecimals + 1 }), ['stage3']);
 });
 
 test('the evidence hash is recomputed from the bundle: a changed result record gives a different hash', async () => {

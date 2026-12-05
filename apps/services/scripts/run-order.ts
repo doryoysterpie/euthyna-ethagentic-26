@@ -10,21 +10,22 @@
 //
 // The invoice is read, refused if any number in it does not read back exactly, checked as the vault
 // reads it (every value encodable, so no unpaired surrogate), checked to be scannable by the leak
-// scanner, and sent to the vault as the JSON of that checked invoice. Every container answer is read
-// as JSON and checked before the run goes on. Each policy is set and then read back with show-policy
-// and compared field by field with the policy set; an answer to set-policy that is lost or unusable
-// is never read as "nothing was written": the read-back decides, and the stop names what it found. A
-// provider's acknowledgement must be the policy set, field by field; the bank's must name exactly
-// the policy file bankctl writes. The buyer's answer is checked for its full shape
-// (src/buyer/outcome.ts) before any field is used. Before settleOrder is sent, the bundle and the
-// manifest must pass verifyctl's Stages 1 and 2 (src/chain/run-checks.ts), and the winner, the fee,
-// the created order, an audit bundle with no invoice value and calldata with no needle are checked;
-// the read-back checks run after. The run files are written only when every check passes, into a new
-// directory published only if nothing is at its path; a failed flush after that is reported as such,
-// exit 1. An error is reported as `run-order <scenario>: <step>: <reason>`, where the reason never
-// quotes a container's output, the invoice, an RPC answer or an argument. An unknown option, a
-// second positional argument or an --rpc that is not an http or https URL exits 2 with the usage
-// line.
+// scanner, and sent to the vault as the JSON of that checked invoice. Every container answer is
+// read as JSON, refused if verifyctl's JSON reader refuses it, and checked before the run goes on.
+// Each policy is set and then read back with show-policy and compared field by field with the
+// policy set; an answer to set-policy that is lost or unusable is never read as "nothing was
+// written": the read-back decides, and the stop names what it found. A provider's acknowledgement
+// must be the policy set, field by field; the bank's must name exactly the policy file bankctl
+// writes. The buyer's answer is checked for its full shape (src/buyer/outcome.ts) before any field
+// is used. Before settleOrder is sent, the bundle and the manifest must pass verifyctl's Stages 1
+// and 2 (src/chain/run-checks.ts), and the winner, the fee, the created order, an audit bundle with
+// no invoice value and calldata with no needle are checked; after it, the read-back checks and
+// verifyctl's Stage 3 on the settlement transaction run. The run files are written only when every
+// check passes, into a new directory published only if nothing is at its path; a failed flush after
+// that is reported as such, exit 1. An error is reported as `run-order <scenario>: <step>:
+// <reason>`, where the reason never quotes a container's output, the invoice, an RPC answer or an
+// argument. An unknown option, a second positional argument or an --rpc that is not an http or
+// https URL exits 2 with the usage line.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -38,9 +39,9 @@ import { loadArtifact, relayerAccount } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { saveRunFiles } from '../src/chain/outputs.ts';
-import { preSettleChecks } from '../src/chain/run-checks.ts';
+import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { readsAsVerifyctl } from '../src/chain/verifier.ts';
-import { ChainBehindResult, decodeSettleCalldata, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, readBack, settle } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
 
 const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
@@ -261,12 +262,10 @@ async function main(): Promise<number> {
   const account = relayerAccount(manifest.chainId);
   const settlement = await at('settle', () => settle({ rpcUrl: values.rpc, manifest, vaultAbi, account, bundle }));
   const facts = await at('read back', () => readBack({ rpcUrl: values.rpc, manifest, vaultAbi, bundle, txHash: settlement.txHash }));
-  const checks = {
-    ...pre.checks,
-    calldataAsChecked: settlement.calldata.toLowerCase() === pre.calldata.toLowerCase(),
-    settledOrder: settlement.orderId.toLowerCase() === orderId.toLowerCase(),
-    ...settlementChecks(manifest, facts, pre.expectation),
-  };
+  const post = await at('post-settle checks', () =>
+    postSettleChecks({ rpcUrl: values.rpc, manifest, bundle, settlement, facts, expectation: pre.expectation, calldata: pre.calldata, createdOrderId: orderId }),
+  );
+  const checks = { ...pre.checks, ...post };
   const ok = failed(checks).length === 0;
 
   const dir = join(values.out, `${name}-${orderId}`);
