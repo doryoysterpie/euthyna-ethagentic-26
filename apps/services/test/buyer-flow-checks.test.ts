@@ -230,6 +230,30 @@ test('a result invoicing a fee other than the agreed one: FEE_MISMATCH, no resul
   }
 });
 
+test('a result completed after the mandate expires, which SettlementVault can never settle: MANDATE_EXPIRED, no result forwarded and no SETTLEABLE outcome', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  let resigned = false;
+  const pa = await proxy(w.urls.alpha, (s, a) => {
+    if (s.method !== 'POST' || s.url !== '/verify' || a.status !== 200) return undefined;
+    const body = JSON.parse(a.text) as { result: unknown; opening: unknown };
+    const r = parseSigned('VerificationResult', body.result);
+    const message = { ...r.message, completedAt: 1n << 62n };
+    resigned = true;
+    return JSON.stringify({ ...body, result: signedToWire('VerificationResult', signRecord(w.domain, 'VerificationResult', message, w.keys.alpha)) });
+  });
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    const { orderId } = w.newOrder();
+    await refused(runOrder(depsFor({ vault: pv.url, alpha: pa.url }), orderId as Hex), 'MANDATE_EXPIRED', 'result.completedAt <= expiry');
+    assert.ok(resigned, 'the result was never re-signed');
+    assert.equal(posts(pv.seen, /\/result$/), 0, 'a result was forwarded');
+  } finally {
+    pv.server.close();
+    pa.server.close();
+  }
+});
+
 /** A run whose release answer is cut short after the vault reserved: the body and context stay stored. Returns the order and the store. */
 async function storedThenStopped(): Promise<{ orderId: Hex; d: BuyerDeps }> {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
