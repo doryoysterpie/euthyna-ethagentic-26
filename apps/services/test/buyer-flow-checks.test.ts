@@ -10,6 +10,7 @@ import { invoiceFields } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { CheckFailure } from '../src/buyer/checks.ts';
+import { MAX_SECONDS } from '../src/clock.ts';
 import { BuyerError, runOrder, StoredBodyUnusable, type BuyerDeps } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
@@ -469,6 +470,32 @@ for (const [bound, ttl, jump, code, subject] of [
     }
   });
 }
+
+test('a buyer clock that reads past 2^63 - 1 for the request, with every expiry later still: CLOCK_OUT_OF_RANGE before anything is stored or sent, since the vault clock never reads past 2^63 - 1', async () => {
+  const near = await startWorld();
+  try {
+    near.clock.advance(MAX_SECONDS - 1_000n - near.clock.nowSeconds());
+    setQuotePolicy(near.providerDb.alpha, { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: 6000 });
+    setQuotePolicy(near.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 6000 });
+    const pv = await proxy(near.urls.vault, () => undefined);
+    try {
+      const { orderId } = near.newOrder();
+      const store = openStore(':memory:');
+      migrateBuyerStore(store);
+      let reads = 0;
+      // Reads: 1 eligibility, 2 acceptedAt, 3 requestedAt, which reads 1,001 seconds past 2^63 - 1.
+      const clock = { nowSeconds: () => (++reads >= 3 ? near.clock.nowSeconds() + 2_001n : near.clock.nowSeconds()) };
+      const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: near.urls.alpha, beta: near.urls.beta }, store };
+      await refused(runOrder(d, orderId as Hex), 'CLOCK_OUT_OF_RANGE', 'releaseRequest.requestedAt <= 2^63 - 1');
+      assert.equal(Number((store.prepare('SELECT COUNT(*) AS n FROM releases').get() as { n: number }).n), 0, 'a body the vault can never release was stored');
+      assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
+    } finally {
+      pv.server.close();
+    }
+  } finally {
+    near.close();
+  }
+});
 
 /** A vault front that forwards everything except POST /release, which it answers 503 without forwarding. */
 function holdRelease(): Promise<{ url: string; server: Server }> {
