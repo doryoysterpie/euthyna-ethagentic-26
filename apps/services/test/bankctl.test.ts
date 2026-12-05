@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -95,4 +95,52 @@ test('show-policy prints null before any policy is set, and the policy set, fiel
   const after = run(['show-policy']);
   assert.equal(after.status, 0, after.stderr);
   assert.deepEqual(JSON.parse(after.stdout), POLICY);
+});
+
+const MARKER = 'policy-file-marker';
+
+for (const [what, make] of [
+  ['a directory', (file: string) => mkdirSync(file)],
+  ['unreadable (mode 000)', (file: string) => { writeFileSync(file, JSON.stringify(POLICY)); chmodSync(file, 0o000); }],
+] as const) {
+  test(`show-policy when the policy file is ${what}: exit 1 with a fixed message, nothing on stdout, never null`, () => {
+    const { run, env } = setup();
+    make(env.BANK_POLICY_FILE);
+    const r = run(['show-policy']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'bankctl: show-policy: the bank policy file cannot be read\n');
+  });
+}
+
+for (const [what, text] of [
+  ['text that is not JSON', `{"maxFee": "${MARKER}",`],
+  ['a policy with an undeclared property', JSON.stringify({ ...POLICY, note: MARKER })],
+  ['a policy missing a field', JSON.stringify({ allowedFields: POLICY.allowedFields, maxFee: POLICY.maxFee })],
+] as const) {
+  test(`show-policy when the policy file holds ${what}: exit 1 with a fixed message, nothing on stdout, nothing quoted`, () => {
+    const { run, env } = setup();
+    writeFileSync(env.BANK_POLICY_FILE, text);
+    const r = run(['show-policy']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'bankctl: show-policy: the bank policy file does not hold a valid policy\n');
+  });
+}
+
+test('set-policy refuses a policy with an undeclared property and writes nothing', () => {
+  const { run, env } = setup();
+  const r = run(['set-policy'], JSON.stringify({ ...POLICY, note: MARKER }));
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.ok(!r.stderr.includes(MARKER), 'the policy was quoted');
+  assert.equal(existsSync(env.BANK_POLICY_FILE), false);
+});
+
+test('show-policy prints the declared fields only, in a fixed order', () => {
+  const { run, env } = setup();
+  writeFileSync(env.BANK_POLICY_FILE, JSON.stringify({ mandateTtlSeconds: 3600, maxFee: '5000000', allowedFields: POLICY.allowedFields }));
+  const r = run(['show-policy']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${JSON.stringify(POLICY)}\n`);
 });

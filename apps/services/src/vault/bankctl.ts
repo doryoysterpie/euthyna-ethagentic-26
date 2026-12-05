@@ -1,12 +1,12 @@
 // bankctl: order administration, run only inside the vault-release container as vaultsvc.
 //
 //   bankctl set-policy   < policy.json    replaces the bank policy file (mode 0600) atomically
-//   bankctl show-policy                   prints the bank policy file's policy, or null when there is none
+//   bankctl show-policy                   prints the bank policy's three fields, or null when there is no file
 //   bankctl create-order < invoice.json   signs a Mandate for the invoice and stores the order
 //
 // Output carries the order id and the Mandate digest only.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { clockFromEnv } from '../clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
 import { writeFileAtomic } from '../files.ts';
@@ -33,13 +33,27 @@ function main(command: string | undefined): void {
       return;
     }
     case 'show-policy': {
-      if (!existsSync(policyFile)) {
-        console.log('null');
-        return;
+      let text: string;
+      try {
+        text = readFileSync(policyFile, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          console.log('null');
+          return;
+        }
+        console.error('bankctl: show-policy: the bank policy file cannot be read');
+        process.exit(1);
       }
-      const raw = JSON.parse(readFileSync(policyFile, 'utf8')) as unknown;
-      parseBankPolicy(raw);
-      console.log(JSON.stringify(raw));
+      let policy: { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
+      try {
+        const raw = JSON.parse(text) as { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
+        parseBankPolicy(raw);
+        policy = raw;
+      } catch {
+        console.error('bankctl: show-policy: the bank policy file does not hold a valid policy');
+        process.exit(1);
+      }
+      console.log(JSON.stringify({ allowedFields: policy.allowedFields, maxFee: policy.maxFee, mandateTtlSeconds: policy.mandateTtlSeconds }));
       return;
     }
     case 'create-order': {
