@@ -40,9 +40,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const containers = process.argv.length === 3 && process.argv[2] === '--containers';
   if (!containers && process.argv.length !== 2) throw new Error('use --containers or run without arguments');
   if (!existsSync(new URL('./acceptance-stages.ts', import.meta.url))) {
-    if (containers) throw new Error('container runner missing from checkout');
-    const { runCheckoutCases } = await import('./ci-checkout-cases.ts');
-    await runCheckoutCases();
+    if (containers) {
+      const { runCheckoutContainers } = await import('./ci-checkout-containers.ts');
+      runCheckoutContainers();
+    } else {
+      const { runCheckoutCases } = await import('./ci-checkout-cases.ts');
+      await runCheckoutCases();
+    }
   } else {
     const selected = new Set(containers ? ['containers'] : ['foundry', 'services']);
     process.argv.splice(2, process.argv.length - 2, '--partial', '--stages', [...selected].join(','));
