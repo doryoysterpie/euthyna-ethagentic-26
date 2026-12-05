@@ -55,7 +55,7 @@ function uint(value: unknown, bits: number, path: string): bigint {
   return n
 }
 function smallUint(value: unknown, bits: 8 | 53, path: string): number {
-  if (typeof value === 'number' && Number.isSafeInteger(value)) value = BigInt(value)
+  if (Number.isSafeInteger(value)) value = BigInt(value as number)
   return Number(uint(value, bits, path))
 }
 function names(value: unknown, path: string): FieldName[] {

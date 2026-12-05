@@ -17,3 +17,14 @@ $ node --input-type=module -e 'import fc from "fast-check"; console.log(fc.__ver
 ~~~
 
 Gitleaks 8.30.1 (`gitleaks version`).
+
+~~~text
+cast Version: 1.7.1
+Commit SHA: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8
+Build Timestamp: 2026-05-08T07:54:31.470926000Z (1778226871)
+Build Profile: dist
+forge Version: 1.7.1
+Commit SHA: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8
+Build Timestamp: 2026-05-08T07:54:31.470926000Z (1778226871)
+Build Profile: dist
+~~~

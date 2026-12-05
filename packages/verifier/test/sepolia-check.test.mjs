@@ -1,15 +1,16 @@
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stringify } from 'lossless-json'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { decodeFunctionData } from 'viem'
 import { parseBundle, parseManifest } from '../dist/src/index.js'
+import { parseIntegerJson } from '../dist/src/json.js'
 import { orderContext } from '../dist/src/local.js'
 import { settlementAbi, vaultAbi } from '../dist/src/abi.js'
 import { assertDecoded } from '../scripts/sepolia-check.mjs'
@@ -182,3 +183,47 @@ test.each([0, 4])('rejects an RPC list with %i URLs', count => withEvidence(asyn
   await writeFile(join(dir, 'rpc.json'), JSON.stringify(urls))
   await expect(check(dir)).rejects.toMatchObject({ code: 1, stderr: 'expected one to three RPC URLs\n' })
 }))
+
+function tupleType(field) {
+  return field.type === 'tuple' ? '(' + field.components.map(tupleType).join(',') + ')' : field.type
+}
+
+function namedValue(field, value) {
+  if (field.type === 'tuple') {
+    expect(value).toHaveLength(field.components.length)
+    return Object.fromEntries(field.components.map((part, index) => [part.name, namedValue(part, value[index])]))
+  }
+  return field.type === 'uint64' || field.type === 'uint256' ? String(value) : value
+}
+
+test('cast and verifyctl agree on every field of both settlement transactions', async () => {
+  const contracts = resolve(await realpath('node_modules/@euthyna/shared'), '../../contracts')
+  await run('forge', ['build', '--offline', 'src/SettlementVault.sol'], { cwd: contracts })
+  const artifact = JSON.parse(await readFile(join(contracts, 'out/SettlementVault.sol/SettlementVault.json')))
+  const settle = artifact.abi.find(entry => entry.type === 'function' && entry.name === 'settleOrder')
+  const signature = settle.name + '(' + settle.inputs.map(tupleType).join(',') + ')'
+  const urls = process.env.SEPOLIA_LIVE === '1'
+    ? JSON.parse(await raw('rpc.json'))
+    : ['http://127.0.0.1:' + server.address().port]
+  for (const { tx } of records) {
+    let input, endpoint
+    for (const url of urls) {
+      try {
+        const reply = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getTransactionByHash', params: [tx.hash] }),
+          signal: AbortSignal.timeout(5000) })
+        const { result } = await reply.json()
+        if (result?.hash === tx.hash && result.input) {
+          input = result.input
+          endpoint = url
+          break
+        }
+      } catch { /* Read the transaction from the next endpoint. */ }
+    }
+    expect(input, tx.hash).toBeTruthy()
+    const cast = await run('cast', ['calldata-decode', '--json', signature, input])
+    const [envelope] = parseIntegerJson(cast.stdout)
+    const cli = await run(process.execPath, ['bin/verifyctl.js', 'decode', '--tx', tx.hash, '--rpc', endpoint])
+    expect(parseIntegerJson(cli.stdout), tx.hash).toEqual(namedValue(settle.inputs[0], envelope))
+  }
+}, 120000)
