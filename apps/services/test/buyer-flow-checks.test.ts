@@ -16,7 +16,7 @@ import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { digestOf, parseSigned, signDigest, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
 import type { RecordDomain, RecordMessage, RecordName } from '@euthyna/shared';
-import { openStore } from '../src/store.ts';
+import { openStore, StoredRecordError } from '../src/store.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -593,7 +593,7 @@ for (const [what, from, subject] of [
   });
 }
 
-test('a restart whose stored quote, signed by its provider, carries an expiry past 2^63 - 1: MALFORMED by the wire bound, the stored body is not sent', async () => {
+test('a restart whose stored quote, signed by its provider, carries an expiry past 2^63 - 1: the store refuses the row by its fixed message, and the stored body is not sent', async () => {
   const { orderId, d } = await storedThenStopped();
   const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
   const body = JSON.parse(row.body) as { quotes: unknown[] };
@@ -602,7 +602,7 @@ test('a restart whose stored quote, signed by its provider, carries an expiry pa
   d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(JSON.stringify(body), orderId.toLowerCase());
   const pv = await proxy(w.urls.vault, () => undefined);
   try {
-    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'MALFORMED', 'quotes[1]');
+    await assert.rejects(runOrder({ ...d, vaultUrl: pv.url }, orderId), (err: unknown) => err instanceof StoredRecordError && err.message === 'a stored record is outside the shape or bounds of its type');
     assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
   } finally {
     pv.server.close();

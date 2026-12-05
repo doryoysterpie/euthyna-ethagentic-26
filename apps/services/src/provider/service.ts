@@ -18,6 +18,7 @@ import { ClockOutOfRange, readClock, withinSeconds, type Clock } from '../clock.
 import type { Pinned, ProviderIdentity } from '../config.ts';
 import { commitmentFromLeaves, isFieldName, leafFor, type FieldValue } from '../records/leaves.ts';
 import { digestOf, fitsUint, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
+import { StoredRecordError } from '../store.ts';
 import { pairMatches } from './directory.ts';
 import {
   findOrCreateDelivery,
@@ -192,6 +193,15 @@ function parseFields(raw: unknown): DeliveredField[] {
   });
 }
 
+/** The delivered fields read back from the store, through the parser /deliver applies. */
+function parseStoredDelivered(raw: readonly unknown[]): DeliveredField[] {
+  try {
+    return parseFields(raw);
+  } catch {
+    throw new StoredRecordError();
+  }
+}
+
 export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResult {
   let parsed;
   try {
@@ -241,8 +251,8 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
       // The acceptance must select a quote this provider signed for this order.
       const own = readQuote(deps.db, acceptance.selectedQuoteHash);
       if (own === undefined || own.orderId !== mandate.orderId) throw new Refused(403, 'NOT_OUR_QUOTE');
-      const quote = parseSigned('QuoteEnvelope', JSON.parse(own.quoteJson)).message;
-      const opening = JSON.parse(own.openingJson) as { quoteFieldsSalt: Hex };
+      const quote = own.quote.message;
+      const opening = own.opening;
 
       // The checks the repository verifier makes on the quote, acceptance and request
       // (packages/verifier/src/local.ts), made before any field is read: the quote names the
@@ -313,7 +323,7 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
   const r = receipt.message;
   const delivery = readDelivery(deps.db, r.deliveryId);
   if (delivery === undefined) return json(404, { code: 'NO_DELIVERY' });
-  const ack = parseSigned('DeliveryAck', JSON.parse(delivery.ackJson)).message;
+  const ack = delivery.ack.message;
   if (
     r.deliveryAckHash !== digestOf(domain, 'DeliveryAck', ack) ||
     r.orderId !== delivery.orderId ||
@@ -326,14 +336,15 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
 
   try {
     const { result } = findOrCreateResult(deps.db, r.deliveryId, (stored) => {
-      const { quoteHash, fields } = JSON.parse(stored.fieldsJson) as { quoteHash: string; fields: DeliveredField[] };
+      const { quoteHash } = stored.fields;
+      const fields = parseStoredDelivered(stored.fields.fields);
       // The quote policy requires every CHECK_INPUTS field, so a delivery under it holds both.
       const vendor = fields.find((f) => f.name === 'vendor_id')?.value;
       const account = fields.find((f) => f.name === 'payee_account_ref')?.value;
       if (typeof vendor !== 'string' || typeof account !== 'string') throw new Refused(422, 'CHECK_FIELDS_MISSING');
       const own = readQuote(deps.db, quoteHash);
       if (own === undefined) throw new Refused(500, 'QUOTE_MISSING');
-      const quote = parseSigned('QuoteEnvelope', JSON.parse(own.quoteJson)).message;
+      const quote = own.quote.message;
 
       // Every refusal comes before the check runs: a refused attempt runs no check.
       const now = clockOrRefuse(deps.clock);
