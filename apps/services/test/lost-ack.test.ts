@@ -26,11 +26,21 @@ let w: World;
 let chain: Chain;
 let proxy: Server;
 let drop = false;
+let reservationDecision: (() => void) | undefined;
+let beforeTransport: (() => Promise<void>) | undefined;
 const delivers: string[] = [];
 
 before(async () => {
   chain = await startAnvil();
-  w = await startWorld({ deployVault: chain.deployVault });
+  w = await startWorld({
+    deployVault: chain.deployVault,
+    outboundOptions: { timeoutMs: 30_000 },
+    onReservationDecision: () => reservationDecision?.(),
+    async outboundFetch(input, init) {
+      await beforeTransport?.();
+      return fetch(input, init);
+    },
+  });
   proxy = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -65,6 +75,31 @@ after(() => {
 
 const release = (body: unknown) => w.call(`${w.urls.vault}/release`, 'POST', body);
 
+async function overlap(body: unknown) {
+  const entered = Promise.withResolvers<void>();
+  const both = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const deadline = Promise.withResolvers<never>();
+  const timer = setTimeout(() => deadline.reject(new Error('overlap checkpoint timed out')), 15_000);
+  let decisions = 0;
+  reservationDecision = () => { if (++decisions === 2) both.resolve(); };
+  beforeTransport = () => { entered.resolve(); return resume.promise; };
+  const requests = [release(body)];
+  try {
+    await Promise.race([entered.promise, deadline.promise]);
+    requests.push(release(body));
+    await Promise.race([both.promise, deadline.promise]);
+    assert.equal(decisions, 2, 'both requests reached the reservation decision');
+  } finally {
+    clearTimeout(timer);
+    reservationDecision = undefined;
+    beforeTransport = undefined;
+    resume.resolve();
+    await Promise.allSettled(requests);
+  }
+  return Promise.all(requests) as Promise<[Awaited<ReturnType<typeof release>>, Awaited<ReturnType<typeof release>>]>;
+}
+
 async function betaOrder() {
   const o = await w.freshOrder();
   const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote]);
@@ -98,9 +133,11 @@ test('T9a case 1: after quote expiry, overlapping retries fetch the stored ack, 
   try {
     assert.ok(w.clock.nowSeconds() > quoteExpiry && w.clock.nowSeconds() < mandateExpiry);
     const sentBefore = delivers.length;
-    const [r1, r2] = await Promise.all([release(o.body), release(o.body)]);
+    const before = w.transported.length;
+    const [r1, r2] = await overlap(o.body);
+    assert.equal(w.transported.slice(before).filter(t => t.path.endsWith('/ack')).length, 1, 'one stored acknowledgement lookup');
     assert.equal(r1.status, 200, r1.text);
-    assert.equal(r1.text, r2.text, 'both retries return the same bytes');
+    assert.ok(r1.text === r2.text, 'both retries return the same bytes');
     assert.equal(delivers.length, sentBefore, 'no value was resent');
     const { receipt, ack } = JSON.parse(r1.text) as { receipt: unknown; ack: unknown };
     const authorizedAt = parseSigned('ReleaseReceipt', receipt).message.authorizedAt;
@@ -175,9 +212,13 @@ test('T9a case 2: after mandate expiry the identical retry still returns the evi
 test('T9a case 3: two overlapping first requests make one reservation and one stored delivery, same bytes', async () => {
   const o = await betaOrder();
   const before = w.counts();
-  const [r1, r2] = await Promise.all([release(o.body), release(o.body)]);
+  const at = w.transported.length;
+  const [r1, r2] = await overlap(o.body);
+  const sent = w.transported.slice(at);
+  assert.equal(sent.filter(t => t.path === '/deliver').length, 1, 'one delivery send');
+  assert.equal(sent.filter(t => t.path.endsWith('/ack')).length, 0, 'overlapping first requests share the delivery');
   assert.equal(r1.status, 200, r1.text);
-  assert.equal(r1.text, r2.text);
+  assert.ok(r1.text === r2.text, 'both first requests return the same bytes');
   const after = w.counts();
   assert.equal(after.reservations - before.reservations, 1);
   assert.equal(after.betaDeliveries - before.betaDeliveries, 1);
