@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -49,12 +49,26 @@ test('image tags distinguish simultaneous projects', async () => {
 
 test('the isolation matchers recognize the store and key checks printed by the checker', async () => {
   const { keyIsolationLine, storeIsolationLine } = await import('../scripts/acceptance-parts.ts');
-  const script = readFileSync(new URL('../../../docker/check-isolation.sh', import.meta.url), 'utf8');
-  const messages = [...script.matchAll(/\b(?:pass|flunk) "([^"]+)"/g)].map(m => m[1]!
-    .replace(/\$svc|\$1/g, 'buyer-agent').replace('\$2', 'name').replace('\$OUT', ''));
-  const matched = (matches: (line: string) => boolean) => messages.filter(matches).length;
-  assert.equal(matched(storeIsolationLine), 4, 'store check messages');
-  assert.equal(matched(keyIsolationLine), 9, 'key, clock and mount messages');
+  const { fixture, runChecker, apply } = await import('../scripts/isolation-fixture.ts');
+  const { root, stub } = fixture();
+  try {
+    const matched = (lines: string[], status: string, filter: (line: string) => boolean) =>
+      lines.filter(line => line.startsWith(status + '  ') && filter(line.slice(status.length + 2))).length;
+    const good = runChecker(root, stub);
+    assert.equal(good.status, 0);
+    assert.equal(matched(good.lines, 'PASS', storeIsolationLine), 2, 'store successes');
+    assert.equal(matched(good.lines, 'PASS', keyIsolationLine), 16, 'key, clock and mount successes');
+    apply(stub, { service: 'vault-release', kind: 'open', fault: 'fails' });
+    for (const kind of ['open', 'names', 'clock', 'mount', 'relayer'] as const)
+      apply(stub, { service: 'buyer-agent', kind, fault: 'fails' });
+    writeFileSync(join(stub, 'provider-beta.names.out'), 'unexpected');
+    const bad = runChecker(root, stub);
+    assert.equal(bad.status, 1);
+    assert.equal(matched(bad.lines, 'FAIL', storeIsolationLine), 2, 'store refusals');
+    assert.equal(matched(bad.lines, 'FAIL', keyIsolationLine), 5, 'key, clock and mount refusals');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('a complete run requires every case to pass', async () => {
