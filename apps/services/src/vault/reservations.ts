@@ -144,7 +144,7 @@ export function recordDelivery(db: DatabaseSync, orderId: Hex, ackJson: string, 
         WHERE order_id = ? AND receipt_json IS NULL`,
     ).run(ackJson, receiptJson, orderId);
     const row = readReservation(db, orderId);
-    if (row === undefined) throw new Error(`no reservation for ${orderId}`);
+    if (row === undefined) throw new Error('no reservation for delivery');
     return row;
   });
 }

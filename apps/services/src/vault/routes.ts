@@ -20,7 +20,7 @@ export function routesFromAddressesFile(path: string, baseUrls: Readonly<Record<
   };
   return Object.entries(parsed.providers).map(([name, p]) => {
     const baseUrl = baseUrls[name];
-    if (baseUrl === undefined) throw new Error(`no service address configured for provider ${name}`);
+    if (baseUrl === undefined) throw new Error('no service address configured for provider');
     return { providerSigner: p.signer, baseUrl, payoutAddress: p.payout };
   });
 }

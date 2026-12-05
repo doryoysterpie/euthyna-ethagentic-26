@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DIRECTORY, pairMatches } from '../src/provider/directory.ts';
+import { DIRECTORY, matcherInvocations, pairMatches } from '../src/provider/directory.ts';
 
 test('the directory holds 25 vendors with these entries', () => {
   assert.equal(DIRECTORY.size, 25);
@@ -20,4 +20,10 @@ test('the directory holds 25 vendors with these entries', () => {
   }
   assert.equal(pairMatches('VND-448110', 'INST001-TR20500-ACCT8841313'), false);
   assert.equal(pairMatches('VND-000000', 'INST001-TR20500-ACCT8841300'), false);
+});
+
+test('each directory lookup increments the invocation count once', () => {
+  const before = matcherInvocations();
+  pairMatches('missing', 'unused');
+  assert.ok(matcherInvocations() === before + 1n, 'lookup count did not increase by one');
 });

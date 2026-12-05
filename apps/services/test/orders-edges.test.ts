@@ -28,3 +28,12 @@ test('line_items that is not a list of objects is refused: a string, strings, nu
   }
   assert.deepEqual(parseInvoice({ ...fixture.invoice }).line_items, good);
 });
+
+test('bank policy refuses fees with a leading sign or trailing space using the same diagnostic', () => {
+  for (const maxFee of ['+7', '7 ']) {
+    refuses(
+      () => parseBankPolicy({ allowedFields: ['vendor_id'], maxFee, mandateTtlSeconds: 1 }),
+      'policy.maxFee must be a decimal string',
+    );
+  }
+});

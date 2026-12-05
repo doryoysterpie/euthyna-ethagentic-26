@@ -100,7 +100,7 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
   }
   if (now !== undefined && (now < MIN_SECONDS || now > MAX_SECONDS)) {
-    throw new Error(`the clock reads ${now}, outside ${MIN_SECONDS}..${MAX_SECONDS}`);
+    throw new Error('policy clock must be within the supported range');
   }
   if (now !== undefined && !fitsUint('uint64', now + BigInt(p.quoteTtlSeconds))) {
     throw new Error('policy.quoteTtlSeconds must keep quoteExpiry within uint64');
@@ -134,6 +134,7 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
     return json(400, { code: 'MALFORMED_REQUEST' });
   }
   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
+  if (mandate.message.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
   const stored = readQuotePolicy<unknown>(deps.db);
   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
   let now: bigint;
@@ -214,6 +215,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
   }
   const { domain } = deps;
   const mandate = parsed.mandate.message;
+  if (mandate.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
   const acceptance = parsed.acceptance.message;
   const request = parsed.releaseRequest.message;
 

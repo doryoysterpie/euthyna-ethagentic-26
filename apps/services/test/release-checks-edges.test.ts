@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { commitFieldSet, type FieldName } from '@euthyna/shared';
 import type { Hex } from 'viem';
-import { checkRelease } from '../src/vault/release-checks.ts';
-import { digestOf } from '../src/records/wire.ts';
+import { checkRelease, parseReleaseBody } from '../src/vault/release-checks.ts';
+import { digestOf, WireError } from '../src/records/wire.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -88,4 +88,53 @@ test('a requested name that is not an invoice field is refused 403 OPENING_MISMA
   const a = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote]);
   const names = [ALLOWED[0]!, 'not_a_field'];
   assert.equal(code(o.body(a, w.requestFor(a, ALLOWED, o.salt, { requestedFieldsCommit: commitFieldSet(o.salt, names as FieldName[]) }), undefined, undefined, names)), '403 OPENING_MISMATCH');
+});
+
+test('release accepts equal signed times, a quote at expiry and a fee at the mandate cap', async () => {
+  const { mandate, qa, qb } = await w.freshOrder();
+  const at = mandate.message.issuedAt;
+  const quote = w.forgeQuote({ ...qb.quote.message, fee: mandate.message.maxFee, quotedAt: at, quoteExpiry: at }, w.keys.beta);
+  const quotes = [qa.quote, quote];
+  const acceptance = w.accept(mandate, quote, quotes, { acceptedAt: at });
+  const quoteFieldsSalt = qb.opening.quoteFieldsSalt;
+  const request = w.requestFor(acceptance, ALLOWED, quoteFieldsSalt, { requestedAt: at });
+  const result = check(w.releaseBody({ mandate, quotes, acceptance, request, names: ALLOWED, quoteFieldsSalt }));
+  assert.ok(result.ok, 'equal signed limits were refused');
+  assert.ok(result.winning.message.fee === mandate.message.maxFee, 'wrong quote was selected at the cap');
+});
+
+test('the selected hash must name one of the two correctly bound quotes', async () => {
+  const o = await betaParts();
+  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qa.quote, o.qb.quote], { selectedQuoteHash: OTHER });
+  assert.equal(code(o.body(acceptance)), '403 BINDING_MISMATCH', 'missing winner was accepted');
+});
+
+test('the signed considered root must match both correctly bound quotes', async () => {
+  const o = await betaParts();
+  const acceptance = w.accept(o.mandate, o.qb.quote, [o.qb.quote]);
+  assert.equal(code(o.body(acceptance)), '403 BINDING_MISMATCH', 'wrong considered root was accepted');
+});
+
+test('the selected quote count must match its otherwise valid field opening', async () => {
+  const o = await betaParts();
+  const quote = w.forgeQuote({ ...o.qb.quote.message, requiredFieldCount: o.qb.quote.message.requiredFieldCount + 1 }, w.keys.beta);
+  const quotes = [o.qa.quote, quote];
+  const acceptance = w.accept(o.mandate, quote, quotes);
+  assert.equal(code(o.body(acceptance, undefined, quotes)), '403 FIELD_SET_MISMATCH', 'wrong field count was accepted');
+});
+
+test('release parsing refuses non-string and padded quote salts with the wire error', async () => {
+  const { body } = await betaParts();
+  const valid = body();
+  const salt = valid.quoteFieldsSalt;
+  for (const malformed of [[salt], 'x' + salt, salt + 'x']) {
+    let error: unknown;
+    try {
+      parseReleaseBody({ ...valid, quoteFieldsSalt: malformed });
+    } catch (caught) {
+      error = caught;
+    }
+    assert.ok(error instanceof WireError && error.message === 'quoteFieldsSalt must be bytes32',
+      'invalid salt missed its wire error');
+  }
 });
