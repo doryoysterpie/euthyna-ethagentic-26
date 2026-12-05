@@ -1,0 +1,154 @@
+[
+  {
+    "mode": "failover",
+    "endpoints": [
+      {
+        "url": "http://127.0.0.1:64555",
+        "state": "down",
+        "received": 39,
+        "forwarded": 0,
+        "tried": 1,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64556",
+        "state": "stall",
+        "received": 39,
+        "forwarded": 0,
+        "tried": 1,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64557",
+        "state": "up",
+        "received": 66,
+        "forwarded": 66,
+        "tried": 10,
+        "carried": 10
+      }
+    ],
+    "stages": [
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "PASS",
+        "failures": [],
+        "blockNumber": "42"
+      }
+    ],
+    "statusLines": [
+      "Stage 1: PASS",
+      "Stage 2: PASS",
+      "Stage 3: PASS"
+    ],
+    "exitCode": 0
+  },
+  {
+    "mode": "unconfirmed",
+    "endpoints": [
+      {
+        "url": "http://127.0.0.1:64555",
+        "state": "down",
+        "received": 40,
+        "forwarded": 0,
+        "tried": 1,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64556",
+        "state": "down",
+        "received": 40,
+        "forwarded": 0,
+        "tried": 1,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64557",
+        "state": "down",
+        "received": 67,
+        "forwarded": 66,
+        "tried": 1,
+        "carried": 0
+      }
+    ],
+    "stages": [
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "UNCONFIRMED",
+        "failures": [],
+        "reason": "Settlement receipt or block reads unavailable"
+      }
+    ],
+    "statusLines": [
+      "Stage 1: PASS",
+      "Stage 2: PASS",
+      "Stage 3: UNCONFIRMED — Settlement receipt or block reads unavailable",
+      "Stages 1 and 2: signatures (8 of 8), record links and application-time order: VERIFIED LOCALLY"
+    ],
+    "exitCode": 1
+  },
+  {
+    "mode": "cached",
+    "endpoints": [
+      {
+        "url": "http://127.0.0.1:64555",
+        "state": "down",
+        "received": 40,
+        "forwarded": 0,
+        "tried": 0,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64556",
+        "state": "down",
+        "received": 40,
+        "forwarded": 0,
+        "tried": 0,
+        "carried": 0
+      },
+      {
+        "url": "http://127.0.0.1:64557",
+        "state": "down",
+        "received": 67,
+        "forwarded": 66,
+        "tried": 0,
+        "carried": 0
+      }
+    ],
+    "stages": [
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "PASS",
+        "failures": []
+      },
+      {
+        "status": "CACHED",
+        "failures": [],
+        "blockNumber": "42"
+      }
+    ],
+    "statusLines": [
+      "Stage 1: PASS",
+      "Stage 2: PASS",
+      "Stage 3: anchor, transfer, block-time bounds and vault getters: CHAIN CONFIRMATION CACHED (block 42)",
+      "Cached receipts are unsigned playback data. No block time or anchor was independently confirmed in this session."
+    ],
+    "exitCode": 1
+  }
+]
