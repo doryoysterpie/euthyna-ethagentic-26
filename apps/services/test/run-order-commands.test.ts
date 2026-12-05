@@ -82,6 +82,8 @@ case "$key" in
   alpha-ttl:provider-alpha:set-policy) printf '%s' "$input" > "$state"; printf '%s\\n' "$input" | sed 's/"quoteTtlSeconds":600/"quoteTtlSeconds":601/' ;;
   alpha-stale:provider-alpha:show-policy) echo '{"fee":"9","requiredFields":["vendor_id"],"quoteTtlSeconds":600}' ;;
   bank-nopath:vault-release:set-policy) printf '%s' "$input" > "$state"; echo '{"policyFile":""}' ;;
+  bank-otherpath:vault-release:set-policy) printf '%s' "$input" > "$state"; echo '{"policyFile":"/data/vault/other-policy.json"}' ;;
+  bank-unread:vault-release:show-policy) echo "${MARKER} err" >&2; exit 1 ;;
   *:vault-release:set-policy) printf '%s' "$input" > "$state"; echo '{"policyFile":"/data/vault/bank-policy.json"}' ;;
   *:*:set-policy) printf '%s' "$input" > "$state"; printf '%s\\n' "$input" ;;
   *:*:show-policy) if [ -f "$state" ]; then cat "$state"; else echo null; fi ;;
@@ -131,6 +133,8 @@ for (const [mode, said, ran] of [
   ['alpha-stale', 'provider-alpha set-policy: the policy read back is not the one set', 2],
   ['bank-empty', `bank set-policy: ${lost('the answer is empty')}the policy read back is none`, 6],
   ['bank-nopath', 'bank set-policy: the acknowledgement is not the policy set', 6],
+  ['bank-otherpath', 'bank set-policy: the acknowledgement is not the policy set', 6],
+  ['bank-unread', 'bank set-policy: the policy cannot be read back (the container command exited 1), so its state is unknown', 6],
   ['create-fails', 'create-order: the container command exited 1', 7],
   ['create-empty', 'create-order: the answer is empty', 7],
   ['buyer-fails', 'buyer run-order: the container command exited 1', 8],
@@ -205,7 +209,10 @@ for (const [what, text, said] of [
   ['a malformed --invoice', `{"vendor_name": "${MARKER}",`, 'the file is not JSON'],
   ['an invoice that is JSON but not an invoice', JSON.stringify({ vendor_name: MARKER }), 'the file is not a valid invoice'],
   ['an invoice holding an unpaired surrogate', JSON.stringify({ ...scenarioInvoice, vendor_name: `${MARKER} \ud800` }), 'the file is not a valid invoice'],
-  ['an invoice holding a one-digit quantity', JSON.stringify({ ...scenarioInvoice, internal_risk_note: MARKER, line_items: [{ description: 'Refrigerated pallet haul', quantity: 3, unit_price: '6150.25' }] }), 'the invoice holds values too short to scan for: value of line_items[0].quantity'],
+  ['an invoice holding a one-digit quantity', JSON.stringify({ ...scenarioInvoice, internal_risk_note: MARKER, line_items: [{ description: 'Refrigerated pallet haul', quantity: 3, unit_price: '6150.25' }] }), 'the invoice holds values too short to scan for: value of line_items[0] entry 1'],
+  ['an invoice whose line item key is an invoice value, holding a value too short to scan', JSON.stringify({ ...scenarioInvoice, line_items: [{ [VALUE]: 'x', description: 'Refrigerated pallet haul', quantity: '3 pallets', unit_price: '6150.25' }] }), 'the invoice holds values too short to scan for: value of line_items[0] entry 0'],
+  ['an invoice holding an integer beyond the safe range', JSON.stringify({ ...scenarioInvoice, line_items: [{ description: 'Refrigerated pallet haul', quantity: 'BIG', unit_price: '6150.25' }] }).replace('"BIG"', '9007199254740993'), 'the file holds a number that does not read back exactly'],
+  ['an invoice holding a number written with a trailing zero', JSON.stringify({ ...scenarioInvoice, line_items: [{ description: 'Refrigerated pallet haul', quantity: 'BIG', unit_price: '6150.25' }] }).replace('"BIG"', '3000.50'), 'the file holds a number that does not read back exactly'],
 ] as const) {
   test(`${what} is refused before any command runs, without quoting it`, () => {
     const r = run('ok', { invoice: invoiceFile(text) });
@@ -213,6 +220,22 @@ for (const [what, text, said] of [
     assert.equal(r.stdout, '');
     assert.equal(r.stderr, `run-order order4: invoice: ${said}\n`);
     assert.deepEqual(r.commands, []);
+    assert.ok(!r.stderr.includes(VALUE) && !r.stderr.includes(MARKER), 'the invoice was quoted');
+  });
+}
+
+for (const [what, args] of [
+  ['an unknown option holding a value', ['order4', `--${MARKER}`]],
+  ['an unknown option with a value after it', ['order4', '--token', MARKER]],
+  ['an --rpc that is not an http or https URL', ['order4', '--rpc', `ftp://${MARKER}@127.0.0.1/`]],
+] as const) {
+  test(`${what}: exit 2 with the usage line, before any command, without quoting the argument`, () => {
+    const s = setUp(alphaWins);
+    const r = spawnSync(process.execPath, [script, ...args, '--manifest', s.manifest], { env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: 'ok' }, encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'usage: run-order.ts <order1|order4> [--rpc http(s)://...] [--manifest PATH] [--contracts-out DIR] [--invoice PATH] [--out DIR]\n');
+    assert.ok(!existsSync(s.log), 'a command ran');
   });
 }
 

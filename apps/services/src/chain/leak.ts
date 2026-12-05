@@ -22,12 +22,16 @@ export interface Hit {
 /** The fewest characters a leaf's text may have and still be looked for on its own. */
 export const MIN_LEAF_CHARS = 4;
 
-/** Every leaf under `value`, labelled by its path, with its text: a string as itself, a number, Boolean or null as JSON writes it. */
+/**
+ * Every leaf under `value`, with its text: a string as itself, a number, Boolean or null as JSON
+ * writes it. A leaf is labelled by its position only, an array element by its index and an object
+ * entry by its index among the object's entries, so a label never carries a key from the input.
+ */
 function leaves(value: unknown, path: string): { label: string; text: string; kind: string }[] {
   if (typeof value === 'string') return [{ label: path, text: value, kind: 'string' }];
   if (typeof value === 'number' || typeof value === 'boolean' || value === null) return [{ label: path, text: JSON.stringify(value), kind: value === null ? 'null' : typeof value }];
   if (Array.isArray(value)) return value.flatMap((v, i) => leaves(v, `${path}[${i}]`));
-  if (typeof value === 'object') return Object.entries(value as object).flatMap(([k, v]) => leaves(v, `${path}.${k}`));
+  if (typeof value === 'object') return Object.values(value as object).flatMap((v, i) => leaves(v, `${path} entry ${i}`));
   return [];
 }
 
