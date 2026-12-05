@@ -119,3 +119,20 @@ test('kept responses: nothing the buyer received carries a field value or a valu
   assert.ok(order);
   assert.deepEqual(findLeaks(out.responses!.join('\n'), [...invoiceValueNeedles(parseInvoice(fixture.invoice)), ...saltNeedles(order.salts)]), []);
 });
+
+test('a halted order measures the outbound count across quote collection', async (t) => {
+  setQuotePolicy(w.providerDb.alpha, policy('6500000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('6500000', ALLOWED));
+  const { orderId } = w.newOrder();
+  const fetchAnswer = globalThis.fetch;
+  let quoted = false;
+  t.mock.method(globalThis, 'fetch', (input: string, init?: RequestInit) => {
+    if (input.endsWith('/ops/outbound-count')) return Promise.resolve(Response.json({ count: quoted ? 11 : 10 }));
+    if (input.endsWith('/quote')) quoted = true;
+    return fetchAnswer(input, init);
+  });
+  const out = await runOrder(deps, orderId as Hex, { keepResponses: true });
+  assert.equal(out.outcome, 'NO_ELIGIBLE_PROVIDER');
+  assert.equal(out.outboundBefore, 10, 'counter before quotes');
+  assert.equal(out.outboundAfter, 11, 'counter after quotes');
+});

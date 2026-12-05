@@ -180,6 +180,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
   let firstRefusal: Refusal | undefined;
   if (readStoredRelease(deps.store, orderId) === undefined) {
     // Step 3: one quote from each provider, each checked against its pinned signer and this mandate.
+    const outboundBeforeQuotes = await outboundCount();
     const fresh = {} as Record<ProviderName, Quoted>;
     for (const name of PROVIDERS) {
       fresh[name] = checkQuote(domain, pinned, name, m, await expectOk(`quote from ${name}`, `${deps.providerUrls[name]}/quote`, { mandate: m.wire }));
@@ -205,8 +206,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
     const decisionRationale = [...setAside, decision.rationale].join('; ');
     if (decision.winner === undefined) {
       // Nothing is accepted or released; the outbound counter is read on either side to show it.
-      const before = await outboundCount();
-      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, outboundBefore: before, outboundAfter: await outboundCount(), ...kept };
+      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, outboundBefore: outboundBeforeQuotes, outboundAfter: await outboundCount(), ...kept };
     }
     const chosen = decision.winner.provider;
     const won = fresh[chosen];
