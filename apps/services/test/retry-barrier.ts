@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export async function overlappingPosts(target: string, body: unknown, count: number, timeout = 15_000) {
+export async function overlappingPosts(target: string, body: unknown, count: number, timeout = 15_000, onForward?: (arrivals: number) => void) {
   const arrived = Promise.withResolvers<void>();
   let active = 0;
   let peak = 0;
@@ -16,6 +16,7 @@ export async function overlappingPosts(target: string, body: unknown, count: num
       for await (const chunk of req) chunks.push(chunk);
       if (++total === count) arrived.resolve();
       await arrived.promise;
+      onForward?.(total);
       const upstream = await fetch(target, { method: 'POST', headers: { 'content-type': 'application/json' }, body: Buffer.concat(chunks) });
       res.writeHead(upstream.status).end(await upstream.text());
     } catch {
