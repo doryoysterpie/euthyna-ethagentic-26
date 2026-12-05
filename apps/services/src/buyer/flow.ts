@@ -11,7 +11,7 @@ import type { Hex } from 'viem';
 import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
-import { checkBankStatus, checkMandate, checkQuote, checkRelease, checkResult, eligible, releaseContext, type Quoted } from './checks.ts';
+import { checkBankStatus, checkMandate, checkQuote, checkRelease, checkResult, checkStorableTime, eligible, releaseContext, type Quoted } from './checks.ts';
 import { readStoredRelease, storeRelease } from './release-store.ts';
 import { chooseQuote } from './rule.ts';
 
@@ -193,12 +193,15 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
       payoutRecipient: won.quote.message.payoutRecipient,
       acceptedAt: deps.clock.nowSeconds(),
     };
+    // Nothing is signed with a time the vault can never read or store.
+    checkStorableTime(acceptance.acceptedAt, 'acceptance.acceptedAt');
     const request: ReleaseRequest = {
       orderId: m.mandate.message.orderId,
       acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),
       requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
       requestedAt: deps.clock.nowSeconds(),
     };
+    checkStorableTime(request.requestedAt, 'releaseRequest.requestedAt');
     const body = JSON.stringify({
       mandate: m.wire,
       quotes: PROVIDERS.map((p) => signedToWire('QuoteEnvelope', fresh[p].quote)),

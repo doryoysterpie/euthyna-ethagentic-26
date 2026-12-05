@@ -502,29 +502,73 @@ for (const [bound, ttl, jump, code, subject] of [
   });
 }
 
-test('a buyer clock that reads past 2^63 - 1 for the request, with every expiry later still: CLOCK_OUT_OF_RANGE before anything is stored or sent, since the vault clock never reads past 2^63 - 1', async () => {
+/**
+ * Runs the buyer in a world whose clock reads `belowMax` seconds before 2^63 - 1, both providers
+ * quoting for `ttl` seconds, with the buyer's clock reading `jump` seconds ahead from its `from`th
+ * read on; expects the refusal and that nothing was stored or sent.
+ */
+async function nearTheEnd(belowMax: bigint, ttl: number, jump: { from: number; by: bigint }, code: string, subject: string, quotesAsked = true): Promise<void> {
   const near = await startWorld();
   try {
-    near.clock.advance(MAX_SECONDS - 1_000n - near.clock.nowSeconds());
-    setQuotePolicy(near.providerDb.alpha, { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: 6000 });
-    setQuotePolicy(near.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: 6000 });
+    near.clock.advance(MAX_SECONDS - belowMax - near.clock.nowSeconds());
+    setQuotePolicy(near.providerDb.alpha, { fee: '3000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
+    setQuotePolicy(near.providerDb.beta, { fee: '4000000', requiredFields: ALLOWED, quoteTtlSeconds: ttl });
     const pv = await proxy(near.urls.vault, () => undefined);
     try {
       const { orderId } = near.newOrder();
       const store = openStore(':memory:');
       migrateBuyerStore(store);
       let reads = 0;
-      // Reads: 1 eligibility, 2 acceptedAt, 3 requestedAt, which reads 1,001 seconds past 2^63 - 1.
-      const clock = { nowSeconds: () => (++reads >= 3 ? near.clock.nowSeconds() + 2_001n : near.clock.nowSeconds()) };
+      const clock = { nowSeconds: () => (++reads >= jump.from ? near.clock.nowSeconds() + jump.by : near.clock.nowSeconds()) };
       const d: BuyerDeps = { domain: near.domain, clock, pinned: near.pinned, buyerKey: near.keys.buyer, vaultUrl: pv.url, providerUrls: { alpha: near.urls.alpha, beta: near.urls.beta }, store };
-      await refused(runOrder(d, orderId as Hex), 'CLOCK_OUT_OF_RANGE', 'releaseRequest.requestedAt <= 2^63 - 1');
+      await refused(runOrder(d, orderId as Hex), code, subject);
       assert.equal(Number((store.prepare('SELECT COUNT(*) AS n FROM releases').get() as { n: number }).n), 0, 'a body the vault can never release was stored');
       assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
+      const quotes = (['alpha', 'beta'] as const).reduce((n, p) => n + Number((near.providerDb[p].prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n), 0);
+      assert.equal(quotes > 0, quotesAsked, quotesAsked ? 'no quote was asked' : 'a quote was asked for a mandate the vault can never honour');
     } finally {
       pv.server.close();
     }
   } finally {
     near.close();
+  }
+}
+
+const NO_JUMP = { from: Number.MAX_SAFE_INTEGER, by: 0n };
+
+test('a mandate whose signed expiry is past 2^63 - 1: CLOCK_OUT_OF_RANGE on the mandate, before any quote is asked or anything is stored or sent', async () => {
+  // The mandate lives 3,600 seconds from 1,000 seconds before the end.
+  await nearTheEnd(1_000n, 600, NO_JUMP, 'CLOCK_OUT_OF_RANGE', 'mandate.expiry <= 2^63 - 1', false);
+});
+
+test('a quote whose signed expiry is past 2^63 - 1: CLOCK_OUT_OF_RANGE on that quote, before anything is stored or sent', async () => {
+  // The mandate expires 1,400 seconds before the end; the quotes 1,000 seconds after it.
+  await nearTheEnd(5_000n, 6_000, NO_JUMP, 'CLOCK_OUT_OF_RANGE', 'alpha.quoteExpiry <= 2^63 - 1');
+});
+
+for (const [what, from, subject] of [
+  ['the acceptance', 2, 'acceptance.acceptedAt <= 2^63 - 1'],
+  ['the request', 3, 'releaseRequest.requestedAt <= 2^63 - 1'],
+] as const) {
+  test(`a buyer clock that reads past 2^63 - 1 for ${what}, with every signed expiry within it: CLOCK_OUT_OF_RANGE before ${what} is signed, and nothing stored or sent`, async () => {
+    // Reads: 1 eligibility, 2 acceptedAt, 3 requestedAt. Every expiry lies at least 2,000 seconds before the end.
+    await nearTheEnd(8_000n, 6_000, { from, by: 8_001n }, 'CLOCK_OUT_OF_RANGE', subject);
+  });
+}
+
+test('a restart whose stored quote, signed by its provider, carries an expiry past 2^63 - 1: CLOCK_OUT_OF_RANGE, the stored body is not sent', async () => {
+  const { orderId, d } = await storedThenStopped();
+  const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
+  const body = JSON.parse(row.body) as { quotes: unknown[] };
+  const beta = parseSigned('QuoteEnvelope', body.quotes[1]);
+  body.quotes[1] = signedToWire('QuoteEnvelope', signRecord(w.domain, 'QuoteEnvelope', { ...beta.message, quoteExpiry: MAX_SECONDS + 1n }, w.keys.beta));
+  d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(JSON.stringify(body), orderId.toLowerCase());
+  const pv = await proxy(w.urls.vault, () => undefined);
+  try {
+    await refused(runOrder({ ...d, vaultUrl: pv.url }, orderId), 'CLOCK_OUT_OF_RANGE', 'quotes[1].quoteExpiry <= 2^63 - 1');
+    assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+  } finally {
+    pv.server.close();
   }
 });
 
