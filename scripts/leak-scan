@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Check added lines in each commit selected by git rev-list."""
+import json
+from pathlib import Path
+import re
+from urllib.parse import unquote_to_bytes
+import subprocess
+import sys
+
+rules = json.loads(Path(__file__).with_name("privacy-rules.json").read_text())
+home, email, hostname, refusal = [re.compile(rules[key].encode()) for key in ("home", "email", "hostname", "refusal")]
+
+
+def noreply(address):
+    local, sep, domain = address.lower().rpartition(b"@")
+    return bool(sep and local and email.fullmatch(address) and
+                (domain in (b"users.noreply.github.com", b"noreply.github.com") or address.lower() == b"noreply@github.com"))
+
+
+def normalized(line):
+    while True:
+        decoded = unquote_to_bytes(line)
+        decoded = re.sub(rb"\\u00([0-7][0-9a-fA-F])", lambda m: bytes([int(m[1], 16)]), decoded)
+        decoded = decoded.replace(b"\\/", b"/").replace(b"\\\\", b"\\")
+        if decoded == line:
+            return decoded.replace(b"\\", b"/")
+        line = decoded
+
+
+def category(line):
+    line = normalized(line)
+    if home.search(line):
+        return "home directory"
+    for address in email.findall(line) if b"@" in line else ():
+        if not refusal.fullmatch(address.lstrip(b"'`")) and not noreply(address):
+            return "email address"
+    if b".local" in line.lower() and hostname.search(line):
+        return "local hostname"
+    return None
+
+
+def main(revisions):
+    if not revisions or any(arg.startswith("-") and arg != "--not" for arg in revisions):
+        raise ValueError("supply a commit range")
+    commits = subprocess.check_output(["git", "rev-list", *revisions, "--"], stderr=subprocess.DEVNULL).splitlines()
+    for commit in commits:
+        header = subprocess.check_output(["git", "show", "-s", "--format=%ae%x00%ce%x00%B", commit, "--"])
+        author, committer, message = header.split(b"\0", 2)
+        for role, address in (("author", author), ("committer", committer)):
+            if not noreply(address):
+                print("leak-scan: " + role + " email must use GitHub noreply", file=sys.stderr)
+                return 1
+        hit = category(message)
+        if hit:
+            print("leak-scan: commit message contains " + hit, file=sys.stderr)
+            return 1
+        with subprocess.Popen(["git", "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+                               "--text", "--diff-merges=first-parent", "--root", "--format=", "-U0", commit, "--"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as diff:
+            in_hunk = False
+            hit = None
+            for line in diff.stdout:
+                if line.startswith(b"diff --git "):
+                    in_hunk = False
+                elif line.startswith(b"@@"):
+                    in_hunk = True
+                elif in_hunk and line.startswith(b"+") and hit is None:
+                    hit = category(line[1:])
+            if diff.wait():
+                raise ValueError("commit diff unavailable")
+            if hit:
+                print("leak-scan: added line contains " + hit, file=sys.stderr)
+                return 1
+    print("leak-scan: checked " + str(len(commits)) + " commits")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        sys.exit("leak-scan: could not check the supplied range")

@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL).decode().strip()
+
+
+def main():
+    updates = [line.split() for line in sys.stdin]
+    if not updates:
+        return
+    scan = Path(git("rev-parse", "--show-toplevel")) / "scripts" / "leak-scan"
+    bases = None
+    for _, local, _, remote in updates:
+        if not local.strip("0"):
+            continue
+        tip = git("rev-parse", "--verify", local + "^{commit}")
+        if remote.strip("0"):
+            ranges = [remote + ".." + tip]
+        else:
+            if bases is None:
+                bases = []
+                for line in git("ls-remote", "--refs", sys.argv[2]).splitlines():
+                    obj = line.split()[0]
+                    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", obj + "^{commit}"],
+                                           capture_output=True)
+                    if found.returncode == 0:
+                        bases.append(found.stdout.decode().strip())
+            ranges = [tip] + (["--not", *bases] if bases else [])
+        subprocess.run([os.fspath(scan), *ranges], check=True)
+
+
+try:
+    main()
+except (OSError, ValueError, subprocess.SubprocessError):
+    sys.exit("pre-push: outgoing commit check failed")

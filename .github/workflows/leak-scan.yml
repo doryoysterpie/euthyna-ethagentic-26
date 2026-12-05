@@ -1,0 +1,43 @@
+name: Check outgoing lines
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check every commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ -n "$BASE" ]]; then
+            scripts/leak-scan "$BASE..$TIP"
+          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
+            scripts/leak-scan "$BEFORE..$TIP"
+          elif base=$(git merge-base origin/main "$TIP"); then
+            if [[ "$base" == "$TIP" ]]; then
+              scripts/leak-scan "$TIP^!"
+            else
+              scripts/leak-scan "$base..$TIP"
+            fi
+          else
+            scripts/leak-scan "$TIP"
+          fi
+      - name: Exercise the leak gates
+        run: python3 -B -m unittest discover -s scripts -p 'test_leak_scan.py'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @euthyna/shared build
+      - run: node --test apps/services/test/evidence.test.ts apps/services/test/freeze-privacy.test.ts
