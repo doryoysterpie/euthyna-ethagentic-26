@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -144,4 +144,38 @@ test('a late digest failure preserves the published index and files', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /file written differs/);
   untouched(s);
+});
+
+for (const [label, marker] of [
+  ['macOS path', ['', 'Users', 'fixture', 'file'].join('/')],
+  ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
+  ['Windows path', ['C:', 'Users', 'fixture', 'file'].join(String.fromCharCode(92))],
+  ['account name', userInfo().username],
+]) {
+  test('the freeze refuses a payload containing a ' + label, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+    writeFileSync(join(s.from, 'deployment-manifest.anvil.json'), JSON.stringify({ marker }));
+    const run = freeze(s);
+    assert.equal(run.status, 1, 'local identifier was published');
+    assert.match(run.stderr, /^Error: frozen evidence contains a local identifier$/m);
+    assert.ok(!run.stderr.includes(marker), 'refusal repeated the local identifier');
+    untouched(s);
+  });
+}
+
+test('both forge runs can write their checkout-local signature cache', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+  const stub = join(s.bin, 'forge');
+  const old = readFileSync(stub, 'utf8');
+  const hook = [
+    'case "$HOME" in "$CONTRACTS_DIR"/cache/*) ;; *) exit 74 ;; esac',
+    'test -d "$HOME/.foundry/cache" || exit 75',
+    'echo call >> "$HOME/.foundry/cache/calls" || exit 76',
+  ].join('\n');
+  writeFileSync(stub, old.replace('#!/bin/sh', '#!/bin/sh\n' + hook));
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'forge cache is outside the checkout or unwritable');
+  assert.equal(readFileSync(join(s.contracts, 'cache', 'freeze-home', '.foundry', 'cache', 'calls'), 'utf8'), 'call\ncall\n');
 });
