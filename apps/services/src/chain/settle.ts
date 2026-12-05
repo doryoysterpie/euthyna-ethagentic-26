@@ -82,7 +82,8 @@ export class ChainBehindResult extends Error {}
  * The vault refuses a result whose completedAt is later than block.timestamp, and a node estimates gas
  * against its latest block, which on a public chain is up to one slot behind the clock that signed the
  * result. Polls the latest block until its timestamp reaches completedAt; throws ChainBehindResult after
- * timeoutMs without sending anything.
+ * timeoutMs without sending anything. The deadline is checked after every answer, so an answer that
+ * arrives late never authorises a send.
  */
 export async function waitForChainTime(
   pub: { getBlock: (args: { blockTag: 'latest' }) => Promise<{ timestamp: bigint }> },
@@ -93,6 +94,9 @@ export async function waitForChainTime(
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const { timestamp } = await pub.getBlock({ blockTag: 'latest' });
+    if (Date.now() > deadline) {
+      throw new ChainBehindResult(`no block at or after the result's completedAt was seen within ${timeoutMs} ms`);
+    }
     if (timestamp >= notBefore) return timestamp;
     if (Date.now() + pollMs > deadline) {
       throw new ChainBehindResult(`the latest block is still earlier than the result's completedAt after ${timeoutMs} ms`);
@@ -165,6 +169,42 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
     recomputedEvidence: evidenceOf(bundle),
     event: e,
     transfer: { token: manifest.mockUSDC, from: t.from, to: t.to, value: t.value },
+  };
+}
+
+/** What a settlement of this bundle must show on chain: the signed order, the winning payout and the agreed fee. */
+export interface SettlementExpectation {
+  readonly orderId: Hex;
+  readonly payout: Address;
+  readonly fee: bigint;
+}
+
+/**
+ * The expectation from the signed records. The winning quote, the acceptance and the result must name
+ * one payout address, and the acceptance's agreed fee must be the winning quote's fee.
+ */
+export function expectationOf(bundle: WireAuditBundle): SettlementExpectation {
+  const env = envelopeOf(bundle);
+  const payout = env.winningQuote.message.payoutRecipient;
+  if (!isAddressEqual(env.acceptance.message.payoutRecipient, payout) || !isAddressEqual(env.result.message.payoutRecipient, payout)) {
+    throw new Error('RECIPIENT_MISMATCH: the winning quote, the acceptance and the result name different payout addresses');
+  }
+  if (env.acceptance.message.agreedFee !== env.winningQuote.message.fee) throw new Error('FEE_MISMATCH: the agreed fee is not the winning quote\'s fee');
+  return { orderId: env.mandate.message.orderId, payout, fee: env.acceptance.message.agreedFee };
+}
+
+/** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */
+export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
+  return {
+    settled: facts.settled,
+    anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,
+    eventEqualsRecomputed: facts.event.evidenceBundleHash === facts.recomputedEvidence,
+    eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
+    eventPayout: isAddressEqual(facts.event.payoutRecipient, e.payout),
+    eventFee: facts.event.agreedFee === e.fee,
+    transferFromVault: isAddressEqual(facts.transfer.from, manifest.settlementVault),
+    transferToPayout: isAddressEqual(facts.transfer.to, e.payout),
+    transferFee: facts.transfer.value === e.fee,
   };
 }
 
