@@ -1,0 +1,89 @@
+name: Services and contracts
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !*.env
+            !**/.env*
+            !**/docker/secrets/
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+      - run: pnpm install --frozen-lockfile
+      - run: node --test apps/services/test/ci-acceptance.test.ts
+      - run: pnpm --filter @euthyna/shared build
+      - run: forge soldeer install && forge build
+        working-directory: contracts
+      - run: forge test
+        working-directory: contracts
+        env:
+          FOUNDRY_PROFILE: hardening
+      - run: pnpm --filter @euthyna/services typecheck
+      - name: Run the services suite
+        run: node apps/services/scripts/ci-test-command.ts services
+      - name: Run the key tests
+        run: node apps/services/scripts/ci-test-command.ts keys
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: packages/verifier
+      - name: Run the non-Docker acceptance stages
+        run: |
+          if ! node apps/services/scripts/ci-acceptance.ts; then
+            node apps/services/scripts/ci-test-command.ts services
+            exit 1
+          fi
+      - name: Generate the local role files
+        id: keys
+        run: |
+          pnpm --silent keys:generate > /dev/null
+          if [[ ! -e docker/domain.env ]]; then
+            printf '%s\n' 'RECORD_CHAIN_ID=31337' 'RECORD_VERIFYING_CONTRACT=0x0000000000000000000000000000000000000001' > docker/domain.env
+          fi
+      - name: Run the container acceptance stage
+        if: steps.keys.outcome == 'success'
+        env:
+          COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+        run: node apps/services/scripts/ci-acceptance.ts --containers
+      - name: Remove the acceptance stack
+        if: always() && steps.keys.outcome == 'success'
+        env:
+          COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          docker compose down -v --remove-orphans
+          image="local-services:$COMPOSE_PROJECT_NAME"
+          image_id=$(docker image ls -q "$image")
+          if [[ -n "$image_id" ]]; then docker image rm "$image"; fi
+          label="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          for kind in container volume network; do
+            options=(-q --filter "$label")
+            if [[ "$kind" == container ]]; then options+=(-a); fi
+            ids=$(docker "$kind" ls "${options[@]}")
+            test -z "$ids"
+          done
+          image_id=$(docker image ls -q "$image")
+          test -z "$image_id"
+          rm -r -- docker/secrets
+          echo "Acceptance cleanup: 0 containers, 0 volumes, 0 networks, 0 images"
