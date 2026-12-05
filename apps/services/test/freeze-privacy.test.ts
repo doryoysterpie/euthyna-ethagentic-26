@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 const script = resolve(import.meta.dirname, '../scripts/freeze-evidence.ts');
+const fixtureUsername = 'sample-operator-51';
 function setUp() {
   const dir = mkdtempSync(join(tmpdir(), 'freeze-evidence-'));
+  const identity = join(dir, 'identity.mjs');
+  writeFileSync(identity, [
+    "import os from 'node:os';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    "const info = os.userInfo();",
+    "os.userInfo = () => ({ ...info, username: " + JSON.stringify(fixtureUsername) + " });",
+    "syncBuiltinESMExports();",
+  ].join('\n'));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const docker = join(bin, 'docker');
@@ -52,11 +61,11 @@ esac
   writeFileSync(join(to, 'kept.txt'), 'the evidence before the run\n');
   const contracts = join(dir, 'contracts');
   mkdirSync(contracts);
-  return { dir, bin, from, to, contracts, log };
+  return { dir, identity, bin, from, to, contracts, log };
 }
 
 function freeze(s: ReturnType<typeof setUp>) {
-  return spawnSync(process.execPath, [script, '--from', s.from, '--to', s.to, '--acceptance-log', s.log], {
+  return spawnSync(process.execPath, ['--import', s.identity, script, '--from', s.from, '--to', s.to, '--acceptance-log', s.log], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, CONTRACTS_DIR: s.contracts },
     encoding: 'utf8',
   });
@@ -64,7 +73,7 @@ function freeze(s: ReturnType<typeof setUp>) {
 
 
 for (const [name, value] of [['home directory', ['', 'Users', 'fixture'].join('/')],
-  ['username', userInfo().username], ['email', 'fixture' + '@' + 'example.org']]) {
+  ['username', fixtureUsername], ['email', 'fixture' + '@' + 'example.org']]) {
   test('freezing refuses a structured payload containing a ' + name, t => {
     const state = setUp();
     t.after(() => rmSync(state.dir, { recursive: true, force: true }));
