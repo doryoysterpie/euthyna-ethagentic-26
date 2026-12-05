@@ -24,7 +24,7 @@ case "$*" in
   *--match-test*) [ "$STUB_PARITY" = fail-exit ] && { echo "[FAIL] testFixtureDigestParity()"; exit 1; }
                   [ "$STUB_PARITY" = fail-line ] && { echo "[FAIL] testFixtureDigestParity()"; exit 0; }
                   echo "[PASS] testFixtureDigestParity() (gas: 1)" ;;
-  *) echo "all forge tests"; [ "$STUB_ALL" = fail ] && exit 1 ;;
+  *) [ "$STUB_ALL" = empty ] && exit 0; echo "all forge tests"; [ "$STUB_ALL" = fail ] && exit 1 ;;
 esac
 exit 0
 `,
@@ -55,6 +55,7 @@ for (const [name, statuses, env, said] of [
   ['an acceptance run with a case not PASS', ['PASS', 'FAIL'], {}, /1 of 2 cases not PASS; nothing was frozen/],
   ['the forge parity test exiting nonzero', undefined, { STUB_PARITY: 'fail-exit' }, /testFixtureDigestParity exited 1; nothing was frozen/],
   ['the forge parity test not reported as passed', undefined, { STUB_PARITY: 'fail-line' }, /did not report testFixtureDigestParity as passed; nothing was frozen/],
+  ['forge test -vv returning an empty result', undefined, { STUB_ALL: 'empty' }, /forge test -vv printed no results/],
   ['forge test -vv exiting nonzero', undefined, { STUB_ALL: 'fail' }, /forge test -vv exited 1; nothing was frozen/],
 ] as const) {
   test(`${name} is refused before the evidence directory is touched`, () => {
