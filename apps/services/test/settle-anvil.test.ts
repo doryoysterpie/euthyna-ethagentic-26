@@ -11,7 +11,7 @@ import { invoiceFields } from '@euthyna/shared';
 import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, stringToHex, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { deployLocal, loadArtifact, localDevAccount } from '../src/chain/contracts.ts';
+import { deployLocal, loadArtifact, localDevAccount, localDevKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
@@ -99,7 +99,7 @@ async function balanceOf(address: Hex): Promise<bigint> {
 async function settleAndCheck(bundle: WireAuditBundle, payout: Hex, fee: bigint) {
   const before = await balanceOf(payout);
   await alignBlockTime();
-  const s = await settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle });
+  const s = await settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle });
   const r = await readBack({ rpcUrl, manifest, vaultAbi, bundle, txHash: s.txHash });
   assert.equal(r.settled, true);
   assert.equal(r.anchoredEvidence, r.recomputedEvidence);
@@ -143,7 +143,7 @@ test('Order #1 settles on Anvil: beta paid 4000000, anchored evidence equals the
 
   await alignBlockTime();
   await assert.rejects(
-    settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle }),
+    settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle }),
     (err: unknown) => {
       const revert = err instanceof BaseError ? err.walk((e) => e instanceof ContractFunctionRevertedError) : null;
       assert.ok(revert instanceof ContractFunctionRevertedError, String(err));
@@ -209,7 +209,7 @@ test('the relayer waits until the latest block reaches the result\'s completedAt
   const { orderId, bundle, completedAt, pub, nonce } = await orderAheadOfChain();
   const nonceBefore = await nonce();
   let done = false;
-  const pending = settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 20_000, pollMs: 100 } }).finally(() => (done = true));
+  const pending = settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle, chainTime: { timeoutMs: 20_000, pollMs: 100 } }).finally(() => (done = true));
   await new Promise((r) => setTimeout(r, 800));
   assert.equal(done, false, 'settle returned before the chain reached completedAt');
   assert.equal(await nonce(), nonceBefore, 'a transaction was sent before the chain reached completedAt');
@@ -234,7 +234,7 @@ test('the relayer gives up with ChainBehindResult when the chain stays behind th
   const { orderId, bundle, pub, nonce } = await orderAheadOfChain();
   const nonceBefore = await nonce();
   await assert.rejects(
-    settle({ rpcUrl, manifest, vaultAbi, account: localDevAccount(31337), bundle, chainTime: { timeoutMs: 1_500, pollMs: 100 } }),
+    settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle, chainTime: { timeoutMs: 1_500, pollMs: 100 } }),
     (err: unknown) => {
       assert.ok(err instanceof ChainBehindResult);
       assert.match(err.message, /^no block at or after the result's completedAt was seen within 1500 ms$/);
@@ -294,7 +294,7 @@ test('a manifest naming another losing signer, bank authority, release authority
     const failure = '[A-Z_]+ [A-Za-z.]+(?: <= [A-Za-z.]+)?';
     const shape = new RegExp(`^verifyctl ${stage === 'stage1' ? 'Stage 1' : 'Stage 2'} fails: ${failure}(?:, ${failure})*$`);
     await assert.rejects(
-      settle({ rpcUrl, manifest: m, vaultAbi, account: relayer, bundle: b }),
+      settle({ rpcUrl, manifest: m, vaultAbi, relayerKey: localDevKey(31337), bundle: b }),
       (err: unknown) => err instanceof LocalChecksFailed && shape.test(err.message) && !/7{8}|9{8}/.test(err.message),
       label,
     );

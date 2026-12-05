@@ -38,7 +38,7 @@ import { canonicalValue, invoiceFields, type FieldName, type Invoice } from '@eu
 import type { Abi, Hex } from 'viem';
 import { CheckFailure } from '../src/buyer/checks.ts';
 import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
-import { loadArtifact, relayerAccount } from '../src/chain/contracts.ts';
+import { loadArtifact, relayerKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { saveRunFiles } from '../src/chain/outputs.ts';
@@ -261,9 +261,9 @@ async function main(): Promise<number> {
   });
 
   // The relayer settles and reads back; the read-back is bound to the signed records.
-  const account = relayerAccount(manifest.chainId);
+  const key = relayerKey(manifest.chainId);
   const settlement = await at('settle', () =>
-    settle({ rpcUrl: values.rpc, manifest, vaultAbi, account, bundle, onSigned: (txHash) => console.log(JSON.stringify({ scenario: name, orderId, settlementTx: txHash })) }),
+    settle({ rpcUrl: values.rpc, manifest, vaultAbi, relayerKey: key, bundle, onSigned: (txHash) => console.log(JSON.stringify({ scenario: name, orderId, settlementTx: txHash })) }),
   );
   const facts = await at('read back', () => readBack({ rpcUrl: values.rpc, manifest, vaultAbi, bundle, txHash: settlement.txHash }));
   const post = await at('post-settle checks', () =>

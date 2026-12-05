@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  bytesToHex,
   createPublicClient,
   createWalletClient,
   getAddress,
@@ -9,7 +10,7 @@ import {
   type Address,
   type Hex,
 } from 'viem';
-import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
+import { mnemonicToAccount } from 'viem/accounts';
 import type { ChainManifest } from './manifest.ts';
 
 // Contract ABIs and bytecode come from the Foundry build output of contracts/ (an input path),
@@ -121,11 +122,19 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   };
 }
 
-export function relayerAccount(chainId: number, env: NodeJS.ProcessEnv = process.env) {
+/** The relayer's private key: RELAYER_PRIVATE_KEY, or the local development account's key on chain 31337 only. */
+export function relayerKey(chainId: number, env: NodeJS.ProcessEnv = process.env): Hex {
   const key = env.RELAYER_PRIVATE_KEY;
   if (key !== undefined) {
     if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('RELAYER_PRIVATE_KEY is malformed');
-    return privateKeyToAccount(key as Hex);
+    return key as Hex;
   }
-  return localDevAccount(chainId);
+  return localDevKey(chainId);
+}
+
+/** The private key of localDevAccount. Refused on any chain but 31337. */
+export function localDevKey(chainId: number): Hex {
+  const key = localDevAccount(chainId).getHdKey().privateKey;
+  if (key === null) throw new Error('the local development account has no private key');
+  return bytesToHex(key);
 }

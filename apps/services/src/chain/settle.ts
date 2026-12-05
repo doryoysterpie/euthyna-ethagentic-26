@@ -1,3 +1,4 @@
+import { secp256k1 } from '@noble/curves/secp256k1';
 import { evidenceBundleHash, type RecordDomain } from '@euthyna/shared';
 import {
   createPublicClient,
@@ -8,14 +9,18 @@ import {
   encodeFunctionData,
   erc20Abi,
   getAddress,
+  hexToBytes,
   http,
   isAddressEqual,
   keccak256,
+  serializeTransaction,
+  toHex,
   type Abi,
-  type Account,
   type Address,
   type Hex,
+  type TransactionSerializable,
 } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
 import type { WireAuditBundle } from '../buyer/flow.ts';
 import { digestOf, parseSigned } from '../records/wire.ts';
 import { domainOf, type Manifest } from './manifest.ts';
@@ -26,6 +31,18 @@ import { localStages, passed, type LocalStages } from './verifier.ts';
 // manifest are inputs, so the same code runs against a local chain or Sepolia. Before anything is
 // read from the chain, the bundle and the manifest must pass verifyctl's Stages 1 and 2
 // (src/chain/verifier.ts); otherwise LocalChecksFailed is thrown and nothing is sent.
+
+/** Signs a 32-byte digest synchronously: one secp256k1 signature, with no I/O and nothing awaited. */
+export type DigestSigner = (digest: Hex) => { r: Hex; s: Hex; yParity: number };
+
+/** The relayer's signer: RFC 6979 secp256k1 with a low s, as viem's local accounts sign. */
+export function keySigner(privateKey: Hex): DigestSigner {
+  const key = hexToBytes(privateKey);
+  return (digest) => {
+    const sig = secp256k1.sign(hexToBytes(digest), key, { lowS: true });
+    return { r: toHex(sig.r, { size: 32 }), s: toHex(sig.s, { size: 32 }), yParity: sig.recovery };
+  };
+}
 
 export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
   return {
@@ -150,13 +167,20 @@ export async function settle(args: {
   rpcUrl: string;
   manifest: Manifest;
   vaultAbi: Abi;
-  account: Account;
+  relayerKey: Hex;
   bundle: WireAuditBundle;
   chainTime?: { timeoutMs?: number; pollMs?: number };
-  /** Called with the signed transaction's hash before it is broadcast, so the caller can report it whatever follows. */
+  /**
+   * Called with the signed transaction's hash once it is signed and before the final deadline check,
+   * so the caller can report it whatever follows; a hash reported this way may never be broadcast.
+   */
   onSigned?: (txHash: Hex) => void;
+  /** Signs the transaction digest; by default keySigner(relayerKey). Tests supply a stand-in. */
+  signDigest?: DigestSigner;
 }): Promise<Settlement> {
-  const { rpcUrl, manifest, vaultAbi, account, bundle } = args;
+  const { rpcUrl, manifest, vaultAbi, relayerKey, bundle } = args;
+  const account = privateKeyToAccount(relayerKey);
+  const signDigest = args.signDigest ?? keySigner(relayerKey);
   await requireLocalStages(manifest, bundle);
   const expected = domainOf(manifest);
   const domain = bundleDomain(bundle);
@@ -166,17 +190,15 @@ export async function settle(args: {
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
-  if (account.type !== 'local') throw new Error('the relayer account must sign locally');
   const chain = chainFor(chainId, rpcUrl);
   const env = envelopeOf(bundle);
   // One deadline bounds every step from the first block read to the broadcast: the wait for chain
-  // time, the simulation, the wallet's preparation reads (nonce, fees, gas estimate) and local
-  // signing. Each step is raced against the deadline. Every read in that path goes through a
-  // transport that checks the deadline immediately before each request starts, with an AbortSignal
-  // fired when the path is left, at the deadline or before it. The signer is given that signal, and
-  // the deadline is checked immediately before the signer is entered. The deadline is checked again
-  // immediately before eth_sendRawTransaction, the only call that sends, which goes through the
-  // transport without that signal.
+  // time, the simulation and the wallet's preparation reads (nonce, fees, gas estimate), each raced
+  // against the deadline. Every read in that path goes through a transport that checks the deadline
+  // immediately before each request starts, with an AbortSignal fired when the path is left, at the
+  // deadline or before it. Signing is one synchronous call: the deadline is checked, then the digest
+  // is signed, with nothing awaited between them. The hash is then reported, and the final deadline
+  // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
   const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
@@ -202,19 +224,21 @@ export async function settle(args: {
     await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
     const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
     const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
+    const unsigned = serializeTransaction(request as TransactionSerializable);
+    const digest = keccak256(unsigned);
     if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
-    const sign = account.signTransaction as unknown as (tx: unknown, options: { signal: AbortSignal }) => Promise<Hex>;
-    serializedTransaction = await beforeDeadline(deadline, notReady, sign.call(account, request, { signal: stop.signal }));
+    serializedTransaction = serializeTransaction(request as TransactionSerializable, signDigest(digest));
   } finally {
     // Every exit from the bounded path, at the deadline or before it, aborts what it left running,
-    // so no read or signing starts after it.
+    // so no read starts after it.
     stop.abort();
   }
-  if (Date.now() > deadline) throw new ChainBehindResult(notReady);
   // The hash is the signed transaction's own; the node's answer is compared with it and never used.
   const txHash = keccak256(serializedTransaction);
   args.onSigned?.(txHash);
-  const answered = await pub.sendRawTransaction({ serializedTransaction });
+  if (Date.now() >= deadline) throw new ChainBehindResult(notReady);
+  const broadcast = pub.sendRawTransaction({ serializedTransaction });
+  const answered = await broadcast;
   if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {
     throw new Error("the node answered the broadcast with a hash other than the signed transaction's");
   }
