@@ -35,7 +35,9 @@ test('the guide and its run script name existing package commands', () => {
 });
 
 test('the run script stops after a failed setup command', () => {
-  const preamble = read(script).split('umask 077')[0]!;
+  const sections = read(script).split('\numask 077\n');
+  assert.equal(sections.length, 2, 'missing setup boundary');
+  const preamble = sections[0]!;
   const result = spawnSync('bash', ['-c', preamble + '\nprintf "setup reached\\n"\nfalse\nprintf "setup continued\\n"'], { encoding: 'utf8' });
   assert.equal(result.stdout, 'setup reached\n', 'failed setup continued');
   assert.equal(result.status, 1);
