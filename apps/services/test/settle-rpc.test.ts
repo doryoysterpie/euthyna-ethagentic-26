@@ -8,12 +8,12 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { keccak256, type Hex } from 'viem';
-import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { generatePrivateKey } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
+import { ChainBehindResult, keySigner, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { startWorld } from './world.ts';
@@ -98,7 +98,7 @@ test('a block on time and wallet preparation reads 2,600 ms slow against a 1,000
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /not ready to send within 1000 ms/.test(err.message),
     );
     const elapsed = Date.now() - firstBlock;
@@ -136,7 +136,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 1000 ms$/.test(err.message),
     );
     const elapsed = Date.now() - firstBlock;
@@ -169,7 +169,7 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
   try {
     started = Date.now();
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 1000 ms$/.test(err.message),
     );
     await new Promise((ok) => setTimeout(ok, 6_000));
@@ -184,47 +184,96 @@ test('wallet preparation reads 1,600 ms slow against a 1,000 ms deadline: no req
   }
 });
 
-test('local signing 4,000 ms slow against a 1,000 ms deadline: the signer is entered and given the deadline signal, ChainBehindResult at the deadline, the signal is fired by the time the signer would use the key, and nothing is sent', async () => {
+/** A node that answers every settlement call at once, except eth_estimateGas, the last preparation read, which waits `estimateDelayMs`. */
+function settlingNode(estimateDelayMs = 0) {
   let firstBlock = 0;
-  const n = await node((method) => {
+  const started = node((method) => {
     if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
-    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_estimateGas') return estimateDelayMs === 0 ? '0x30000' : { delayMs: estimateDelayMs, result: '0x30000' };
     if (method === 'eth_getTransactionCount') return '0x0';
     if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
     if (method === 'eth_sendRawTransaction') return hashOf('b');
     return undefined;
   });
-  const signer = privateKeyToAccount(generatePrivateKey());
-  let entered = false;
-  let keyUsed = false;
-  let firedAtKey: boolean | undefined;
-  const slow = {
-    ...signer,
-    signTransaction: async (tx: Parameters<typeof signer.signTransaction>[0], options?: { signal?: AbortSignal }) => {
-      entered = true;
-      await new Promise((ok) => setTimeout(ok, 4_000));
-      firedAtKey = options?.signal?.aborted;
-      if (firedAtKey === true) throw new Error('signing stopped by the deadline signal');
-      keyUsed = true;
-      return signer.signTransaction(tx);
+  return started.then((n) => ({ ...n, firstBlock: () => firstBlock }));
+}
+
+/** Holds the thread for `ms` without yielding: work no signal or timer can interrupt. */
+function hold(ms: number) {
+  const until = Date.now() + ms;
+  while (Date.now() < until);
+}
+
+/** A signer stand-in that ignores every deadline: it records each entry, holds the thread, then signs. */
+function stubbornSigner(holdMs: number) {
+  const entries: number[] = [];
+  const real = keySigner(generatePrivateKey());
+  return {
+    entries,
+    sign: (digest: Hex) => {
+      entries.push(Date.now());
+      hold(holdMs);
+      return real(digest);
     },
-  } as unknown as typeof signer;
+  };
+}
+
+test('the last preparation read answered 1,600 ms late against a 1,000 ms deadline: a signer that ignores deadlines is never entered, even after the late answer arrives, and nothing is sent', async () => {
+  const n = await settlingNode(1_600);
+  const signer = stubbornSigner(0);
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: slow, bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
-      (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 1000 ms$/.test(err.message),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
     );
-    const elapsed = Date.now() - firstBlock;
-    assert.notEqual(firstBlock, 0, 'no block was read');
-    assert.ok(entered, 'the signer was never entered');
-    assert.ok(elapsed >= 900, `the relayer gave up ${elapsed} ms after the first block read, before the 1,000 ms deadline`);
-    assert.ok(elapsed < 2_000, `the relayer waited ${elapsed} ms after the first block read for signing, past the 1,000 ms deadline`);
-    await new Promise((ok) => setTimeout(ok, 5_000));
-    assert.equal(firedAtKey, true, 'the signer reached the key without a fired deadline signal');
-    assert.equal(keyUsed, false, 'the key was used after the deadline');
+    await new Promise((ok) => setTimeout(ok, 2_500));
+    assert.notEqual(n.firstBlock(), 0, 'no block was read');
+    assert.ok(n.calls.some((c) => c.method === 'eth_estimateGas'), 'eth_estimateGas was never asked');
+    assert.deepEqual(signer.entries.map((at) => `the signer was entered ${at - n.firstBlock()} ms after the first block read`), []);
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('a signer that ignores deadlines, entered before a 1,000 ms deadline and holding the thread 1,500 ms: it is entered once, its hash is reported, ChainBehindResult, and nothing is sent', async () => {
+  const n = await settlingNode();
+  const signer = stubbornSigner(1_500);
+  const reported: Hex[] = [];
+  try {
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign, onSigned: (h) => reported.push(h) }),
+      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
+    );
+    assert.equal(signer.entries.length, 1, 'the signer was not entered exactly once');
+    assert.ok(signer.entries[0]! - n.firstBlock() < 1_000, `the signer was entered ${signer.entries[0]! - n.firstBlock()} ms after the first block read`);
+    assert.equal(reported.length, 1, 'the hash was not reported');
+    await new Promise((ok) => setTimeout(ok, 500));
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
+  } finally {
+    n.server.close();
+  }
+});
+
+test('a hash callback that holds the thread 2,100 ms against a 1,000 ms deadline: the deadline is checked after it returns, ChainBehindResult, and nothing is sent', async () => {
+  const n = await settlingNode();
+  let returned = 0;
+  try {
+    await assert.rejects(
+      settle({
+        rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 },
+        onSigned: () => {
+          hold(2_100);
+          returned = Date.now();
+        },
+      }),
+      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
+    );
+    assert.ok(returned - n.firstBlock() >= 2_000, `the callback returned ${returned - n.firstBlock()} ms after the first block read`);
+    await new Promise((ok) => setTimeout(ok, 500));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
     n.server.close();
@@ -249,7 +298,7 @@ test('a node that answers eth_sendRawTransaction with a hash other than the sign
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
       (err: unknown) => err instanceof Error && err.message === 'the node answered the broadcast with a hash other than the signed transaction\'s' && !err.message.includes(MARKER.slice(2, 18)),
     );
     assert.notEqual(sent, '', 'nothing was broadcast');
@@ -272,7 +321,7 @@ test('a chain whose latest block is past the mandate\'s expiry, which Settlement
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
       (err: unknown) => err instanceof Error && err.message === "the chain's latest block is past the mandate's expiry",
     );
     assert.ok(n.calls.some((c) => c.method === 'eth_getBlockByNumber'), 'no block was read');
@@ -354,7 +403,7 @@ test('the signed transaction hash is reported before the broadcast, and a settle
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 }, onSigned: (h) => reported.push(h) }),
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 }, onSigned: (h) => reported.push(h) }),
       (err: unknown) => err instanceof Error && /^settleOrder reverted in 0x[0-9a-f]{64}$/.test(err.message),
     );
     assert.notEqual(sent, '', 'nothing was broadcast');
