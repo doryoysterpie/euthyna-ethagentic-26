@@ -66,12 +66,20 @@ function scenarioDir(scenario: string): string | undefined {
 
 // Validate the run before staging any evidence.
 if (!existsSync(join(from, 'acceptance-summary.json'))) throw new Error('no acceptance-summary.json in the acceptance output: run pnpm test:acceptance first');
-const summary = JSON.parse(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0] };
+const summary = JSON.parse(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0]; producingCommit?: string; serviceTotals?: string };
 checkSummary(summary.summary);
 const log = values['acceptance-log'];
 if (!log || !existsSync(log)) throw new Error('missing acceptance transcript');
 const transcript = scrubOutput(readFileSync(log, 'utf8'), repoRoot);
 checkLog(transcript);
+const { producingCommit, serviceTotals } = summary;
+const lines = transcript.trimEnd().split(/\r?\n/);
+if (typeof producingCommit !== 'string' || !/^[0-9a-f]{40}$/.test(producingCommit) ||
+    lines.filter(line => line.startsWith('producing commit: ')).join('\n') !== 'producing commit: ' + producingCommit ||
+    spawnSync('git', ['merge-base', '--is-ancestor', producingCommit, 'HEAD'], { cwd: repoRoot }).status !== 0) {
+  throw new Error('invalid frozen producing commit');
+}
+if (lines.at(-2) !== 'service tests: ' + serviceTotals) throw new Error('invalid frozen service count');
 
 // Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
 // expected values, and the Foundry parity test that asserts the same expected values.
@@ -161,7 +169,7 @@ function fill() {
   if (files.length !== requiredEvidence.length || !requiredEvidence.every(name => files.some(f => f.file === name))) {
     throw new Error('incomplete frozen file set');
   }
-  const index = { ...NETWORK, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
+  const index = { ...NETWORK, producingCommit, serviceTotals, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
     files, missing: optionalEvidence };
   const indexText = JSON.stringify(index, null, 2) + '\n';
   writeFileSync(join(staged, 'INDEX.json'), indexText);

@@ -27,12 +27,17 @@
 // Prints one line per case and a summary, writes <out>/acceptance-summary.json, and exits 1 if any
 // case fails.
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomic } from '../src/files.ts';
 import { caseStatus, completed } from './acceptance-parts.ts';
 import { CASES, NOT_COVERED, outDir, requiredParts, runStages, stages, values } from './acceptance-stages.ts';
 
+const producingCommit = execFileSync('git', ['rev-parse', '--verify', 'HEAD^{commit}'], {
+  cwd: import.meta.dirname, encoding: 'utf8',
+}).trim();
+console.log('producing commit: ' + producingCommit);
 mkdirSync(outDir, { recursive: true });
 const { parts, serviceTotals } = await runStages();
 const summary = CASES.map((c) => {
@@ -51,5 +56,5 @@ if (serviceTotals) console.log(`service tests: ${serviceTotals}`);
 const passed = summary.filter(s => s.status === 'PASS').length;
 if (values.partial) console.log(`partial stages: ${[...stages].join(', ')}, ${ran.length} cases run, ${failed.length} fail`);
 else console.log(`acceptance: ${ran.length} cases run, ${passed} pass, ${failed.length} fail, ${summary.length - ran.length} not run`);
-writeFileAtomic(join(outDir, 'acceptance-summary.json'), `${JSON.stringify({ stages: [...stages], summary }, null, 2)}\n`);
+writeFileAtomic(join(outDir, 'acceptance-summary.json'), `${JSON.stringify({ stages: [...stages], summary, serviceTotals, producingCommit }, null, 2)}\n`);
 process.exit(completed(summary.map(s => s.status)) ? 0 : 1);
