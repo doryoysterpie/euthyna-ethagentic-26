@@ -7,8 +7,11 @@ import { stripVTControlCharacters } from 'node:util';
 export async function countTests(lines: AsyncIterable<string> | Iterable<string>, keys: boolean) {
   const counts = new Map<string, number>();
   let cleanKeys = false;
+  const locations = new Set<string>();
   for await (const line of lines) {
     const text = stripVTControlCharacters(line).trim();
+    const location = /apps\/services\/(?:test|scripts)\/[a-z0-9-]+\.test\.ts:\d+(?::\d+)?/i.exec(text);
+    if (location) locations.add(location[0]);
     const match = /^(?:[ℹ#] )?(tests|pass|fail) (\d+)$/.exec(text);
     if (match) {
       if (counts.has(match[1]!)) throw new Error('duplicate test count');
@@ -18,7 +21,8 @@ export async function countTests(lines: AsyncIterable<string> | Iterable<string>
   }
   const tests = counts.get('tests');
   if (!tests || !Number.isSafeInteger(tests) || counts.get('pass') !== tests || counts.get('fail') !== 0) {
-    throw new Error('missing or failed tests');
+    const numbers = ['tests', 'pass', 'fail'].map(k => k + ' ' + (counts.get(k) ?? 'missing'));
+    throw new Error('missing or failed tests: ' + [...numbers, ...locations].join(', '));
   }
   if (keys && !cleanKeys) throw new Error('missing clean key test summary');
   return tests;
