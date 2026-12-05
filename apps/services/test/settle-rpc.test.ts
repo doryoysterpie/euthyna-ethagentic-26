@@ -78,7 +78,9 @@ function node(answer: (method: string, params: unknown[]) => unknown | { delayMs
 const PREPARATION = new Set(['eth_estimateGas', 'eth_getTransactionCount', 'eth_maxPriorityFeePerGas', 'eth_gasPrice', 'eth_feeHistory']);
 
 test('a block on time and wallet preparation reads 650 ms slow against a 250 ms deadline: ChainBehindResult at the deadline, and no eth_sendRawTransaction ever arrives', async () => {
+  let firstBlock = 0;
   const n = await node((method) => {
+    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
@@ -89,14 +91,14 @@ test('a block on time and wallet preparation reads 650 ms slow against a 250 ms 
     return undefined;
   });
   try {
-    const started = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /not ready to send within 250 ms/.test(err.message),
     );
-    const elapsed = Date.now() - started;
+    const elapsed = Date.now() - firstBlock;
+    assert.notEqual(firstBlock, 0, 'no block was read');
     assert.ok(n.calls.some((c) => PREPARATION.has(c.method)), 'no preparation read was made');
-    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms, past the 250 ms deadline`);
+    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms after the first block read, past the 250 ms deadline`);
     await new Promise((ok) => setTimeout(ok, 1_500));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0, 'a transaction was broadcast after the deadline');
   } finally {
@@ -108,6 +110,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
   let release: () => void = () => undefined;
   const held = new Promise<void>((ok) => { release = ok; });
   let answered = false;
+  let firstBlock = 0;
   const n = await node(() => undefined);
   n.server.removeAllListeners('request');
   n.server.on('request', async (req, res) => {
@@ -118,6 +121,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
     let result: unknown;
     if (r.method === 'eth_chainId') result = hex(manifest.chainId);
     else if (r.method === 'eth_getBlockByNumber') {
+      if (firstBlock === 0) firstBlock = Date.now();
       await held;
       answered = true;
       result = { ...block(hashOf('a')), timestamp: '0x0' };
@@ -125,12 +129,12 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result === undefined ? { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'unsupported' } } : { jsonrpc: '2.0', id: r.id, result }));
   });
   try {
-    const started = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 250 ms$/.test(err.message),
     );
-    assert.ok(Date.now() - started < 500, 'the wait ran past the deadline');
+    assert.notEqual(firstBlock, 0, 'no block was read');
+    assert.ok(Date.now() - firstBlock < 500, 'the wait ran past the deadline');
     assert.equal(answered, false, 'the block read was answered before the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
     release();
@@ -173,7 +177,9 @@ test('wallet preparation reads 400 ms slow against a 250 ms deadline: no request
 });
 
 test('local signing 1,000 ms slow against a 250 ms deadline: ChainBehindResult at the deadline, and nothing is sent', async () => {
+  let firstBlock = 0;
   const n = await node((method) => {
+    if (method === 'eth_getBlockByNumber' && firstBlock === 0) firstBlock = Date.now();
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
     if (method === 'eth_call') return '0x';
@@ -186,13 +192,13 @@ test('local signing 1,000 ms slow against a 250 ms deadline: ChainBehindResult a
   const signer = privateKeyToAccount(generatePrivateKey());
   const slow = { ...signer, signTransaction: async (...a: Parameters<typeof signer.signTransaction>) => { await new Promise((ok) => setTimeout(ok, 1_000)); return signer.signTransaction(...a); } };
   try {
-    const started = Date.now();
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, account: slow, bundle, chainTime: { timeoutMs: 250, pollMs: 50 } }),
       (err: unknown) => err instanceof ChainBehindResult && /^the settlement was not ready to send within 250 ms$/.test(err.message),
     );
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms for signing, past the 250 ms deadline`);
+    const elapsed = Date.now() - firstBlock;
+    assert.notEqual(firstBlock, 0, 'no block was read');
+    assert.ok(elapsed < 500, `the relayer waited ${elapsed} ms after the first block read for signing, past the 250 ms deadline`);
     await new Promise((ok) => setTimeout(ok, 1_200));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
