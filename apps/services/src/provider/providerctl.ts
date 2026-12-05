@@ -6,13 +6,21 @@
 //   providerctl deliveries <orderId>       prints this provider's stored deliveries and results for
 //                                          the order, as test tooling: the output carries the delivered
 //                                          values and salts, so pipe it into `bankctl scan`, never a log
+//   providerctl resign-tamper < bundle.json  test tooling: rewrites the verdict of an audit bundle won by
+//                                          this provider, with a fresh resultOutcomeSalt, and re-signs the
+//                                          VerificationResult with this provider's key; prints the bundle
 
 import type { DatabaseSync } from 'node:sqlite';
 import { parseStrictJson, StrictJsonError } from '../chain/strict-json.ts';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { MATCH, MISMATCH, outcomeCommit } from '@euthyna/shared';
+import { bytesToHex, isAddressEqual } from 'viem';
 import { clockFromEnv } from '../clock.ts';
+import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
+import { parseSigned, signedToWire, signRecord } from '../records/wire.ts';
 import { parseRole, storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
-import { readFileSync } from 'node:fs';
 import { parseQuotePolicy, setQuotePolicy } from './service.ts';
 import { checkCount, migrateProviderStore, readQuotePolicy } from './store.ts';
 
@@ -22,8 +30,8 @@ if (role !== 'provider-alpha' && role !== 'provider-beta') {
   process.exit(2);
 }
 const command = process.argv[2];
-if (command !== 'set-policy' && command !== 'show-policy' && command !== 'check-count' && command !== 'deliveries') {
-  console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
+if (command !== 'set-policy' && command !== 'show-policy' && command !== 'check-count' && command !== 'deliveries' && command !== 'resign-tamper') {
+  console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId> | resign-tamper < bundle.json');
   process.exit(2);
 }
 const orderId = (process.argv[3] ?? '').toLowerCase();
@@ -72,6 +80,25 @@ try {
       const resultByDelivery = db.prepare('SELECT 1 FROM results WHERE delivery_id = ?');
       const results = rows.filter((r) => resultByDelivery.get(r.delivery_id) !== undefined).length;
       console.log(JSON.stringify({ deliveries: rows.map((r) => parseStrictJson(r.fields_json)), results }));
+      break;
+    }
+    case 'resign-tamper': {
+      const name = role === 'provider-alpha' ? 'alpha' : 'beta';
+      const identity = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json').providers[name];
+      const key = keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', identity.signer);
+      const bundle = JSON.parse(readFileSync(0, 'utf8')) as {
+        records: { result: unknown; [k: string]: unknown };
+        openings: { result: { verdictCode: number; resultOutcomeSalt: string }; [k: string]: unknown };
+      };
+      const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
+      if (!isAddressEqual(quote.message.providerSigner, identity.signer)) throw new Error(`the bundle carries no quote from ${name}`);
+      const result = parseSigned('VerificationResult', bundle.records.result);
+      const verdictCode = bundle.openings.result.verdictCode === MATCH ? MISMATCH : MATCH;
+      const resultOutcomeSalt = bytesToHex(randomBytes(32));
+      const message = { ...result.message, outcomeCommit: outcomeCommit(result.message.orderId, resultOutcomeSalt, verdictCode) };
+      bundle.records.result = signedToWire('VerificationResult', signRecord(domainFromEnv(), 'VerificationResult', message, key));
+      bundle.openings.result = { verdictCode, resultOutcomeSalt };
+      console.log(JSON.stringify(bundle, null, 2));
       break;
     }
   }
