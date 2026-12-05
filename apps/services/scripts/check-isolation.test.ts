@@ -285,7 +285,7 @@ for (const kind of ['file', 'directory', 'metadata'] as const) {
       const result = check(root, stub);
       assert.equal(result.status, 1, 'an incomplete PEM scan must fail');
       assert.deepEqual(result.fail, [`FAIL  image: cannot inspect ${join(image, displayed[kind])}`]);
-      assert.equal(result.pass, 23, 'only the readable header and the container checks pass');
+      assert.equal(result.pass, 23 + 2 * SERVICES.length, 'only the readable header and the container checks pass');
     } finally {
       chmodSync(path, 0o700);
     }
@@ -381,6 +381,7 @@ test('README isolation steps match the running checker in order', withFixture((r
     { text: /unset `TEST_CLOCK_OFFSET_SECONDS`/, output: /has no test clock offset/, count: SERVICES.length },
     { text: /addresses derived.*match `docker\/secrets\/addresses\.json`/, output: /holds the keys in docker\/secrets/, count: SERVICES.length },
     { text: /disposable container runs as root.*networking disabled.*scans regular files.*PEM private-key blocks/, output: /^PASS  image:/, count: PEM_LINES.length + 1 },
+    { text: /no mounted secret file.*no deployer or relayer key/, output: /has no mounted secret file|holds no deployer or relayer key/, count: 2 * SERVICES.length },
   ];
   assert.equal(documented.length, phases.length, 'README isolation step count differs from the checker');
   const { status, lines } = runChecker(root, stub);
