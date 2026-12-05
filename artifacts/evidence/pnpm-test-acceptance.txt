@@ -1,4 +1,4 @@
-$ node apps/services/scripts/acceptance.ts --out /tmp/q8codex/audit26.eEQF3U
+$ node apps/services/scripts/acceptance.ts --out apps/services/out/acceptance-retry
 PASS    T1
 PASS    T2
 PASS    T3
@@ -31,5 +31,5 @@ PASS    E12-runner
 PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
-service tests: tests 609, pass 609, fail 0
+service tests: tests 668, pass 668, fail 0
 acceptance: 30 cases run, 30 pass, 0 fail, 0 not run

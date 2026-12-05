@@ -1,20 +1,15 @@
 No files changed, compilation skipped
 
-Ran 2 tests for test/SettlementFuzz.t.sol:SettlementFuzzTest
-[PASS] testFuzzSignatureByte(uint8,uint8,bytes1) (runs: 256, μ: 194099, ~: 191234)
-[PASS] testFuzzSignedField(uint8,uint8,uint256) (runs: 256, μ: 194590, ~: 195628)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 273.38ms (268.85ms CPU time)
-
-Ran 2 tests for test/DeploySepolia.t.sol:DeploySepoliaTest
-[PASS] testProductionManifestPath() (gas: 3087513)
-[PASS] testWrittenManifestKeysAndValues() (gas: 10105198)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 329.46ms (328.88ms CPU time)
-
 Ran 3 tests for test/VerifiedSource.t.sol:VerifiedSourceTest
 [PASS] testComparisonPinsSourceRevision() (gas: 4790)
 [PASS] testComparisonStartsAParagraph() (gas: 4792)
 [PASS] testCreationInputAccountsForConstructorArguments() (gas: 5673)
-Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 1.16ms (986.00µs CPU time)
+Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 21.92ms (2.13ms CPU time)
+
+Ran 2 tests for test/DeploySepolia.t.sol:DeploySepoliaTest
+[PASS] testProductionManifestPath() (gas: 3087513)
+[PASS] testWrittenManifestKeysAndValues() (gas: 10105198)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 651.03ms (633.56ms CPU time)
 
 Ran 15 tests for test/SettlementVault.t.sol:SettlementVaultTest
 [PASS] testBadSignature() (gas: 1307132)
@@ -32,7 +27,12 @@ Ran 15 tests for test/SettlementVault.t.sol:SettlementVaultTest
 [PASS] testResultFromFuture() (gas: 208499)
 [PASS] testSettlement() (gas: 1073262)
 [PASS] testSettlementAtFeeCapAndQuoteExpiry() (gas: 306512)
-Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 331.64ms (327.53ms CPU time)
+Suite result: ok. 15 passed; 0 failed; 0 skipped; finished in 177.48s (2.94s CPU time)
+
+Ran 2 tests for test/SettlementFuzz.t.sol:SettlementFuzzTest
+[PASS] testFuzzSignatureByte(uint8,uint8,bytes1) (runs: 256, μ: 195034, ~: 195612)
+[PASS] testFuzzSignedField(uint8,uint8,uint256) (runs: 256, μ: 193998, ~: 191358)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 183.80s (367.52s CPU time)
 
 Ran 4 tests for test/SettlementInvariant.t.sol:SettlementInvariantTest
 [PASS] invariant_anchorMatchesSettlement() (runs: 256, calls: 128000, reverts: 0)
@@ -40,9 +40,9 @@ Ran 4 tests for test/SettlementInvariant.t.sol:SettlementInvariantTest
 ╭-------------------+----------+-------+---------+----------╮
 | Contract          | Selector | Calls | Reverts | Discards |
 +===========================================================+
-| SettlementHandler | attempt  | 63751 | 0       | 0        |
+| SettlementHandler | attempt  | 63810 | 0       | 0        |
 |-------------------+----------+-------+---------+----------|
-| SettlementHandler | warp     | 64249 | 0       | 0        |
+| SettlementHandler | warp     | 64190 | 0       | 0        |
 ╰-------------------+----------+-------+---------+----------╯
 
 [PASS] invariant_atMostOnePayment() (runs: 256, calls: 128000, reverts: 0)
@@ -50,9 +50,9 @@ Ran 4 tests for test/SettlementInvariant.t.sol:SettlementInvariantTest
 ╭-------------------+----------+-------+---------+----------╮
 | Contract          | Selector | Calls | Reverts | Discards |
 +===========================================================+
-| SettlementHandler | attempt  | 63751 | 0       | 0        |
+| SettlementHandler | attempt  | 63810 | 0       | 0        |
 |-------------------+----------+-------+---------+----------|
-| SettlementHandler | warp     | 64249 | 0       | 0        |
+| SettlementHandler | warp     | 64190 | 0       | 0        |
 ╰-------------------+----------+-------+---------+----------╯
 
 [PASS] invariant_conservesFunding() (runs: 256, calls: 128000, reverts: 0)
@@ -60,9 +60,9 @@ Ran 4 tests for test/SettlementInvariant.t.sol:SettlementInvariantTest
 ╭-------------------+----------+-------+---------+----------╮
 | Contract          | Selector | Calls | Reverts | Discards |
 +===========================================================+
-| SettlementHandler | attempt  | 63751 | 0       | 0        |
+| SettlementHandler | attempt  | 63810 | 0       | 0        |
 |-------------------+----------+-------+---------+----------|
-| SettlementHandler | warp     | 64249 | 0       | 0        |
+| SettlementHandler | warp     | 64190 | 0       | 0        |
 ╰-------------------+----------+-------+---------+----------╯
 
 [PASS] invariant_transfersMatchEnvelopes() (runs: 256, calls: 128000, reverts: 0)
@@ -70,11 +70,11 @@ Ran 4 tests for test/SettlementInvariant.t.sol:SettlementInvariantTest
 ╭-------------------+----------+-------+---------+----------╮
 | Contract          | Selector | Calls | Reverts | Discards |
 +===========================================================+
-| SettlementHandler | attempt  | 63751 | 0       | 0        |
+| SettlementHandler | attempt  | 63810 | 0       | 0        |
 |-------------------+----------+-------+---------+----------|
-| SettlementHandler | warp     | 64249 | 0       | 0        |
+| SettlementHandler | warp     | 64190 | 0       | 0        |
 ╰-------------------+----------+-------+---------+----------╯
 
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 80.78s (141.91s CPU time)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 217.79s (747.65s CPU time)
 
-Ran 5 test suites in 80.79s (81.72s CPU time): 26 tests passed, 0 failed, 0 skipped (26 total tests)
+Ran 5 test suites in 217.84s (579.74s CPU time): 26 tests passed, 0 failed, 0 skipped (26 total tests)
