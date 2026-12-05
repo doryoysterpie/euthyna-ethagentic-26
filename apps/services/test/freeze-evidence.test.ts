@@ -177,6 +177,72 @@ for (const issue of ['absent directory', 'two receipt caches', 'different order'
   });
 }
 
+function inject(s: ReturnType<typeof setUp>, statements: string) {
+  const path = join(s.bin, 'publication.cjs');
+  writeFileSync(path, "const fs = require('node:fs'); const path = require('node:path');\n" +
+    statements + "\nrequire('node:module').syncBuiltinESMExports();\n");
+  return { NODE_OPTIONS: '--require=' + path };
+}
+
+test('publishing to a new destination reports every indexed file and optional entry', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  rmSync(s.to, { recursive: true });
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'new evidence directory was refused');
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8'));
+  const summary = JSON.parse(run.stdout);
+  assert.deepEqual(summary, { to: '(outside the repository)', files: index.files.length,
+    missing: index.missing.map((entry: { file: string }) => entry.file) }, 'publication summary differs from index');
+});
+
+test('a failed publication restores the original directory and releases the lock', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next') throw Error('injected publication failure');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1, 'publication failure was accepted');
+  assert.ok(run.stderr.includes('injected publication failure'), 'publication did not reach the rename');
+  untouched(s);
+  assert.equal(readFileSync(join(s.to, 'kept.txt'), 'utf8'), 'the evidence before the run\n');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock') || name.startsWith('.freeze-')), 'staging data remained');
+  assert.equal(freeze(s).status, 0, 'retry could not publish');
+});
+
+test('a failed restore keeps the previous directory available for recovery', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next' || path.basename(from) === 'previous') throw Error('injected restore failure');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes('injected restore failure'), 'restore did not reach the rename');
+  const backups = readdirSync(parent).filter(name => name.startsWith('.freeze-'));
+  assert.equal(backups.length, 1, 'previous directory was removed');
+  assert.equal(readFileSync(join(parent, backups[0]!, 'previous', 'kept.txt'), 'utf8'), 'the evidence before the run\n');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock')), 'publication lock remained');
+});
+
+test('a short index write cannot replace the published directory', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.from, '..'), { recursive: true, force: true }));
+  const env = inject(s, `const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, ...args) => write(file, path.basename(file) === 'INDEX.json' ? '' : data, ...args);`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1, 'empty index published');
+  assert.ok(run.stderr.includes('incomplete evidence index'), 'index failure not identified');
+  untouched(s);
+});
+
 for (const [label, marker] of [
   ['macOS path', ['', 'Users', 'fixture', 'file'].join('/')],
   ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
