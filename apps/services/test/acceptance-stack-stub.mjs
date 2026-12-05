@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync, unlinkSync } from 'node:fs';
 import child from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 
@@ -9,7 +9,9 @@ child.spawnSync = (cmd, args, opts) => {
   if (cmd !== 'docker') throw Error('unexpected stage command');
   appendFileSync(process.env.STUB_COMMANDS, JSON.stringify({ args, image: opts.env.EUTHYNA_IMAGE }) + '\n');
   const failed = args[0] === 'compose' && args[1] === 'up';
-  const exists = args[0] === 'image' && args[1] === 'ls' && process.env.STUB_BUILT === 'yes';
+  const prior = process.env.STUB_PRIOR_IMAGE;
+  if (prior && args[0] === 'image' && args[1] === 'rm') unlinkSync(prior);
+  const exists = args[0] === 'image' && args[1] === 'ls' && (process.env.STUB_BUILT === 'yes' || (prior && existsSync(prior)));
   if (args[0] === 'compose' && args[1] === 'build') process.env.STUB_BUILT = 'yes';
   return { status: failed ? 1 : 0, stdout: exists ? 'image-id\n' : '', stderr: '' };
 };
