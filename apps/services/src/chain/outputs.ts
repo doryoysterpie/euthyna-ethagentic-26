@@ -1,13 +1,33 @@
-// The files the local deploy and the order runner write on the host, each set published whole:
-// every file of the set is first written in full to a new temporary file beside its target and
-// flushed. Only when all of them are written are they renamed over their targets. If any write
-// fails, the temporary files are removed and every target is left as it was; if a rename fails, the
-// targets already replaced are put back. A run directory that did not exist and is left empty is
-// removed.
+// The files the local deploy and the order runner write on the host, each set published with one
+// rename, so a reader never sees part of a set:
+//   run files: every file is written in full and flushed into a new directory beside the run
+//     directory, and that directory is renamed into place; an existing run directory is refused.
+//   deploy outputs: the manifest and chain.env are written in full and flushed into a new version
+//     directory under the versions directory, and the pointer `current` (a symbolic link) is swapped
+//     to it with one rename. The manifest and chain.env paths are symbolic links through `current`,
+//     so a reader resolves both to one version. On the first publish into a layout that holds plain
+//     files, those files are first copied into a version of their own and the links are made
+//     through it, so a reader sees the old pair or the new pair and never one of each.
+// A write that fails removes what it wrote and leaves every target as it was. After the rename the
+// set is published: a failure to flush a directory then is reported as published and not flushed
+// (PublishResult.flushed false), never as a failure to publish.
 
 import { randomBytes } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import {
+  closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeSync,
+} from 'node:fs';
+import { basename, dirname, join, relative } from 'node:path';
+
+export interface PublishResult {
+  /** False when the set was published but a directory holding it could not be flushed. */
+  readonly flushed: boolean;
+}
+
+/** Test seams: `step` is called after each change a reader could see; `syncDir` replaces the directory flush. */
+export interface PublishHooks {
+  readonly step?: (what: string) => void;
+  readonly syncDir?: (dir: string) => void;
+}
 
 function tempBeside(path: string, tag: string): string {
   return join(dirname(path), `.${basename(path)}.${process.pid}-${randomBytes(6).toString('hex')}.${tag}`);
@@ -30,14 +50,6 @@ function writeWhole(path: string, text: string): void {
   }
 }
 
-function removeQuietly(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch {
-    // Already gone.
-  }
-}
-
 function syncDir(dir: string): void {
   const fd = openSync(dir, 'r');
   try {
@@ -47,55 +59,122 @@ function syncDir(dir: string): void {
   }
 }
 
-/** Replaces every target in `files` with its text, or none of them. */
-export function publishSet(files: ReadonlyArray<readonly [path: string, text: string]>): void {
-  const temps: string[] = [];
+/** Creates `dir` and writes every file into it in full, flushed; on failure removes `dir` and rethrows. */
+function writeDirectory(dir: string, files: Readonly<Record<string, string>>, hooks: PublishHooks): void {
+  mkdirSync(dir, { mode: 0o700 });
   try {
-    for (const [path, text] of files) {
-      const temp = tempBeside(path, 'tmp');
-      temps.push(temp);
-      writeWhole(temp, text);
+    for (const [name, text] of Object.entries(files)) {
+      writeWhole(join(dir, name), text);
+      hooks.step?.(`wrote ${name}`);
     }
+    (hooks.syncDir ?? syncDir)(dir);
   } catch (err) {
-    temps.forEach(removeQuietly);
+    rmSync(dir, { recursive: true, force: true });
     throw err;
   }
-  const replaced: { path: string; backup?: string }[] = [];
-  try {
-    files.forEach(([path], i) => {
-      const backup = existsSync(path) ? tempBeside(path, 'old') : undefined;
-      if (backup !== undefined) renameSync(path, backup);
-      replaced.push(backup === undefined ? { path } : { path, backup });
-      renameSync(temps[i]!, path);
-    });
-  } catch (err) {
-    for (const r of replaced.reverse()) {
-      if (r.backup === undefined) removeQuietly(r.path);
-      else renameSync(r.backup, r.path);
-    }
-    temps.forEach(removeQuietly);
-    throw err;
-  }
-  for (const r of replaced) if (r.backup !== undefined) unlinkSync(r.backup);
-  for (const dir of new Set(files.map(([path]) => dirname(path)))) syncDir(dir);
 }
 
-/** Publishes the deployment manifest and docker/chain.env for the same deployment, together. */
-export function writeDeployOutputs(paths: { manifest: string; chainEnv: string }, manifest: { chainId: number; settlementVault: string }, manifestJson: unknown): void {
-  publishSet([
-    [paths.manifest, `${JSON.stringify(manifestJson, null, 2)}\n`],
-    [paths.chainEnv, `# Generated by scripts/deploy-local.ts; matches the local deployment manifest\nRECORD_CHAIN_ID=${manifest.chainId}\nRECORD_VERIFYING_CONTRACT=${manifest.settlementVault}\n`],
-  ]);
+function flushed(dirs: readonly string[], hooks: PublishHooks): boolean {
+  let ok = true;
+  for (const dir of new Set(dirs)) {
+    try {
+      (hooks.syncDir ?? syncDir)(dir);
+    } catch {
+      ok = false;
+    }
+  }
+  return ok;
 }
 
-/** Publishes each named file into `dir` together, creating the directory first. */
-export function saveRunFiles(dir: string, files: Readonly<Record<string, string>>): void {
-  const created = !existsSync(dir);
-  mkdirSync(dir, { recursive: true });
+/** Points `path` at `target` (a relative symbolic link) with one rename, unless it already does. */
+function linkWithRename(path: string, target: string): void {
   try {
-    publishSet(Object.entries(files).map(([name, text]) => [join(dir, name), text] as const));
+    if (lstatSync(path).isSymbolicLink() && readlinkSync(path) === target) return;
+  } catch {
+    // No file at `path` yet.
+  }
+  const temp = tempBeside(path, 'link');
+  symlinkSync(target, temp);
+  try {
+    renameSync(temp, path);
   } catch (err) {
-    if (created && readdirSync(dir).length === 0) rmdirSync(dir);
+    rmSync(temp, { force: true });
     throw err;
   }
+}
+
+function newVersion(versions: string, files: Readonly<Record<string, string>>, hooks: PublishHooks): string {
+  const name = `v-${Date.now()}-${randomBytes(6).toString('hex')}`;
+  writeDirectory(join(versions, name), files, hooks);
+  return name;
+}
+
+/** Publishes the deployment manifest and docker/chain.env for the same deployment, as one version. */
+export function writeDeployOutputs(
+  paths: { manifest: string; chainEnv: string; versions: string },
+  manifest: { chainId: number; settlementVault: string },
+  manifestJson: unknown,
+  hooks: PublishHooks = {},
+): PublishResult {
+  const files = {
+    'manifest.json': `${JSON.stringify(manifestJson, null, 2)}\n`,
+    'chain.env': `# Generated by scripts/deploy-local.ts; matches the local deployment manifest\nRECORD_CHAIN_ID=${manifest.chainId}\nRECORD_VERIFYING_CONTRACT=${manifest.settlementVault}\n`,
+  };
+  const { versions } = paths;
+  mkdirSync(versions, { recursive: true, mode: 0o700 });
+  const current = join(versions, 'current');
+  const targets = [[paths.manifest, 'manifest.json'], [paths.chainEnv, 'chain.env']] as const;
+  const viaCurrent = (path: string, name: string) => relative(dirname(path), join(current, name));
+  const linked = () => targets.every(([path, name]) => {
+    try {
+      return lstatSync(path).isSymbolicLink() && readlinkSync(path) === viaCurrent(path, name);
+    } catch {
+      return false;
+    }
+  });
+
+  if (!existsSync(current) || !linked()) {
+    // The layout before any version: keep what the targets hold now as a version of its own, point
+    // `current` at it and link the targets through it, so they read as before.
+    const old: Record<string, string> = {};
+    for (const [path, name] of targets) {
+      // A target with no file: the version holds none, as the target held none.
+      if (existsSync(path)) old[name] = readFileSync(path, 'utf8');
+    }
+    const kept = newVersion(versions, old, hooks);
+    linkWithRename(current, kept);
+    hooks.step?.('kept');
+    for (const [path, name] of targets) {
+      linkWithRename(path, viaCurrent(path, name));
+      hooks.step?.(`linked ${name}`);
+    }
+  }
+
+  const name = newVersion(versions, files, hooks);
+  hooks.step?.('written');
+  const previous = readlinkSync(current);
+  linkWithRename(current, name);
+  hooks.step?.('swapped');
+  for (const entry of readdirSync(versions)) {
+    if (entry.startsWith('v-') && entry !== name && entry !== previous) rmSync(join(versions, entry), { recursive: true, force: true });
+  }
+  return { flushed: flushed([versions, ...targets.map(([path]) => dirname(path))], hooks) };
+}
+
+/** Publishes each named file into the new directory `dir` with one rename; refuses a `dir` that exists. */
+export function saveRunFiles(dir: string, files: Readonly<Record<string, string>>, hooks: PublishHooks = {}): PublishResult {
+  if (existsSync(dir)) throw new Error('the run directory already exists');
+  const parent = dirname(dir);
+  mkdirSync(parent, { recursive: true });
+  const temp = tempBeside(dir, 'tmp');
+  writeDirectory(temp, files, hooks);
+  hooks.step?.('written');
+  try {
+    renameSync(temp, dir);
+  } catch (err) {
+    rmSync(temp, { recursive: true, force: true });
+    throw err;
+  }
+  hooks.step?.('renamed');
+  return { flushed: flushed([parent], hooks) };
 }
