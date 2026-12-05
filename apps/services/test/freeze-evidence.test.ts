@@ -37,10 +37,11 @@ exit 0
   const summary = CASES.map((id, i) => ({ case: id, status: statuses[i] ?? (id === 'T3' ? 'PARTLY COVERED' : 'PASS'),
     ...(id === 'T3' ? { notCovered: 'no signed ReleaseRefusal record: the refusal is a 403 response' } : {}),
     parts: requiredParts(id).map(({ part }) => ({ case: id, part, ok: true })) }));
-  writeFileSync(join(from, 'acceptance-summary.json'), JSON.stringify({summary}));
+  const producingCommit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const serviceTotals = 'tests 5, pass 5, fail 0';
+  writeFileSync(join(from, 'acceptance-summary.json'), JSON.stringify({summary, producingCommit, serviceTotals}));
   const log = join(dir, 'command.log');
-  const producer = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
-  writeFileSync(log, ['producing commit: ' + producer, 'run started: 2026-01-02T03:04:05Z', ...CASES.flatMap(id => id === 'T3'
+  writeFileSync(log, ['producing commit: ' + producingCommit, 'run started: 2026-01-02T03:04:05Z', ...CASES.flatMap(id => id === 'T3'
     ? ['PARTLY COVERED T3', '          not covered: no signed ReleaseRefusal record: the refusal is a 403 response'] : ['PASS    ' + id]), 'service tests: tests 5, pass 5, fail 0',
     `acceptance: ${CASES.length} cases run, ${CASES.length - 1} pass, 1 partly covered, 0 fail, 0 not run`].join('\n') + '\n');
   writeFileSync(join(from, 'check-isolation.txt'), 'isolation check: all passed\n');
@@ -131,6 +132,27 @@ test('the isolation transcript preserves checks without container filenames', ()
   assert.equal(saved, lines.join('\n').replace('/data/vault/vault.sqlite', '<VAULT_STORE>')
     .replace('/usr/local/bin/node', '<IMAGE_FILE>').replace('/usr/lib/libsample.so', '<IMAGE_FILE>'));
 });
+
+for (const field of ['producing commit', 'service count']) {
+  test('the freezer refuses a mismatched ' + field, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+    const path = join(s.from, 'acceptance-summary.json');
+    const summary = JSON.parse(readFileSync(path, 'utf8'));
+    if (field === 'producing commit') {
+      const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+      const future = git('-c', 'user.name=fixture', '-c', 'user.email=fixture@users.noreply.github.com',
+        'commit-tree', git('rev-parse', 'HEAD^{tree}'), '-p', 'HEAD', '-m', 'Record test output');
+      writeFileSync(s.log, readFileSync(s.log, 'utf8').replace(summary.producingCommit, future));
+      summary.producingCommit = future;
+    } else summary.serviceTotals = 'tests 6, pass 6, fail 0';
+    writeFileSync(path, JSON.stringify(summary));
+    const result = freeze(s);
+    assert.equal(result.status, 1, field + ' accepted');
+    assert.ok(result.stderr.includes('invalid frozen ' + field));
+    untouched(s);
+  });
+}
 
 for (const kind of ['missing bundle', 'missing cache', 'missing outage result', 'empty log', 'truncated log', 'missing case', 'stale part']) {
   test(`freeze refuses ${kind} and preserves the previous directory`, () => {

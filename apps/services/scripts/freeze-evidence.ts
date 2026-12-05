@@ -68,18 +68,23 @@ function scenarioDir(scenario: string): string | undefined {
 
 // Validate the run before staging any evidence.
 if (!existsSync(join(from, 'acceptance-summary.json'))) throw new Error('no acceptance-summary.json in the acceptance output: run pnpm test:acceptance first');
-const summary = parseStrictJson(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0] };
+const summary = parseStrictJson(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0]; producingCommit?: string; serviceTotals?: string };
 checkSummary(summary.summary);
 const log = values['acceptance-log'];
 if (!log || !existsSync(log)) throw new Error('missing acceptance transcript');
 const transcript = scrubOutput(readFileSync(log, 'utf8'), repoRoot);
 checkLog(transcript);
-const commitHeaders = transcript.split(/\r?\n/).filter(line => line.startsWith('producing commit: '));
-const timeHeaders = transcript.split(/\r?\n/).filter(line => line.startsWith('run started: '));
-const producingCommit = commitHeaders[0]?.slice('producing commit: '.length);
+const { producingCommit, serviceTotals } = summary;
+const lines = transcript.trimEnd().split(/\r?\n/);
+if (typeof producingCommit !== 'string' || !/^[0-9a-f]{40}$/.test(producingCommit) ||
+    lines.filter(line => line.startsWith('producing commit: ')).join('\n') !== 'producing commit: ' + producingCommit ||
+    spawnSync('git', ['merge-base', '--is-ancestor', producingCommit, 'HEAD'], { cwd: repoRoot }).status !== 0) {
+  throw new Error('invalid frozen producing commit');
+}
+if (lines.at(-2) !== 'service tests: ' + serviceTotals) throw new Error('invalid frozen service count');
+const timeHeaders = lines.filter(line => line.startsWith('run started: '));
 const runStartedAt = timeHeaders[0]?.slice('run started: '.length);
-if (commitHeaders.length !== 1 || !producingCommit || !isGitObjectId(producingCommit) ||
-    timeHeaders.length !== 1 || !runStartedAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(runStartedAt) ||
+if (timeHeaders.length !== 1 || !runStartedAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(runStartedAt) ||
     !Number.isFinite(Date.parse(runStartedAt))) throw new Error('missing or invalid run identity');
 const acceptanceRun = { producingCommit, runStartedAt };
 const current = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
@@ -177,7 +182,7 @@ function fill() {
 }
 
 function writeIndex(frozen?: { directory: string; note?: string }): void {
-  const index = { ...NETWORK, ...acceptanceRun, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
+  const index = { ...NETWORK, ...acceptanceRun, serviceTotals, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
     files, missing: optionalEvidence, ...(frozen ? { frozenSets: [frozen] } : {}) };
   const target = join(staged, 'INDEX.json');
   writeFileSync(target, JSON.stringify(index, null, 2) + '\n');
