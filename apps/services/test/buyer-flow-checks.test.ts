@@ -352,8 +352,15 @@ test('the outcome holds no key of any party, bare or 0x-prefixed', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const { orderId } = w.newOrder();
-  const text = JSON.stringify(await runOrder(depsFor(), orderId as Hex)).toLowerCase();
-  for (const [party, key] of Object.entries(w.keys)) assert.ok(!text.includes(key.slice(2).toLowerCase()), `the ${party} key is in the outcome`);
+  const out = await runOrder(depsFor(), orderId as Hex);
+  // The full outcome, with its audit bundle, is the one scanned; a refusal outcome would pass vacuously.
+  assert.equal(out.outcome, 'SETTLEABLE');
+  const text = JSON.stringify(out).toLowerCase();
+  const parties = Object.entries(w.keys);
+  assert.deepEqual(parties.map(([p]) => p).sort(), ['alpha', 'bank', 'beta', 'buyer', 'release']);
+  for (const [party, key] of parties) {
+    assert.ok(!text.includes(key.slice(2).toLowerCase()), `the ${party} key is in the outcome`);
+  }
 });
 
 test('a mandate answer with a non-200 status is refused by its status even when its body is a valid mandate; no quote asked', async () => {
