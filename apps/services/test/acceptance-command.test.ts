@@ -126,3 +126,19 @@ test('cleanup removes the exact image built before startup failed', () => {
   assert.deepEqual(calls.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args),
     [['image', 'rm', built.image]], 'removed the built tag');
 });
+
+test('cleanup preserves an image that existed before the run', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'prior-image-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const prior = join(dir, 'prior');
+  writeFileSync(prior, 'present');
+  const calls = join(dir, 'calls');
+  const result = spawnSync(process.execPath, ['--import', join(import.meta.dirname, 'acceptance-stack-stub.mjs'),
+    join(import.meta.dirname, '../scripts/acceptance.ts'), '--partial', '--stages', 'containers', '--out', join(dir, 'out')],
+    { encoding: 'utf8', env: { ...process.env, STUB_COMMANDS: calls, STUB_PRIOR_IMAGE: prior, STUB_BUILT: 'no' } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /docker compose up -d --wait exited 1/, 'did not reach stack startup');
+  const commands = readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line).args.join(' '));
+  assert.ok(commands.includes('compose down -v'), 'did not reach cleanup');
+  assert.ok(existsSync(prior), 'cleanup removed a pre-existing image');
+});
