@@ -206,6 +206,34 @@ test('local signing 1,000 ms slow against a 250 ms deadline: ChainBehindResult a
   }
 });
 
+test('a node that answers eth_sendRawTransaction with a hash other than the signed transaction\'s: refused by a fixed message, the answer never printed, and no receipt asked for it', { timeout: 20_000 }, async () => {
+  const MARKER = `0x${'ab'.repeat(32)}`;
+  let sent = '';
+  const n = await node((method, params) => {
+    if (method === 'eth_chainId') return hex(manifest.chainId);
+    if (method === 'eth_getBlockByNumber') return block(hashOf('a'));
+    if (method === 'eth_call') return '0x';
+    if (method === 'eth_estimateGas') return '0x30000';
+    if (method === 'eth_getTransactionCount') return '0x0';
+    if (method === 'eth_maxPriorityFeePerGas' || method === 'eth_gasPrice') return '0x1';
+    if (method === 'eth_sendRawTransaction') {
+      sent = params[0] as string;
+      return MARKER;
+    }
+    return undefined;
+  });
+  try {
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, account: privateKeyToAccount(generatePrivateKey()), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 } }),
+      (err: unknown) => err instanceof Error && err.message === 'the node answered the broadcast with a hash other than the signed transaction\'s' && !err.message.includes(MARKER.slice(2, 18)),
+    );
+    assert.notEqual(sent, '', 'nothing was broadcast');
+    assert.deepEqual(n.calls.map((c) => c.method).filter((m) => m === 'eth_getTransactionReceipt' || m === 'eth_getTransactionByHash'), []);
+  } finally {
+    n.server.close();
+  }
+});
+
 /** A node holding one receipt at block 16; the block's hash is `hashes[i]` on its i-th read (the last one repeats). */
 function receiptNode(hashes: string[]) {
   let reads = 0;
