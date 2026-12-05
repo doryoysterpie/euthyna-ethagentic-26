@@ -11,7 +11,7 @@ import { after, before, test } from 'node:test';
 import type { Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { localDevAccount } from '../src/chain/contracts.ts';
+import { localDevKey } from '../src/chain/contracts.ts';
 import { settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -54,7 +54,7 @@ before(async () => {
   );
   if (out.outcome !== 'SETTLEABLE') throw new Error(`expected a settleable order, got ${out.outcome}`);
   await chain.alignBlockTime(w.clock);
-  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle: out.bundle });
+  const s = await settle({ rpcUrl: chain.rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle: out.bundle });
   blockNumber = s.blockNumber;
 
   dir = mkdtempSync(join(tmpdir(), 'outage-'));

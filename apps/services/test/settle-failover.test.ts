@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { createPublicClient, http, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { localDevAccount } from '../src/chain/contracts.ts';
+import { localDevKey } from '../src/chain/contracts.ts';
 import { readBack, settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
@@ -57,7 +57,7 @@ test('endpoints 1 and 2 down: the relayer settles and reads back through endpoin
   const before = sw.view();
   const paidBefore = await chain.balanceOf(w.pinned.providers.beta.payout);
   await chain.alignBlockTime(w.clock);
-  const s = await settle({ rpcUrl: sw.urls, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle });
+  const s = await settle({ rpcUrl: sw.urls, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle });
   const r = await readBack({ rpcUrl: sw.urls, manifest: chain.manifest!, vaultAbi, bundle, txHash: s.txHash });
   const after = sw.view();
   assert.equal(r.settled, true);
@@ -77,7 +77,7 @@ test('all three endpoints down: settlement fails, nothing reaches the chain and 
   const before = sw.view();
   const paidBefore = await chain.balanceOf(w.pinned.providers.beta.payout);
   await chain.alignBlockTime(w.clock);
-  await assert.rejects(settle({ rpcUrl: sw.urls, manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle }));
+  await assert.rejects(settle({ rpcUrl: sw.urls, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle }));
   const after = sw.view();
   assert.deepEqual(after.map((e, i) => e.forwarded - before[i]!.forwarded), [0, 0, 0]);
   assert.ok(after.every((e, i) => e.received > before[i]!.received), 'each endpoint was tried');
@@ -89,7 +89,7 @@ test('all three endpoints down: settlement fails, nothing reaches the chain and 
 test('more than three RPC URLs are refused before anything is sent', async () => {
   const { bundle } = await buy();
   await assert.rejects(
-    settle({ rpcUrl: [...sw.urls, chain.rpcUrl], manifest: chain.manifest!, vaultAbi, account: localDevAccount(31337), bundle }),
+    settle({ rpcUrl: [...sw.urls, chain.rpcUrl], manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle }),
     /one to three RPC URLs/,
   );
 });
