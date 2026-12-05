@@ -183,7 +183,8 @@ export async function waitForChainTime(
     if (timestamp >= notBefore) return timestamp;
     const remaining = deadline - monotonicMs();
     if (remaining <= 0) throw new ChainBehindResult(behind);
-    await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
+    const wake = monotonicMs() + Math.min(pollMs, remaining);
+    await new Promise<void>((r) => { atDeadline(wake, r); });
   }
 }
 
