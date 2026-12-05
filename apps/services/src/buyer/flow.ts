@@ -13,7 +13,8 @@ import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
 import { checkBankStatus, checkMandate, checkQuote, checkRelease, checkResult, checkStorableTime, eligible, releaseContext, type Quoted } from './checks.ts';
 import { readStoredRelease, storeRelease } from './release-store.ts';
-import { chooseQuote } from './rule.ts';
+import { decideWithModel, FALLBACK_BADGE, type ModelOutcome, type QuoteProposer } from './model.ts';
+import { chooseQuote, type Decision } from './rule.ts';
 
 // The buyer's side of one order: fetch the mandate, collect a quote from each provider, choose by
 // the rule, sign the acceptance and the release request, release, verify with the winner, forward
@@ -44,6 +45,9 @@ export interface BuyerDeps {
   readonly providerUrls: Readonly<Record<ProviderName, string>>;
   /** The buyer's own store (release-store.ts). */
   readonly store: DatabaseSync;
+  readonly proposer?: QuoteProposer;
+  readonly modelTimeoutMs?: number;
+  readonly log?: (line: string) => void;
 }
 
 type Opening = { requiredFields: FieldName[]; quoteFieldsSalt: Hex };
@@ -53,6 +57,13 @@ interface StoredContext {
   winner: ProviderName;
   openings: Record<ProviderName, Opening>;
   decisionRationale: string;
+  decision?: DecisionSource;
+}
+
+interface DecisionSource {
+  source: 'model' | 'rule';
+  model?: ModelOutcome;
+  detail?: string;
 }
 
 type Wire = { message: Record<string, unknown>; signature: Hex };
@@ -76,6 +87,7 @@ export interface WireAuditBundle {
   };
   domain: { name: string; version: string; chainId: number; verifyingContract: string };
   decisionRationale: string;
+  decision?: DecisionSource;
 }
 
 export interface RunOptions {
@@ -96,7 +108,7 @@ export interface Refusal {
 export type BuyerOutcome = (
   | { outcome: 'SETTLEABLE'; winner: ProviderName; bankStatus: string; bundle: WireAuditBundle; refusal?: Refusal }
   | { outcome: 'NO_ELIGIBLE_PROVIDER'; decisionRationale: string; outboundBefore: number; outboundAfter: number }
-) & { responses?: string[] };
+) & { responses?: string[]; decision: DecisionSource };
 
 export class BuyerError extends Error {}
 
@@ -187,24 +199,39 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
     // Step 4: a quote that is not eligible because it pays an address other than its pinned payout,
     // or has expired, is set aside; the rule picks the lowest-fee compliant quote among the rest,
     // and states why it rejects one over the fee cap or asking a field the mandate does not allow.
-    const now = deps.clock.nowSeconds();
+    const terms = { maxFee: m.mandate.message.maxFee, allowedFields: m.allowedFields };
+    const presented = PROVIDERS.map((provider) => ({
+      provider, quoteHash: digestOf(domain, 'QuoteEnvelope', fresh[provider].quote.message),
+      fee: fresh[provider].quote.message.fee, requiredFields: fresh[provider].requiredFields,
+    }));
     const setAside: string[] = [];
-    const open = PROVIDERS.filter((p) => {
-      if (eligible(pinned, m, fresh[p], now)) return true;
-      const q = fresh[p].quote.message;
-      if (q.payoutRecipient !== pinned.providers[p].payout) setAside.push(`${p}: rejected, payout address is not the pinned one`);
-      else if (now > q.quoteExpiry) setAside.push(`${p}: rejected, quote expired`);
-      else return true;
-      return false;
-    });
-    const decision = chooseQuote(
-      { maxFee: m.mandate.message.maxFee, allowedFields: m.allowedFields },
-      open.map((p) => ({ provider: p, fee: fresh[p].quote.message.fee, requiredFields: fresh[p].requiredFields })),
-    );
+    function available() {
+      const now = deps.clock.nowSeconds();
+      setAside.length = 0;
+      return presented.filter(({ provider }) => {
+        if (eligible(pinned, m, fresh[provider], now)) return true;
+        const q = fresh[provider].quote.message;
+        if (q.payoutRecipient !== pinned.providers[provider].payout) setAside.push(`${provider}: rejected, payout address is not the pinned one`);
+        else if (now > q.quoteExpiry) setAside.push(`${provider}: rejected, quote expired`);
+        else return true;
+        return false;
+      });
+    }
+
+    let decision: Decision<ProviderName>;
+    let source: DecisionSource = { source: 'rule' };
+    if (deps.proposer) {
+      const d = await decideWithModel(deps.proposer, { orderId, ...terms, quotes: presented }, deps.modelTimeoutMs, available);
+      decision = d;
+      source = { source: d.source, model: d.model, ...(d.detail === undefined ? {} : { detail: d.detail }) };
+      if (d.model === 'timeout' || d.model === 'malformed') (deps.log ?? console.error)(FALLBACK_BADGE);
+    } else {
+      decision = chooseQuote(terms, available());
+    }
     const decisionRationale = [...setAside, decision.rationale].join('; ');
     if (decision.winner === undefined) {
       // Nothing is accepted or released; the outbound counter is read on either side to show it.
-      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, outboundBefore: outboundBeforeQuotes, outboundAfter: await outboundCount(), ...kept };
+      return { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale, decision: source, outboundBefore: outboundBeforeQuotes, outboundAfter: await outboundCount(), ...kept };
     }
     const chosen = decision.winner.provider;
     const won = fresh[chosen];
@@ -253,7 +280,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
     // The compliant body is stored, with its context, before it is sent.
     const body = JSON.stringify(releaseBody(won.requiredFields));
     const context: StoredContext = {
-      winner: chosen,
+      winner: chosen, decision: source,
       openings: { alpha: { requiredFields: fresh.alpha.requiredFields, quoteFieldsSalt: fresh.alpha.quoteFieldsSalt }, beta: { requiredFields: fresh.beta.requiredFields, quoteFieldsSalt: fresh.beta.quoteFieldsSalt } },
       decisionRationale,
     };
@@ -312,6 +339,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex, options: RunOption
     },
     domain: { name: domain.name, version: domain.version, chainId: Number(domain.chainId), verifyingContract: domain.verifyingContract },
     decisionRationale: context.decisionRationale,
+    decision: context.decision ?? { source: 'rule' },
   };
-  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle, ...(firstRefusal ? { refusal: firstRefusal } : {}), ...kept };
+  return { outcome: 'SETTLEABLE', winner: ctx.winner, bankStatus, bundle, decision: bundle.decision!, ...(firstRefusal ? { refusal: firstRefusal } : {}), ...kept };
 }
