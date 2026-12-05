@@ -40,14 +40,23 @@ def category(line):
 
 
 def main(revisions):
+    identity_range = None
+    if revisions[:1] == ["--identity-range"]:
+        if len(revisions) < 3 or revisions[1].startswith("-"):
+            raise ValueError("supply an identity range and a content range")
+        identity_range, revisions = revisions[1], revisions[2:]
     if not revisions or any(arg.startswith("-") and arg != "--not" for arg in revisions):
         raise ValueError("supply a commit range")
     commits = subprocess.check_output(["git", "rev-list", *revisions, "--"], stderr=subprocess.DEVNULL).splitlines()
+    identity_refs = [identity_range] if identity_range is not None else ["--not", "--remotes=origin", "--not", *revisions]
+    identities = set(subprocess.check_output(["git", "rev-list", *identity_refs, "--"], stderr=subprocess.DEVNULL).splitlines())
+    if not identities.issubset(commits):
+        raise ValueError("identity range is outside content range")
     for commit in commits:
         header = subprocess.check_output(["git", "show", "-s", "--format=%ae%x00%ce%x00%B", commit, "--"])
         author, committer, message = header.split(b"\0", 2)
         for role, address in (("author", author), ("committer", committer)):
-            if not noreply(address):
+            if commit in identities and not noreply(address):
                 print("leak-scan: " + role + " email must use GitHub noreply", file=sys.stderr)
                 return 1
         hit = category(message)
@@ -55,7 +64,7 @@ def main(revisions):
             print("leak-scan: commit message contains " + hit, file=sys.stderr)
             return 1
         with subprocess.Popen(["git", "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
-                               "--text", "--diff-merges=first-parent", "--root", "--format=", "-U0", commit, "--"],
+                               "--text", "--diff-filter=d", "--diff-merges=first-parent", "--root", "--format=", "-U0", commit, "--"],
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as diff:
             in_hunk = False
             hit = None

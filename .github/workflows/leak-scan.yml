@@ -19,7 +19,8 @@ jobs:
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if [[ -n "$BASE" ]]; then
-            scripts/leak-scan "$BASE..$TIP"
+            base=$(git merge-base origin/main "$BASE")
+            scripts/leak-scan --identity-range "$BASE..$TIP" "$base..$TIP"
           elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
             scripts/leak-scan "$BEFORE..$TIP"
           elif base=$(git merge-base origin/main "$TIP"); then

@@ -90,6 +90,37 @@ class ScanTests(unittest.TestCase):
                 result = self.scan("HEAD^!")
                 self.assertEqual(result.stderr.strip(), "leak-scan: " + role + " email must use GitHub noreply")
 
+    def rebased_push(self, bad_local_author=False):
+        self.git("init", "--bare", "-q", "remote.git")
+        self.git("remote", "add", "origin", str(self.repo / "remote.git"))
+        self.git("push", "-q", "origin", "HEAD:refs/heads/topic")
+        self.git("checkout", "-qb", "upstream")
+        address = "fixture" + "@" + "example.org"
+        self.git("commit", "--allow-empty", "-qm", "Update base", "--author", f"Fixture <{address}>")
+        self.git("push", "-q", "origin", "upstream")
+        self.git("checkout", "-qb", "topic", self.first)
+        author = ["--author", f"Fixture <{address}>"] if bad_local_author else []
+        self.git("commit", "--allow-empty", "-qm", "Update topic", *author)
+        self.git("rebase", "origin/upstream")
+        (self.repo / "scripts").mkdir()
+        for name in ("leak-scan", "privacy-rules.json"):
+            shutil.copy(ROOT / "scripts" / name, self.repo / "scripts")
+        self.git("config", "core.hooksPath", str(ROOT / ".githooks"))
+        result = subprocess.run(["git", "push", "origin", "topic"], cwd=self.repo, capture_output=True, text=True)
+        return result, self.git("ls-remote", "origin", "refs/heads/topic").split()[0]
+
+    def test_rebased_push_accepts_published_author(self):
+        result, published = self.rebased_push()
+        self.assertEqual(result.returncode, 0, "published author refused")
+        self.assertIn("leak-scan: checked 2 commits", result.stdout + result.stderr)
+        self.assertEqual(published, self.git("rev-parse", "topic"))
+
+    def test_rebased_push_refuses_unpublished_author(self):
+        result, published = self.rebased_push(bad_local_author=True)
+        self.assertNotEqual(result.returncode, 0, "unpublished author accepted")
+        self.assertIn("leak-scan: author email must use GitHub noreply", result.stderr)
+        self.assertEqual(published, self.first)
+
     def test_root_diff(self):
         self.git("config", "log.showRoot", "false")
         self.git("checkout", "--orphan", "root-check")
@@ -104,18 +135,39 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(self.scan("HEAD^!").returncode, 1, "renamed payload accepted")
 
     def test_workflow_checks_tip_on_new_main(self):
-        source = (ROOT / ".github/workflows/leak-scan.yml").read_text()
-        step = source.split("name: Check every commit", 1)[1].split("run: |", 1)[1].split("      - ", 1)[0]
         self.git("checkout", "-q", "-B", "main")
         tip = self.commit(MAC)
         self.git("update-ref", "refs/remotes/origin/main", tip)
+        result = self.workflow(tip)
+        self.assertEqual(result.returncode, 1, "workflow accepted an unscanned tip")
+        self.assertIn("leak-scan: added line contains home directory", result.stderr)
+
+    def workflow(self, tip, base=""):
+        source = (ROOT / ".github/workflows/leak-scan.yml").read_text()
+        step = source.split("name: Check every commit", 1)[1].split("run: |", 1)[1].split("      - ", 1)[0]
         (self.repo / "scripts").mkdir()
         for f in ["leak-scan", "privacy-rules.json"]:
             if (ROOT / "scripts" / f).exists():
                 shutil.copy(ROOT / "scripts" / f, self.repo / "scripts")
-        result = subprocess.run(["bash", "-eu", "-c", textwrap.dedent(step)], cwd=self.repo, capture_output=True, text=True,
-                                env={**os.environ, "TIP":tip, "BASE":"", "BEFORE":"0"*40})
-        self.assertEqual(result.returncode, 1, "workflow accepted an unscanned tip")
+        return subprocess.run(["bash", "-eu", "-c", textwrap.dedent(step)], cwd=self.repo, capture_output=True, text=True,
+                                env={**os.environ, "TIP":tip, "BASE":base, "BEFORE":"0"*40})
+
+    def test_pr_checks_identity_even_if_head_is_published(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.first)
+        address = "fixture" + "@" + "example.org"
+        self.git("commit", "--allow-empty", "-qm", "Update topic", "--author", f"Fixture <{address}>")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/topic", tip)
+        result = self.workflow(tip, self.first)
+        self.assertEqual(result.returncode, 1, "published PR author accepted")
+        self.assertIn("leak-scan: author email must use GitHub noreply", result.stderr)
+
+    def test_pr_scans_lines_below_pr_base(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.first)
+        base = self.commit(MAC)
+        self.git("update-ref", "refs/remotes/origin/base", base)
+        result = self.workflow(self.commit("clean again"), base)
+        self.assertEqual(result.returncode, 1, "published content skipped")
         self.assertIn("leak-scan: added line contains home directory", result.stderr)
 
     def test_push_workflow_accepts_all_branches(self):
