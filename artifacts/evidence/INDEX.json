@@ -213,7 +213,7 @@
   "missing": [
     {
       "file": "deployment-manifest.sepolia.json",
-      "reason": "filled by the Sepolia run"
+      "reason": "indexed separately in sepolia/manifest.json"
     },
     {
       "file": "order2-forbidden-field-refusal.json",
