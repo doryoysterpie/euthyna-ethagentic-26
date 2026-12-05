@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { mandateView, readOrder } from './orders.ts';
 import { handleRelease, type HttpResult, type ReleaseDeps } from './release.ts';
 import { handleResult } from './status.ts';
-import { readStatement } from '../store.ts';
+import { readStatement, StoredRecordError } from '../store.ts';
 
 // HTTP surface of vault-release. Orders are never created over HTTP: bankctl runs inside the container.
 
@@ -18,6 +18,13 @@ export function vaultApp(deps: ReleaseDeps): Hono {
       return undefined;
     }
   };
+
+  // A stored row outside the record parser's bounds is never served: every route answers it with
+  // this fixed code, and the row is not quoted.
+  app.onError((err, c) => {
+    if (err instanceof StoredRecordError) return c.json({ code: 'STORE_RECORD_INVALID' }, 500);
+    throw err;
+  });
 
   app.get('/health', (c) => c.json({ service: 'vault-release', ok: true }));
 

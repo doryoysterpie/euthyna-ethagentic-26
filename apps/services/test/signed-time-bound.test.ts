@@ -11,7 +11,8 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { MAX_SECONDS, manualClock } from '../src/clock.ts';
-import { IntegerRangeError, signedToWire, WireError } from '../src/records/wire.ts';
+import { IntegerRangeError, signedToWire } from '../src/records/wire.ts';
+import { StoredRecordError } from '../src/store.ts';
 import { createOrder, parseBankPolicy, parseInvoice, readOrder } from '../src/vault/orders.ts';
 import { ALLOWED, fixture, startWorld, storeChange } from './world.ts';
 
@@ -90,5 +91,5 @@ test('a stored Mandate whose expiry is MAX_SECONDS + 1 is refused when the order
   const stored = JSON.parse(row.mandate_json) as { message: Record<string, unknown>; signature: string };
   const message = { ...stored.message, expiry: (MAX_SECONDS + 1n).toString() };
   w.vaultDb.prepare('UPDATE mandates SET mandate_json = ? WHERE order_id = ?').run(JSON.stringify({ ...stored, message }), orderId);
-  assert.throws(() => readOrder(w.vaultDb, orderId), (err: unknown) => err instanceof WireError && err.message === 'Mandate.expiry: out of range');
+  assert.throws(() => readOrder(w.vaultDb, orderId), (err: unknown) => err instanceof StoredRecordError && err.message === 'a stored record is outside the shape or bounds of its type');
 });

@@ -18,7 +18,9 @@ import { MAX_SECONDS } from '../src/clock.ts';
 import { providerApp } from '../src/provider/app.ts';
 import { findOrCreateDelivery, findOrCreateResult, migrateProviderStore, readDelivery, readQuote, readResult, saveQuote } from '../src/provider/store.ts';
 import { openStore, StoredRecordError } from '../src/store.ts';
+import { readOrder } from '../src/vault/orders.ts';
 import { signedRecordJson } from './order-fixture.ts';
+import { startWorld } from './world.ts';
 
 const NEAR = MAX_SECONDS - 10n;
 const KEY = generatePrivateKey();
@@ -118,4 +120,45 @@ test('a stored context that is not the stored shape is refused when read', () =>
   db.prepare('INSERT INTO releases (order_id, provider, body) VALUES (?, ?, ?)').run(ID, 'alpha', releaseBody(oldIssuer('Mandate', 'mandate', {})));
   db.prepare('INSERT INTO release_context (order_id, context) VALUES (?, ?)').run(ID, JSON.stringify({ winner: MARKER }));
   assert.throws(() => readStoredRelease(db, ID), (err: unknown) => fixed(err) && !(err as Error).message.includes(MARKER));
+});
+
+test('the vault: a mandate signed at MAX_SECONDS - 10 with a 3600-second TTL, already stored, is refused when read, and GET /orders/:id/mandate answers 500 STORE_RECORD_INVALID', async () => {
+  const w = await startWorld();
+  try {
+    const { orderId } = w.newOrder();
+    w.vaultDb.prepare('UPDATE mandates SET mandate_json = ? WHERE order_id = ?').run(mandateJson, orderId);
+    assert.throws(() => readOrder(w.vaultDb, orderId), fixed);
+    const r = await w.call(`${w.urls.vault}/orders/${orderId}/mandate`, 'GET');
+    assert.deepEqual({ status: r.status, text: r.text }, { status: 500, text: '{"code":"STORE_RECORD_INVALID"}' });
+  } finally {
+    w.close();
+  }
+});
+
+test('the vault: a stored allowed-field opening that is not the stored shape is refused when read, quoting nothing', async () => {
+  const w = await startWorld();
+  try {
+    const { orderId } = w.newOrder();
+    w.vaultDb.prepare('UPDATE mandates SET allowed_fields = ? WHERE order_id = ?').run(JSON.stringify({ names: [MARKER] }), orderId);
+    assert.throws(() => readOrder(w.vaultDb, orderId), (err: unknown) => fixed(err) && !(err as Error).message.includes(MARKER));
+  } finally {
+    w.close();
+  }
+});
+
+test('the vault: a stored receipt with releasedAt 2^63 is refused when POST /orders/:id/result reads it: 500 STORE_RECORD_INVALID and no status recorded', async () => {
+  const w = await startWorld();
+  try {
+    const { orderId } = w.newOrder();
+    w.vaultDb
+      .prepare(`INSERT INTO reservations (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id, names_json, agreed_fee, authorized_at, state, ack_json, receipt_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DELIVERED', ?, ?)`)
+      .run(orderId, ID, ID, w.pinned.providers.alpha.signer, ID, '["vendor_id"]', '3000000', 1, oldIssuer('DeliveryAck', 'deliveryAck', {}), oldIssuer('ReleaseReceipt', 'releaseReceipt', { releasedAt: 1n << 63n }));
+    const result = JSON.parse(oldIssuer('VerificationResult', 'result', {})) as unknown;
+    const r = await w.call(`${w.urls.vault}/orders/${orderId}/result`, 'POST', { result, opening: { verdictCode: 1, resultOutcomeSalt: ID } });
+    assert.deepEqual({ status: r.status, text: r.text }, { status: 500, text: '{"code":"STORE_RECORD_INVALID"}' });
+    assert.equal(Number((w.vaultDb.prepare('SELECT COUNT(*) AS n FROM payables_status').get() as { n: number }).n), 0);
+  } finally {
+    w.close();
+  }
 });

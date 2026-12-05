@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
-import { readStatement, writeTransaction } from '../store.ts';
+import { readStatement, StoredRecordError, storedJson, writeTransaction } from '../store.ts';
 
 // One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
 // transaction on a table whose primary key is order_id; no network call happens inside it.
@@ -59,6 +59,12 @@ interface RawRow {
   receipt_json: string | null;
 }
 
+function storedNames(text: string): string[] {
+  const names = storedJson(text);
+  if (!Array.isArray(names) || !names.every((n) => typeof n === 'string')) throw new StoredRecordError();
+  return names as string[];
+}
+
 function toRow(raw: RawRow): ReservationRow {
   return {
     orderId: raw.order_id as Hex,
@@ -66,7 +72,7 @@ function toRow(raw: RawRow): ReservationRow {
     releaseRequestHash: raw.release_request_hash as Hex,
     providerSigner: raw.provider_signer as Hex,
     deliveryId: raw.delivery_id as Hex,
-    names: JSON.parse(raw.names_json) as string[],
+    names: storedNames(raw.names_json),
     agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),
     authorizedAt: raw.authorized_at,
     state: raw.state === 'DELIVERED' ? 'DELIVERED' : 'RESERVED',
