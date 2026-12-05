@@ -23,6 +23,7 @@ export const { values } = parseArgs({
 export const stages = new Set(values.stages.split(','));
 const fullStages = ['foundry', 'services', 'containers', 'outage'];
 if ([...stages].some(stage => !fullStages.includes(stage))) throw new Error('unknown acceptance stage');
+if (stages.has('outage') && !stages.has('containers')) throw new Error('the outage stage needs the containers stage');
 if (stages.size < fullStages.length && !values.partial) {
   console.error('use --partial with a stage subset');
   process.exit(1);
@@ -542,8 +543,29 @@ const containerParts: Partial<Record<Case, string[]>> = {
     "each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset"
   ]
 };
+const outageParts: Partial<Record<Case, string[]>> = {
+  "E12-runner": [
+    "order1 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+    "order4 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+    "endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls"
+  ],
+  "E12-failover": [
+    "order1: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires",
+    "order4: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires"
+  ],
+  "E12-unconfirmed": [
+    "order1: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires",
+    "order4: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires"
+  ],
+  "E12-cached": [
+    "order1: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires",
+    "order4: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires"
+  ]
+};
+
 export function requiredParts(c: Case): RequiredPart[] {
   const required = (containerParts[c] ?? []).map(part => ({ stage: 'containers', part }));
+  for (const part of outageParts[c] ?? []) required.push({ stage: 'outage', part });
   for (const name of SERVICE_TESTS[c] ?? []) required.push({ stage: 'services', part: `test "${name}"` });
   if (FOUNDRY[c]) required.push({ stage: 'foundry', part: `forge ${FOUNDRY[c]}` });
   if (c === 'T6') required.push({ stage: 'foundry', part: 'contract test command' });

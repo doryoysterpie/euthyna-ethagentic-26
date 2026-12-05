@@ -33,8 +33,6 @@ import { coverageGaps } from './coverage-gaps.ts';
 import { caseStatus, completed } from './acceptance-parts.ts';
 import { CASES, NOT_COVERED, outDir, requiredParts, runStages, stages, values } from './acceptance-stages.ts';
 
-if (stages.has('outage') && !stages.has('containers')) throw new Error('the outage stage needs the containers stage');
-if ([...stages].some((stage) => !['foundry', 'services', 'containers', 'outage'].includes(stage))) throw new Error('unknown acceptance stage');
 mkdirSync(outDir, { recursive: true });
 const { parts, serviceTotals } = await runStages();
 const summary = CASES.map((c) => {
