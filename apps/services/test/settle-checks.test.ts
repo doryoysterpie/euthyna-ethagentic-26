@@ -87,7 +87,9 @@ test('a wall clock that steps 800 ms backward at the first block read: the wait 
   // Every read before the 100 ms deadline finds the chain behind; a read after it would find it caught up.
   const wall = Date.now;
   t.after(() => { Date.now = wall; });
+  // The test sets the deadline itself, so each read is compared with the instant the wait uses.
   const started = monotonicMs();
+  const deadline = started + 100;
   const reads: number[] = [];
   const pub = {
     getBlock: async () => {
@@ -100,7 +102,7 @@ test('a wall clock that steps 800 ms backward at the first block read: the wait 
       return { timestamp: at >= 100 ? 100n : 10n };
     },
   };
-  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 20 }), (err: unknown) => err instanceof ChainBehindResult);
-  assert.ok(monotonicMs() - started >= 100, 'the wait gave up before its deadline');
+  await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 100, pollMs: 20, deadline }), (err: unknown) => err instanceof ChainBehindResult);
+  assert.ok(monotonicMs() >= deadline, 'the wait gave up before its deadline');
   assert.ok(reads.length >= 1 && reads.every((at) => at < 100), `a block read started ${reads.map((at) => Math.round(at)).join(', ')} ms after the wait began`);
 });
