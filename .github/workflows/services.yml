@@ -52,5 +52,7 @@ jobs:
             git -c user.name=ci -c user.email=ci@localhost merge --no-commit --no-ff "$runner"
             pnpm install --frozen-lockfile
           fi
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: packages/verifier
       - name: Run the non-Docker acceptance stages
         run: node apps/services/scripts/ci-acceptance.ts
