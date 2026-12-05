@@ -26,6 +26,13 @@ if (command !== 'set-policy' && command !== 'show-policy' && command !== 'check-
   console.error('usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
   process.exit(2);
 }
+const orderId = (process.argv[3] ?? '').toLowerCase();
+if (command === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) {
+  console.error('providerctl: deliveries needs an order id');
+  process.exit(1);
+}
+const db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
+migrateProviderStore(db);
 
 /**
  * Standard input read by parseStrictJson. A refusal is a fixed message naming the kind of fault (a
@@ -47,8 +54,6 @@ try {
   const policy = command === 'set-policy' ? stdinJson() : undefined;
   const now = command === 'set-policy' ? clockFromEnv().nowSeconds() : undefined;
   if (command === 'set-policy') parseQuotePolicy(policy, now);
-  const orderId = (process.argv[3] ?? '').toLowerCase();
-  if (command === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) throw new Error('deliveries needs an order id');
   db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
   migrateProviderStore(db);
   switch (command) {
