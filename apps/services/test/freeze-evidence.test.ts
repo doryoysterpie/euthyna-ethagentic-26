@@ -239,8 +239,43 @@ test('a short index write cannot replace the published directory', t => {
     fs.writeFileSync = (file, data, ...args) => write(file, path.basename(file) === 'INDEX.json' ? '' : data, ...args);`);
   const run = freeze(s, env);
   assert.equal(run.status, 1, 'empty index published');
-  assert.ok(run.stderr.includes('incomplete evidence index'), 'index failure not identified');
+  assert.match(run.stderr, /^Error: incomplete evidence index$/m, 'index failure not identified');
   untouched(s);
+});
+
+test('a failed first publication returns the rename error and releases the lock', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  rmSync(s.to, { recursive: true });
+  const env = inject(s, `const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) === 'next') throw Error('initial publication failed');
+      return rename(from, to);
+    };`);
+  const run = freeze(s, env);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /^Error: initial publication failed$/m, 'original rename error was replaced');
+  assert.ok(!readdirSync(parent).some(name => name.endsWith('.publish-lock') || name.startsWith('.freeze-')),
+    'failed first publication left staging files');
+});
+
+test('publication succeeds when its empty staging directory has already been removed', t => {
+  const s = setUp();
+  const parent = resolve(s.to, '..');
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const env = inject(s, `const remove = fs.rmSync;
+    fs.rmSync = (name, options) => {
+      if (path.basename(name).startsWith('.freeze-')) {
+        remove(name, { recursive: true });
+        process.stderr.write('removed empty staging directory\\n');
+      }
+      return remove(name, options);
+    };`);
+  const run = freeze(s, env);
+  assert.match(run.stderr, /^removed empty staging directory$/m, 'cleanup was never reached');
+  assert.equal(run.status, 0, 'completed publication reported a cleanup failure');
+  assert.ok(readdirSync(s.to).includes('INDEX.json'), 'published index missing');
 });
 
 for (const [label, marker] of [
