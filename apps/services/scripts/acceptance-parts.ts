@@ -13,6 +13,10 @@ export function imageFor(project: string) {
   return `local-services:${project}`;
 }
 
+export function storeIsolationLine(line: string) {
+  return /^vault-release (opens its own store$|opening its own store failed$)|^buyer-agent opening \/data\/vault\/vault\.sqlite /.test(line);
+}
+
 export function keyIsolationLine(line: string) {
   return /^\S+ (holds only: |holds unexpected key names$|has no test clock offset$|sets TEST_CLOCK_OFFSET_SECONDS|has no mounted secret file$|mounted secret check failed$|holds no deployer or relayer key$|deployer or relayer key check failed$)/.test(line)
     || /^\S+: listing its key names failed or printed nothing$/.test(line);
