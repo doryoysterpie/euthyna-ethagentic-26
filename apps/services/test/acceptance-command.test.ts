@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -47,13 +47,14 @@ test('image tags distinguish simultaneous projects', async () => {
   assert.notEqual(imageFor('run-a'), imageFor('run-b'), 'project images collide');
 });
 
-test('the isolation matcher recognizes each key, clock and mount refusal', async () => {
-  const { keyIsolationLine } = await import('../scripts/acceptance-parts.ts');
-  for (const line of [
-    'buyer-agent holds unexpected key names', 'buyer-agent: listing its key names failed or printed nothing',
-    'buyer-agent sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: []',
-    'buyer-agent mounted secret check failed', 'buyer-agent deployer or relayer key check failed',
-  ]) assert.ok(keyIsolationLine(line), 'missing isolation refusal');
+test('the isolation matchers recognize the store and key checks printed by the checker', async () => {
+  const { keyIsolationLine, storeIsolationLine } = await import('../scripts/acceptance-parts.ts');
+  const script = readFileSync(new URL('../../../docker/check-isolation.sh', import.meta.url), 'utf8');
+  const messages = [...script.matchAll(/\b(?:pass|flunk) "([^"]+)"/g)].map(m => m[1]!
+    .replace(/\$svc|\$1/g, 'buyer-agent').replace('\$2', 'name').replace('\$OUT', ''));
+  const matched = (matches: (line: string) => boolean) => messages.filter(matches).length;
+  assert.equal(matched(storeIsolationLine), 4, 'store check messages');
+  assert.equal(matched(keyIsolationLine), 9, 'key, clock and mount messages');
 });
 
 test('a complete run requires every case to pass', async () => {
@@ -65,14 +66,49 @@ test('a complete run requires every case to pass', async () => {
   assert.equal(completed(['PASS', 'PASS']), true);
 });
 
-test('a successful partial run prints only a partial summary', () => {
+test('a partial run prints a partial summary and exits nonzero for incomplete cases', () => {
   const dir = mkdtempSync(join(tmpdir(), 'partial-'));
   const names = ['FeeMismatch', 'RecipientMismatch', 'OrderBindingMismatch', 'QuoteExpired', 'MandateExpired', 'OrderAlreadySettled'];
   writeFileSync(join(dir, 'forge'), ['#!/bin/sh', ...names.map(name => `echo '[PASS] test${name}()'`)].join('\n'), { mode: 0o700 });
   const r = spawnSync(process.execPath, [join(import.meta.dirname, '../scripts/acceptance.ts'), '--partial', '--stages', 'foundry', '--out', join(dir, 'out')], {
     env: { ...process.env, PATH: dir + ':' + process.env.PATH }, encoding: 'utf8',
   });
-  assert.equal(r.status, 0);
+  assert.equal(r.status, 1, 'incomplete partial run succeeded');
+  assert.match(r.stdout, /^NOT RUN/m);
+  assert.match(r.stdout, /^PARTIAL/m);
   assert.match(r.stdout, /^partial stages: foundry/m);
   assert.doesNotMatch(r.stdout, /^acceptance:/m);
+});
+
+for (const [result, status, line] of [
+  ['complete', 0, /^PASS +T1$/m],
+  ['failed', 1, /^FAIL +T1$/m],
+  ['absent', 1, /^NOT RUN +T1$/m],
+] as const) {
+  test(`the full command reports ${result} stage data and exits ${status}`, () => {
+    const out = mkdtempSync(join(tmpdir(), 'acceptance-full-'));
+    const r = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--import',
+      join(import.meta.dirname, 'acceptance-stage-stub.mjs'), join(import.meta.dirname, '../scripts/acceptance.ts'), '--out', out], {
+      encoding: 'utf8', env: { ...process.env, STUB_RESULT: result },
+    });
+    assert.match(r.stdout, line, 'expected case status');
+    assert.equal(r.status, status, 'full command exit');
+  });
+}
+
+test('cleanup removes the exact image built before startup failed', () => {
+  const out = mkdtempSync(join(tmpdir(), 'cleanup-'));
+  const log = join(out, 'commands');
+  const env: NodeJS.ProcessEnv = { ...process.env, STUB_COMMANDS: log, STUB_BUILT: 'no' };
+  delete env.EUTHYNA_IMAGE;
+  delete env.COMPOSE_PROJECT_NAME;
+  const r = spawnSync(process.execPath, ['--import', join(import.meta.dirname, 'acceptance-stack-stub.mjs'),
+    join(import.meta.dirname, '../scripts/acceptance.ts'), '--partial', '--stages', 'containers', '--out', out], { encoding: 'utf8', env });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /docker compose up -d --wait exited 1/, 'reached stack startup');
+  const calls = readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
+  const built = calls.find(c => c.args[0] === 'compose' && c.args[1] === 'build');
+  assert.match(built.image, /^local-services:acceptance-/);
+  assert.deepEqual(calls.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args),
+    [['image', 'rm', built.image]], 'removed the built tag');
 });
