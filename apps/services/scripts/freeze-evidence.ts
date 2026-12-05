@@ -98,6 +98,8 @@ if (forgeLine === undefined || !/\[PASS\]/.test(forgeLine)) throw new Error('for
 const forgeAll = spawnSync('forge', ['test', '-vv'], { cwd: contractsDir, encoding: 'utf8' });
 if (forgeAll.status !== 0) throw new Error(`forge test -vv exited ${forgeAll.status ?? 'without a status'}; nothing was frozen`);
 
+if (!forgeAll.stdout.trim()) throw new Error('forge test -vv printed no results');
+
 rmSync(to, { recursive: true, force: true });
 mkdirSync(to, { recursive: true });
 
