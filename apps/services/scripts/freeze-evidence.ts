@@ -1,4 +1,4 @@
-import { checkEvidencePrivacy, LocalIdentifierError } from './evidence-privacy.ts';
+import { checkEvidencePrivacy, LocalIdentifierError, scrubOutput } from './evidence-privacy.ts';
 import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
 // Freezes the evidence directory from a finished acceptance run on a local Anvil chain:
 //
@@ -70,7 +70,7 @@ const summary = JSON.parse(readFileSync(join(from, 'acceptance-summary.json'), '
 checkSummary(summary.summary);
 const log = values['acceptance-log'];
 if (!log || !existsSync(log)) throw new Error('missing acceptance transcript');
-const transcript = readFileSync(log, 'utf8');
+const transcript = scrubOutput(readFileSync(log, 'utf8'), repoRoot);
 checkLog(transcript);
 
 // Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
@@ -105,6 +105,7 @@ const forge = spawnSync('forge', ['test', '--match-test', 'testFixtureDigestPari
 if (forge.status !== 0) throw new Error(`forge test --match-test testFixtureDigestParity exited ${forge.status ?? 'without a status'}; nothing was frozen`);
 const forgeLine = forge.stdout.split('\n').find((l) => l.includes('testFixtureDigestParity'));
 if (forgeLine === undefined || !/\[PASS\]/.test(forgeLine)) throw new Error('forge did not report testFixtureDigestParity as passed; nothing was frozen');
+const parityResult = scrubOutput(forgeLine.trim(), repoRoot);
 const forgeAll = spawnSync('forge', ['test', '-vv'], forgeOptions);
 if (forgeAll.status !== 0) throw new Error(`forge test -vv exited ${forgeAll.status ?? 'without a status'}; nothing was frozen`);
 
@@ -143,13 +144,16 @@ function fill() {
 
   // 6. Digest agreement on the shared order fixture, checked above.
   text('digest-agreement.json', `${rel(fixturePath)}; forge test --match-test testFixtureDigestParity`,
-    `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: forgeLine.trim() } }, null, 2)}\n`);
+    `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: parityResult } }, null, 2)}\n`);
 
   // 7. Test transcripts.
-  text('forge-test-vv.txt', 'forge test -vv', forgeAll.stdout + forgeAll.stderr);
+  text('forge-test-vv.txt', 'forge test -vv', scrubOutput(forgeAll.stdout + forgeAll.stderr, repoRoot));
   text('pnpm-test-acceptance.txt', 'pnpm test:acceptance', transcript);
   copy('acceptance-summary.json', join(from, 'acceptance-summary.json'));
-  copy('check-isolation.txt', join(from, 'check-isolation.txt'));
+  const isolation = join(from, 'check-isolation.txt');
+  const isolationText = scrubOutput(readFileSync(isolation, 'utf8'), repoRoot);
+  if (!isolationText.trim()) throw new Error('empty isolation transcript');
+  text('check-isolation.txt', rel(isolation), isolationText);
   if (files.length !== requiredEvidence.length || !requiredEvidence.every(name => files.some(f => f.file === name))) {
     throw new Error('incomplete frozen file set');
   }

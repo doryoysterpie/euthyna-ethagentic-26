@@ -109,7 +109,7 @@ const containerParts: Partial<Record<Case, string[]>> = {
     "verifyctl rogue-authority-bundle.json Stage 3 FAIL with WRONG_VAULT"
   ],
   "T8a": [
-    "vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES"
+    "vault-release opens its own store; buyer-agent opening the vault store fails with EACCES"
   ],
   "T8b": [
     "order1: buyer holds no value or value salt; winner one delivery of two fields; loser nothing",
