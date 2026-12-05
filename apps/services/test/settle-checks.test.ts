@@ -9,11 +9,11 @@ import type { Hex } from 'viem';
 import type { Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, settlementChecks, waitForChainTime, type ReadBack, type SettlementExpectation } from '../src/chain/settle.ts';
 
-test('a block answer that reaches completedAt but arrives after the deadline throws ChainBehindResult', async () => {
-  const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => setTimeout(() => r({ timestamp: 100n }), 100)) };
+test('a block answer that reaches completedAt but arrives after the deadline throws ChainBehindResult at the deadline, without waiting for the answer', async () => {
+  const pub = { getBlock: () => new Promise<{ timestamp: bigint }>((r) => setTimeout(() => r({ timestamp: 100n }), 300)) };
   const started = Date.now();
   await assert.rejects(waitForChainTime(pub, 50n, { timeoutMs: 15, pollMs: 5 }), (err: unknown) => err instanceof ChainBehindResult);
-  assert.ok(Date.now() - started >= 90, 'the wait ended before the answer came');
+  assert.ok(Date.now() - started < 200, 'the wait ran past the deadline until the answer came');
 });
 
 test('a block answer that reaches completedAt within the deadline returns its timestamp', async () => {

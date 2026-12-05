@@ -10,7 +10,7 @@ import {
   type Hex,
 } from 'viem';
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
-import type { Manifest } from './manifest.ts';
+import type { ChainManifest } from './manifest.ts';
 
 // Contract ABIs and bytecode come from the Foundry build output of contracts/ (an input path),
 // so the runner never carries its own copy of the contract interface.
@@ -44,7 +44,7 @@ export interface LocalDeployRoles {
  * Deploys MockUSDC and SettlementVault on a local Anvil chain, mints 1,000 mUSDC (1_000_000_000 base
  * units) to the vault, checks the balance, and returns the manifest. Refuses any chain but 31337.
  */
-export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<Manifest> {
+export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   const account = localDevAccount(chainId);
