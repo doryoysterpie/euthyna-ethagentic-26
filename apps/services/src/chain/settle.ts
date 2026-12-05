@@ -9,6 +9,7 @@ import {
   getAddress,
   http,
   isAddressEqual,
+  keccak256,
   type Abi,
   type Account,
   type Address,
@@ -190,7 +191,12 @@ export async function settle(args: {
     stop.abort();
   }
   if (Date.now() > deadline) throw new ChainBehindResult(notReady);
-  const txHash = await pub.sendRawTransaction({ serializedTransaction });
+  // The hash is the signed transaction's own; the node's answer is compared with it and never used.
+  const txHash = keccak256(serializedTransaction);
+  const answered = await pub.sendRawTransaction({ serializedTransaction });
+  if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {
+    throw new Error("the node answered the broadcast with a hash other than the signed transaction's");
+  }
   const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
   if (receipt.status !== 'success') throw new Error(`settleOrder reverted in ${txHash}`);
   const tx = await pub.getTransaction({ hash: txHash });
