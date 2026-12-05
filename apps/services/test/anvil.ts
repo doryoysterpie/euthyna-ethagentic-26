@@ -10,7 +10,7 @@ import type { Pinned } from '../src/config.ts';
 import { deployLocal, loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 
-export const CONTRACTS_OUT = resolve(import.meta.dirname, '../../../contracts/out');
+export const CONTRACTS_OUT = process.env.CONTRACTS_OUT ?? resolve(import.meta.dirname, '../../../contracts/out');
 export const vaultAbi = loadArtifact(CONTRACTS_OUT, 'SettlementVault').abi;
 
 async function freePort(): Promise<number> {
