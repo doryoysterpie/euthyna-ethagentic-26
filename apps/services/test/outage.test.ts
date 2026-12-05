@@ -174,6 +174,11 @@ test('runnerSettled: exit 0 with a result line reporting every check and a trans
   const tx = `0x${'ab'.repeat(32)}`;
   const line = (v: object) => `starting\n${JSON.stringify({ scenario: 'order1', ...v })}\n`;
   assert.equal(runnerSettled({ status: 0, stdout: line({ ok: true, txHash: tx }) }), true);
+  const checkpoint = line({ settlementTx: tx });
+  const success = line({ ok: true, txHash: tx });
+  assert.equal(runnerSettled({ status: 0, stdout: checkpoint + success }), true, 'settled result after signing was missed');
+  assert.equal(runnerSettled({ status: 0, stdout: checkpoint }), false, 'signing alone counted as settlement');
+  assert.equal(runnerSettled({ status: 0, stdout: success + success }), false, 'duplicate results counted as one settlement');
   assert.equal(runnerSettled({ status: 1, stdout: line({ ok: true, txHash: tx }) }), false, 'a nonzero exit');
   assert.equal(runnerSettled({ status: 0, stdout: line({ ok: false, txHash: tx }) }), false, 'a failed check');
   assert.equal(runnerSettled({ status: 0, stdout: line({ ok: true }) }), false, 'no transaction');
