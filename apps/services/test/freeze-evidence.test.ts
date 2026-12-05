@@ -434,3 +434,22 @@ test('a changed replay patch refuses the freeze and keeps the previous evidence'
   assert.match(run.stderr, /replay archive differs from the committed files/);
   assert.ok(existsSync(join(s.to, 'kept.txt')), 'the previous evidence was removed');
 });
+
+for (const [fault, command, message] of [
+  ['whitespace output', "printf '  \\n'; exit 0", 'forge test -vv printed no results'],
+  ['exit 7', "echo partial; exit 7", 'forge test -vv exited 7; nothing was frozen'],
+  ['a signal', 'kill -TERM $$', 'forge test -vv exited without a status; nothing was frozen'],
+]) {
+  test('the full contract transcript refuses ' + fault, t => {
+    const s = setUp();
+    t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+    const stub = join(s.bin, 'forge');
+    const hook = 'if [ "$2" = "-vv" ]; then echo reached > "$CONTRACTS_DIR/checkpoint"; ' + command + '; fi';
+    writeFileSync(stub, readFileSync(stub, 'utf8').replace('#!/bin/sh', () => '#!/bin/sh\n' + hook));
+    const run = freeze(s);
+    assert.equal(readFileSync(join(s.contracts, 'checkpoint'), 'utf8'), 'reached\n', 'full contract run was not reached');
+    assert.equal(run.status, 1, 'incomplete contract transcript was published');
+    assert.ok(run.stderr.split('\n').includes('Error: ' + message), 'contract failure was not identified');
+    untouched(s);
+  });
+}
