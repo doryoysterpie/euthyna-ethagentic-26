@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 1226b2e..2cfa592 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -32,7 +32,7 @@ export interface Manifest {
+ function object(value: unknown, keys: readonly string[], path: string): Record<string, unknown> {
+   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(path + ': expected object')
+   // The name of an unknown key comes from the input, so the message names only the object holding it.
+-  for (const key of Object.keys(value)) if (!keys.includes(key)) throw Error(path + ': unknown key')
++  for (const key of Object.keys(value)) if (!keys.includes(key)) throw Error(path + '.' + key + ': unknown key')
+   for (const key of keys) if (!Object.hasOwn(value, key)) throw Error(path + '.' + key + ': missing key')
+   return value as Record<string, unknown>
+ }

@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 3ceedd3..79b2e13 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -168,6 +168,7 @@ export async function waitForChainTime(
+     const remaining = deadline - monotonicMs();
+     if (remaining <= 0) throw new ChainBehindResult(behind);
+     await new Promise((r) => setTimeout(r, Math.min(pollMs, remaining)));
++    if (monotonicMs() >= deadline) { await pub.getBlock({ blockTag: 'latest' }); throw new ChainBehindResult(behind); }
+   }
+ }
+ 

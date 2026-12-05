@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
+index 00f1039..418f404 100644
+--- a/apps/services/src/provider/service.ts
++++ b/apps/services/src/provider/service.ts
+@@ -101,9 +101,6 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
+     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
+   }
+   if (now !== undefined && !withinSeconds(now)) throw new Error('the clock reads outside 0..2^63 - 1');
+-  if (now !== undefined && !withinSeconds(now + BigInt(p.quoteTtlSeconds))) {
+-    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry at or below 2^63 - 1');
+-  }
+   return {
+     fee: BigInt(p.fee),
+     requiredFields: [...new Set(p.requiredFields as FieldName[])],

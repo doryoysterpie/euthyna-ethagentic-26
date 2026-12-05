@@ -1,0 +1,10 @@
+diff --git a/docker/up.sh b/docker/up.sh
+index 88ef4c2..9f055dd 100644
+--- a/docker/up.sh
++++ b/docker/up.sh
+@@ -13,5 +13,4 @@ if [ -z "${EUTHYNA_DEPLOYMENT_DIR:-}" ]; then
+   echo "stack:up refused: EUTHYNA_DEPLOYMENT_DIR is not set. Set it to the directory deploy-local printed." >&2
+   exit 1
+ fi
+-node apps/services/scripts/check-deployment.ts "$EUTHYNA_DEPLOYMENT_DIR" || exit 1
+ exec docker compose up -d --wait "$@"

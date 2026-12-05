@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index d3c6096..8a68ce5 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -81,7 +81,7 @@ try {
+     allowPositionals: true,
+     options: {
+       rpc: { type: 'string', default: 'http://127.0.0.1:8545' },
+-      deployment: { type: 'string' },
++      deployment: { type: 'string', default: '.' },
+       'contracts-out': { type: 'string', default: resolve(root, 'contracts/out') },
+       invoice: { type: 'string', default: resolve(import.meta.dirname, '../scenarios/invoice.json') },
+       out: { type: 'string', default: resolve(import.meta.dirname, '../out') },

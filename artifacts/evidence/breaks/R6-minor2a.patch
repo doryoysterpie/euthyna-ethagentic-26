@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 3ceedd3..da44e78 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -162,7 +162,7 @@ export async function waitForChainTime(
+   const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
+   for (;;) {
+     if (monotonicMs() >= deadline) throw new ChainBehindResult(behind);
+-    const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
++    const { timestamp } = await beforeDeadline(deadline, behind, new Promise<{ timestamp: bigint }>(() => undefined));
+     if (monotonicMs() > deadline) throw new ChainBehindResult(behind);
+     if (timestamp >= notBefore) return timestamp;
+     const remaining = deadline - monotonicMs();

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 3dd101c..2577254 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -116,7 +116,7 @@ export function readDelivery(db: DatabaseSync, deliveryId: string): StoredDelive
+   const row = db
+     .prepare('SELECT delivery_id, order_id, fields_json, ack_json FROM deliveries WHERE delivery_id = ?')
+     .get(deliveryId) as { delivery_id: string; order_id: string; fields_json: string; ack_json: string } | undefined;
+-  return row === undefined ? undefined : checkedDelivery(row.delivery_id, { orderId: row.order_id, fieldsJson: row.fields_json, ackJson: row.ack_json });
++  return row === undefined ? undefined : ({ deliveryId: row.delivery_id, orderId: row.order_id, fieldsJson: row.fields_json, ackJson: row.ack_json } as StoredDelivery);
+ }
+ 
+ /**

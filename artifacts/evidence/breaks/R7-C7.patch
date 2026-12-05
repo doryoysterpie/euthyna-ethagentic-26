@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
+index 547f644..9acef7a 100644
+--- a/apps/services/src/config.ts
++++ b/apps/services/src/config.ts
+@@ -64,7 +64,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
+   const chainId = Number(text);
+   const contract = env.RECORD_VERIFYING_CONTRACT;
+   if (contract === undefined) throw new Error('RECORD_VERIFYING_CONTRACT must be set');
+-  const verifyingContract = address(contract, 'RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address');
++  const verifyingContract = getAddress(contract);
+   return { name: 'SettlementVault', version: '1', chainId, verifyingContract };
+ }
+ 

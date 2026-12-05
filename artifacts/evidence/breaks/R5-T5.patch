@@ -1,0 +1,15 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index 92a3a13..281f008 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -184,10 +184,6 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
+   // Every time the body carries must be one the vault can read and store.
+   checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
+   checkStorableTime(mandate.message.expiry, 'mandate.expiry');
+-  quotes.forEach((x, i) => {
+-    checkStorableTime(x.message.quotedAt, `quotes[${i}].quotedAt`);
+-    checkStorableTime(x.message.quoteExpiry, `quotes[${i}].quoteExpiry`);
+-  });
+   checkStorableTime(acceptance.message.acceptedAt, 'acceptance.acceptedAt');
+   checkStorableTime(request.message.requestedAt, 'releaseRequest.requestedAt');
+   const orderId = mandate.message.orderId;

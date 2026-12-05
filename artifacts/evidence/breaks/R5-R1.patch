@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index d3c6096..9b02874 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -278,7 +278,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
+ 
+   // The relayer settles and reads back; the read-back is bound to the signed records.
+   const settlement = await at('settle', () =>
+-    settle({ rpcUrl: values.rpc, manifest, vaultAbi, relayerKey: key, bundle, onSigned: (txHash) => console.log(JSON.stringify({ scenario: name, orderId, settlementTx: txHash })) }),
++    settle({ rpcUrl: values.rpc, manifest, vaultAbi, relayerKey: key, bundle }),
+   );
+   const facts = await at('read back', () => readBack({ rpcUrl: values.rpc, manifest, vaultAbi, bundle, txHash: settlement.txHash }));
+   const post = await at('post-settle checks', () =>

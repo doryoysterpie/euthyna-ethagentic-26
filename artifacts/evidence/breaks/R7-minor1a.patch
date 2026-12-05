@@ -1,0 +1,18 @@
+diff --git a/apps/services/src/vault/release.ts b/apps/services/src/vault/release.ts
+index 068b443..2366024 100644
+--- a/apps/services/src/vault/release.ts
++++ b/apps/services/src/vault/release.ts
+@@ -73,7 +73,13 @@ function codeOf(text: string): unknown {
+   }
+ }
+ 
++let serial: Promise<unknown> = Promise.resolve();
+ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<HttpResult> {
++  const run = serial.then(() => handleReleaseInner(deps, raw));
++  serial = run.catch(() => undefined);
++  return run;
++}
++async function handleReleaseInner(deps: ReleaseDeps, raw: unknown): Promise<HttpResult> {
+   const checked = checkRelease(deps, raw);
+   if (!checked.ok) return json(checked.status, { code: checked.code });
+ 

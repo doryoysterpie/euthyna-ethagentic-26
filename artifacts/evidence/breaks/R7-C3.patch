@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 3dd101c..6ea6caf 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -226,7 +226,6 @@ function checkedQuote(q: StoredQuote): ReadQuote {
+ 
+ /** Keeps each quote this provider signed, with its field-set opening, by quote digest; a quote outside the record parser's bounds throws StoredRecordError and is not kept. */
+ export function saveQuote(db: DatabaseSync, q: StoredQuote): void {
+-  checkedQuote(q);
+   writeTransaction(db, () => {
+     db.prepare('INSERT OR IGNORE INTO quotes (quote_hash, order_id, quote_json, opening_json) VALUES (?, ?, ?, ?)').run(
+       q.quoteHash,

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/orders.ts b/apps/services/src/vault/orders.ts
+index c2714fb..c05e6e6 100644
+--- a/apps/services/src/vault/orders.ts
++++ b/apps/services/src/vault/orders.ts
+@@ -73,7 +73,7 @@ export function parseInvoice(raw: unknown): Invoice {
+     }
+   }
+   // An unknown key's name comes from the input, so the message does not name it.
+-  if (Object.keys(obj).some((k) => !isFieldName(k))) throw new Error('invoice has an unknown field');
++  if (Object.keys(obj).some((k) => !isFieldName(k))) throw new Error(`invoice has an unknown field: ${Object.keys(obj).join(', ')}`);
+   return obj as unknown as Invoice;
+ }
+ 

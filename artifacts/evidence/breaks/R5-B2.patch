@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
+index aaf667e..519616f 100644
+--- a/apps/services/src/vault/bankctl.ts
++++ b/apps/services/src/vault/bankctl.ts
+@@ -66,8 +66,7 @@ function main(command: string | undefined): void {
+       let policy;
+       try {
+         policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+-      } catch {
+-        throw new Error('create-order: the bank policy file does not hold a valid policy');
++      } finally {
+       }
+       const invoice = parseInvoice(stdinJson());
+       // Every input and every value of configuration is checked before the store is opened, so a

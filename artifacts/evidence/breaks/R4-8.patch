@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/leak.ts b/apps/services/src/chain/leak.ts
+index 4968edf..94e557c 100644
+--- a/apps/services/src/chain/leak.ts
++++ b/apps/services/src/chain/leak.ts
+@@ -63,7 +63,7 @@ export function invoiceValueNeedles(invoice: Invoice): Needle[] {
+   const unscannable = unscannableLeaves(invoice);
+   if (unscannable.length > 0) throw new UnscannableInvoice(unscannable);
+   const whole = invoiceFields.map((f) => ({ label: `value of ${f}`, text: canonicalValue(invoice, f) }));
+-  const parts = leaves(invoice.line_items, 'value of line_items').map(({ label, text }) => ({ label, text }));
++  const parts = leaves(invoice.line_items, 'value of line_items').map(({ label, text }) => ({ label, text })).filter(() => false);
+   return [...whole, ...parts];
+ }
+ 

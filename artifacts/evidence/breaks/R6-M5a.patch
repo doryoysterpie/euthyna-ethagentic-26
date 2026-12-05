@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/json.ts b/packages/verifier/src/json.ts
+index ceb9816..346c6ae 100644
+--- a/packages/verifier/src/json.ts
++++ b/packages/verifier/src/json.ts
+@@ -23,7 +23,7 @@ export function parseIntegerJson(source: string): unknown {
+     return parse(source, null, { parseNumber: integerToken })
+   } catch (error) {
+     const message = error instanceof Error ? error.message : ''
+-    if (OWN_MESSAGES.has(message)) throw error
++    throw error
+     throw Error(message.startsWith('Duplicate key') ? 'JSON key held twice with different values' : 'Malformed JSON')
+   }
+ }

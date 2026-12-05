@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index f9a0db3..fed30e9 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -117,8 +117,7 @@ function publish(
+     } catch {
+       flushed = false;
+     }
+-    hooks.step?.('flushed');
+-    const names = Object.keys(files).sort();
++        const names = Object.keys(files).sort();
+     const held = readdirSync(s.staging).sort();
+     if (held.length !== names.length || held.some((n, i) => n !== names[i])) throw new Error('the directory read back does not hold exactly the files written');
+     for (const name of names) {

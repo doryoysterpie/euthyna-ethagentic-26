@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/vault/orders.ts b/apps/services/src/vault/orders.ts
+index c2714fb..99f206e 100644
+--- a/apps/services/src/vault/orders.ts
++++ b/apps/services/src/vault/orders.ts
+@@ -94,7 +94,6 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice:
+   const salts = Object.fromEntries(invoiceFields.map((n) => [n, random32()])) as Record<FieldName, Hex>;
+   const mandatePolicySalt = random32();
+   const issuedAt = readClock(deps.clock);
+-  if (!withinSeconds(issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is above 2^63 - 1');
+   const message: Mandate = {
+     orderId,
+     buyerAgent: deps.buyerAgent,

@@ -1,0 +1,16 @@
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 6f512d1..1da41ce 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -49,8 +49,10 @@ services:
+     environment:
+       SERVICE_ROLE: vault-release
+     env_file:
+-      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
++      - path: docker/domain.env
+         required: true
++      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
++        required: false
+       - path: docker/secrets/vault-release.env
+         required: true
+ 

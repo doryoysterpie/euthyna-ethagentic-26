@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index f9a0db3..4c7b13c 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -210,7 +210,7 @@ export function publishDeployment(
+     } catch {
+       return false;
+     }
+-    return read.chainId === manifest.chainId && read.settlementVault.toLowerCase() === manifest.settlementVault.toLowerCase();
++    return true;
+   };
+   return { ...publish(s, files, check, DEPLOYMENT_EXISTS, hooks), dir: s.dir };
+ }

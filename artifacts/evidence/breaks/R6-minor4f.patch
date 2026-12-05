@@ -1,0 +1,13 @@
+diff --git a/apps/services/test/release-concurrency.test.ts b/apps/services/test/release-concurrency.test.ts
+index 03c2dc6..53b2564 100644
+--- a/apps/services/test/release-concurrency.test.ts
++++ b/apps/services/test/release-concurrency.test.ts
+@@ -16,7 +16,7 @@ before(async () => {
+   // Delivery is held at a barrier; the outbound client waits 120,000 ms for an answer, so on a
+   // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off.
+   w = await startWorld({
+-    outboundTimeoutMs: 120_000,
++    outboundTimeoutMs: 1,
+     onReservationDecision(kind) {
+       recordDecision?.(kind);
+     },
