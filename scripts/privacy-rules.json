@@ -1,0 +1,6 @@
+{
+  "home": "/(?:Users|home)/[^/\\s\"']+|[A-Za-z]:/+(?:[Uu][Ss][Ee][Rr][Ss])/+[^/\\s\"']+",
+  "email": "[A-Za-z0-9_%+!#$&'*=?^`{|}~-]+(?:\\.[A-Za-z0-9_%+!#$&'*=?^`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}\\b",
+  "hostname": "(?:[A-Za-z0-9-]+\\.)+[Ll][Oo][Cc][Aa][Ll]\\b",
+  "refusal": "(?:(?:FEE_MISMATCH|FEE_ABOVE_CAP)@(?:acceptance\\.agreedFee|result\\.invoicedFee|(?:alpha|beta)\\.fee)|LINK_MISMATCH@(?:mandate|alpha|beta|acceptance|releaseRequest|deliveryAck|receipt|releaseReceipt|result)\\.(?:orderId|mandateHash|acceptanceHash|releaseRequestHash|deliveryId|deliveryAckHash|releaseReceiptHash|recordCommitment|consideredQuotesRoot|requestedFieldsCommit|releasedFieldsCommit)|NO_SELECTED_QUOTE@acceptance\\.selectedQuoteHash|OPENING_MISMATCH@(?:(?:alpha|beta)\\.required(?:FieldsCommit|FieldCount)|mandate\\.allowedFieldsCommit|result\\.outcomeCommit)|CHECK_INCOMPLETE@result\\.checkCompleted|FIELD_NOT_ALLOWED@(?:alpha|beta)\\.requiredNames|RECIPIENT_MISMATCH@(?:alpha|beta|acceptance|result)\\.payoutRecipient|BAD_VERDICT@openings\\.result\\.verdictCode)"
+}
