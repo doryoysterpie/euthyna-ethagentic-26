@@ -87,18 +87,25 @@ function shellWord(node: ShellNode): string {
 }
 
 function checkCheckoutWorkflow(source: string) {
-  const workflow: { jobs: Record<string, { steps?: { run?: string }[] }> } = parse(source);
-  const forbidden = new Set(['fetch', 'merge', 'cherry-pick', 'checkout', 'reset', 'switch', 'pull', 'rebase']);
+  type Step = { run?: string; uses?: string; with?: { ref?: unknown } };
+  const workflow: { jobs: Record<string, { steps?: Step[] }> } = parse(source);
+  const commands = new Set(['node', 'pnpm', 'forge', 'docker', 'printf', 'echo', 'exit', 'test', 'rm']);
+  const safeGit = new Set(['status --short', 'rev-parse HEAD']);
+  const refuse = () => { throw new Error('another revision entered the checkout'); };
   for (const job of Object.values(workflow.jobs)) {
+    let checkedOut = false;
     for (const step of job.steps ?? []) {
+      if (step.uses?.toLowerCase().startsWith('actions/checkout@')) {
+        if (checkedOut || Object.hasOwn(step.with ?? {}, 'ref')) refuse();
+        checkedOut = true;
+      }
       if (!step.run) continue;
       walk(parseShell(step.run), node => {
-        if (node.type === 'CallExpr') {
-          const words = node.args.map(shellWord);
-          if (words[0]?.split('/').at(-1) === 'git' && words.slice(1).some(word => forbidden.has(word))) {
-            throw new Error('another revision entered the checkout');
-          }
-        }
+        if (node.type !== 'CallExpr' || !node.args.length) return;
+        const [executable, ...args] = node.args.map(shellWord);
+        if (executable?.split('/').at(-1) === 'git') {
+          if (!safeGit.has(args.join(' '))) refuse();
+        } else if (!commands.has(executable!)) refuse();
       });
     }
   }
@@ -110,11 +117,26 @@ test('a renamed mapped test fails the checkout case', () => {
     'renamed mapped test accepted');
 });
 
+test('an unlisted checkout case needs mapped tests', () => {
+  assert.throws(() => checkoutCaseResult('unmapped' as Parameters<typeof checkoutCaseResult>[0], new Set(), new Set()),
+    /no tests mapped/, 'unlisted case accepted');
+});
+
+test('a complete mapped checkout case passes', () => {
+  assert.equal(checkoutCaseResult('T10d', new Set(), new Set(['a delivery address in the body is never contacted'])),
+    'PASS T10d', 'mapped case did not pass');
+});
+
 test('an expected unavailable case still requires its mapped contract result', () => {
   assert.equal(checkoutCaseResult('T5a', new Set(['testFeeMismatch']), new Set()),
     'NOT RUN T5a: not on this head', 'missing absence reason');
   assert.throws(() => checkoutCaseResult('T5a', new Set(), new Set()), /missing mapped contract test for T5a/,
     'missing contract result accepted');
+});
+
+test('a qualified read-only git command can identify the checkout', () => {
+  assert.doesNotThrow(() => checkCheckoutWorkflow('jobs: { check: { steps: [{run: "/usr/bin/git rev-parse HEAD"}] } }'),
+    'qualified read-only command refused');
 });
 
 test('acceptance runs only the checked-out revision', () => {
@@ -123,9 +145,26 @@ test('acceptance runs only the checked-out revision', () => {
 });
 
 for (const [label, step] of [
-  ['inline command list', '- run: git fetch origin main && git cherry-pick --no-commit FETCH_HEAD'],
-  ['assignment and command list', '- run: |\n    r=main; git fetch origin "$r" && git cherry-pick --no-commit FETCH_HEAD'],
+  ['fetch', '- run: |\n    git fetch origin main'],
+  ['merge', '- run: |\n    git merge alternate'],
+  ['cherry-pick', '- run: |\n    git cherry-pick --no-commit FETCH_HEAD'],
+  ['qualified cherry-pick', '- run: |\n    /usr/bin/git cherry-pick HEAD'],
   ['hard reset', '- run: |\n    git reset --hard origin/main'],
+  ['restore source', '- run: |\n    git restore --source origin/main -- .'],
+  ['short restore source', '- run: |\n    git restore -s main .'],
+  ['environment command', '- run: |\n    env GIT_TRACE=1 git fetch origin main'],
+  ['variable command', '- run: |\n    g=git; $g fetch origin main'],
+  ['quoted variable command', '- run: |\n    G=git; "${G}" fetch origin main'],
+  ['command builtin', '- run: |\n    command git fetch origin main'],
+  ['privileged command', '- run: |\n    sudo git fetch origin main'],
+  ['shell command', '- run: |\n    bash -c "git fetch"'],
+  ['evaluated command', '- run: |\n    eval "git fetch"'],
+  ['argument command', '- run: |\n    xargs git fetch'],
+  ['worktree', '- run: |\n    git worktree add sibling main'],
+  ['read tree', '- run: |\n    git read-tree -u main'],
+  ['apply', '- run: |\n    git apply changes.patch'],
+  ['pull request checkout', '- run: |\n    gh pr checkout 1'],
+  ['second checkout with a revision', '- uses: actions/checkout@v7\n- uses: actions/checkout@v7\n  with:\n    ref: alternate'],
 ] as const) {
   test('rejects another revision in a workflow ' + label, () => {
     const workflow = 'jobs:\n  services:\n    steps:\n' + step.split('\n').map(line => '      ' + line).join('\n');
@@ -153,9 +192,9 @@ case "$*" in
   *) exit 2 ;;
 esac\n`, { mode: 0o700 });
   const script = fileURLToPath(new URL('../scripts/ci-checkout-containers.ts', import.meta.url));
-  const run = (probe: string, projectName = project) => spawnSync(process.execPath, ['--input-type=module', '-e',
+  const run = (probe: string, projectName = project, image = 'local-services:' + projectName) => spawnSync(process.execPath, ['--input-type=module', '-e',
     'const {runCheckoutContainers} = await import(process.argv[1]); try {runCheckoutContainers()} catch (e) {console.error(e.message);process.exitCode=1}', script],
-  { encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH, PROBE: probe, COMPOSE_PROJECT_NAME: projectName, EUTHYNA_IMAGE: 'local-services:' + projectName } });
+  { encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH, PROBE: probe, COMPOSE_PROJECT_NAME: projectName, EUTHYNA_IMAGE: image } });
   for (const [probe, message] of [
     ['startup', 'stack startup failed'], ['services', 'four running services required'],
     ['empty', 'missing isolation result'], ['malformed', 'invalid container response'], ['order', 'missing matched order result'], ['status', 'missing matched order result'],
@@ -165,6 +204,10 @@ esac\n`, { mode: 0o700 });
     assert.equal(result.stderr.trim(), message);
     assert.equal(result.stdout, '');
   }
+  const mismatched = run('clean', project, 'local-services:other');
+  assert.equal(mismatched.status, 1, 'unrelated image accepted');
+  assert.equal(mismatched.stderr.trim(), 'a dedicated acceptance project and image are required');
+  assert.equal(mismatched.stdout, '');
   const unscoped = run('clean', 'shared-project');
   assert.equal(unscoped.status, 1, 'shared project accepted');
   assert.equal(unscoped.stderr.trim(), 'a dedicated acceptance project and image are required');
