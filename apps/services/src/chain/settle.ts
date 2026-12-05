@@ -2,6 +2,7 @@ import { evidenceBundleHash, type RecordDomain } from '@euthyna/shared';
 import {
   createPublicClient,
   createWalletClient,
+  custom,
   decodeEventLog,
   decodeFunctionData,
   encodeFunctionData,
@@ -121,9 +122,10 @@ async function beforeDeadline<T>(deadline: number, message: string, work: Promis
  * The vault refuses a result whose completedAt is later than block.timestamp, and a node estimates gas
  * against its latest block, which on a public chain is up to one slot behind the clock that signed the
  * result. Polls the latest block until its timestamp reaches completedAt; throws ChainBehindResult after
- * timeoutMs without sending anything. Each block read is bounded by the deadline, and the deadline is
- * checked after every answer, so an answer that arrives late never authorises a send. Every exit at the
- * deadline gives one message, whichever check reaches it first.
+ * timeoutMs without sending anything. The deadline is checked immediately before every block read
+ * starts and after every answer, and each read is bounded by it, so no read starts after the deadline
+ * and an answer that arrives late never authorises a send. Every exit at the deadline gives one
+ * message, whichever check reaches it first.
  */
 export async function waitForChainTime(
   pub: { getBlock: (args: { blockTag: 'latest' }) => Promise<{ timestamp: bigint }> },
@@ -134,6 +136,7 @@ export async function waitForChainTime(
   const deadline = options.deadline ?? Date.now() + timeoutMs;
   const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
   for (;;) {
+    if (Date.now() >= deadline) throw new ChainBehindResult(behind);
     const { timestamp } = await beforeDeadline(deadline, behind, pub.getBlock({ blockTag: 'latest' }));
     if (Date.now() > deadline) throw new ChainBehindResult(behind);
     if (timestamp >= notBefore) return timestamp;
@@ -150,6 +153,8 @@ export async function settle(args: {
   account: Account;
   bundle: WireAuditBundle;
   chainTime?: { timeoutMs?: number; pollMs?: number };
+  /** Called with the signed transaction's hash before it is broadcast, so the caller can report it whatever follows. */
+  onSigned?: (txHash: Hex) => void;
 }): Promise<Settlement> {
   const { rpcUrl, manifest, vaultAbi, account, bundle } = args;
   await requireLocalStages(manifest, bundle);
@@ -166,17 +171,28 @@ export async function settle(args: {
   const env = envelopeOf(bundle);
   // One deadline bounds every step from the first block read to the broadcast: the wait for chain
   // time, the simulation, the wallet's preparation reads (nonce, fees, gas estimate) and local
-  // signing. Each step is raced against the deadline, signing included, and every read in that path
-  // goes through a transport whose AbortSignal is fired when the path is left, so no request starts
-  // after the deadline. The deadline is checked again immediately before eth_sendRawTransaction, the
-  // only call that sends, which goes through the transport without that signal.
+  // signing. Each step is raced against the deadline. Every read in that path goes through a
+  // transport that checks the deadline immediately before each request starts, with an AbortSignal
+  // fired when the path is left, at the deadline or before it. The signer is given that signal, and
+  // the deadline is checked immediately before the signer is entered. The deadline is checked again
+  // immediately before eth_sendRawTransaction, the only call that sends, which goes through the
+  // transport without that signal.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
   const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
   const stop = new AbortController();
   let serializedTransaction: Hex;
   try {
-    const bounded = http(rpcUrl, { fetchOptions: { signal: stop.signal } });
+    const inner = http(rpcUrl, { fetchOptions: { signal: stop.signal }, retryCount: 0 })({ chain, retryCount: 0 });
+    const bounded = custom(
+      {
+        request: async ({ method, params }: { method: string; params?: unknown }) => {
+          if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+          return inner.request({ method, params } as Parameters<typeof inner.request>[0]);
+        },
+      },
+      { retryCount: 0 },
+    );
     const reader = createPublicClient({ transport: bounded });
     const wallet = createWalletClient({ account, chain, transport: bounded });
     const now = await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
@@ -186,15 +202,18 @@ export async function settle(args: {
     await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
     const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
     const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
-    serializedTransaction = await beforeDeadline(deadline, notReady, account.signTransaction(request as Parameters<typeof account.signTransaction>[0]));
+    if (Date.now() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
+    const sign = account.signTransaction as unknown as (tx: unknown, options: { signal: AbortSignal }) => Promise<Hex>;
+    serializedTransaction = await beforeDeadline(deadline, notReady, sign.call(account, request, { signal: stop.signal }));
   } finally {
     // Every exit from the bounded path, at the deadline or before it, aborts what it left running,
-    // so no read starts after it.
+    // so no read or signing starts after it.
     stop.abort();
   }
   if (Date.now() > deadline) throw new ChainBehindResult(notReady);
   // The hash is the signed transaction's own; the node's answer is compared with it and never used.
   const txHash = keccak256(serializedTransaction);
+  args.onSigned?.(txHash);
   const answered = await pub.sendRawTransaction({ serializedTransaction });
   if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {
     throw new Error("the node answered the broadcast with a hash other than the signed transaction's");
