@@ -103,6 +103,20 @@ function linkWithRename(path: string, target: string): void {
   }
 }
 
+/**
+ * Makes the link `path` -> `target` only if nothing is at `path`, with a no-replace rename, so a file
+ * that appeared there after the check is never replaced. The same link already there is accepted.
+ */
+function linkIfAbsent(path: string, target: string): void {
+  const temp = tempBeside(path, 'link');
+  symlinkSync(target, temp);
+  const r = spawnSync('python3', ['-I', PUBLISH_DIR, temp, path], { stdio: 'ignore' });
+  if (r.status === 0) return;
+  rmSync(temp, { force: true });
+  if (r.status !== EEXIST) throw new Error('a deploy output link could not be made');
+  if (linkAt(path) !== target) throw new Error('a deploy output path holds a file that is not a link through the versions directory');
+}
+
 /** The link at `path`, or undefined when nothing is there; anything else at `path` is refused. */
 function linkAt(path: string): string | undefined {
   try {
@@ -142,7 +156,7 @@ export function writeDeployOutputs(
   // A missing link is made before the swap: it resolves through `current`, so it reads as the other
   // link does until the swap moves both.
   for (const [path, file] of missing) {
-    linkWithRename(path, viaCurrent(path, file));
+    linkIfAbsent(path, viaCurrent(path, file));
     hooks.step?.(`linked ${file}`);
   }
   linkWithRename(current, name);

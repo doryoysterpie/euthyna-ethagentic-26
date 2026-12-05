@@ -60,6 +60,27 @@ for (const which of ['manifest', 'chainEnv'] as const) {
   });
 }
 
+for (const which of ['manifest', 'chainEnv'] as const) {
+  test(`writeDeployOutputs when a plain file appears at the missing ${which} path after the check: refused, and that file is unchanged`, () => {
+    const { paths } = deployDir();
+    let planted = false;
+    assert.throws(
+      () =>
+        writeDeployOutputs(paths, MANIFEST, MANIFEST, {
+          step: (what) => {
+            if (what !== 'written') return;
+            writeFileSync(paths[which], 'plain\n');
+            planted = true;
+          },
+        }),
+      /^Error: a deploy output path holds a file that is not a link through the versions directory$/,
+    );
+    assert.ok(planted, 'the written step was never reached');
+    assert.equal(read(paths[which]), 'plain\n');
+    assert.ok(!lstatSync(paths[which]).isSymbolicLink());
+  });
+}
+
 test('writeDeployOutputs deletes nothing: an unrelated directory and another publisher\'s version staged during the call survive, and every earlier version stays', () => {
   const { paths } = deployDir();
   writeDeployOutputs(paths, MANIFEST, MANIFEST);
