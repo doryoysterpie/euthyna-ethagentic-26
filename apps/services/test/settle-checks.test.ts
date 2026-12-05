@@ -21,7 +21,7 @@ test('a block answer that reaches completedAt within the deadline returns its ti
   assert.equal(await waitForChainTime(pub, 50n, { timeoutMs: 1_000, pollMs: 5 }), 100n);
 });
 
-test('a chain that stays behind with a poll interval longer than the deadline: the wait reads until the deadline itself, then throws ChainBehindResult', async () => {
+test('a chain that stays behind with a poll interval longer than the deadline: the wait lasts until the deadline itself, starts no block read at or after it, then throws ChainBehindResult', async () => {
   const reads: number[] = [];
   const started = Date.now();
   const pub = { getBlock: async () => { reads.push(Date.now() - started); return { timestamp: 10n }; } };
@@ -29,7 +29,7 @@ test('a chain that stays behind with a poll interval longer than the deadline: t
   const elapsed = Date.now() - started;
   assert.ok(elapsed >= 95, `the wait gave up after ${elapsed} ms of a 100 ms deadline`);
   assert.ok(elapsed < 400, `the wait ran ${elapsed} ms past a 100 ms deadline with a 1,000 ms poll interval`);
-  assert.ok(reads.length >= 2, `only ${reads.length} block read was made`);
+  assert.ok(reads.length >= 1 && reads.every((at) => at < 100), `a block read started at or after the 100 ms deadline: ${reads.join(', ')} ms`);
 });
 
 const addr = () => privateKeyToAddress(generatePrivateKey());
