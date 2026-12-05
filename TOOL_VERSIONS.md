@@ -12,6 +12,8 @@ Recorded on 3 December 2026 from each tool's own version command.
 | Docker CLI | `docker --version` | `Docker version 29.5.2, build 79eb04c7d8` |
 | Docker Engine | `docker version --format '{{.Server.Version}}'` | `29.9.3` |
 | Docker Compose | `docker compose version` | `Docker Compose version v5.7.1` |
+| yaml (workflow steps) | `node -p "require('yaml/package.json').version"` in `apps/services` | `2.9.1` |
+| sh-syntax (shell commands) | `node -p "require('sh-syntax/package.json').version"` in `apps/services` | `0.8.7` |
 | fast-check (service property tests) | `node -p "require('fast-check/package.json').version"` in `apps/services` | `4.10.2` |
 | StrykerJS (service mutation tests) | `stryker --version` | `10.1.1` |
 

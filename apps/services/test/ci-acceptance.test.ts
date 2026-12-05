@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse as parseShell, walk, type Node as ShellNode } from 'sh-syntax/sync';
+import { parse } from 'yaml';
+import { checkoutCaseResult } from '../scripts/ci-checkout-cases.ts';
 import { countTests } from '../scripts/ci-test-command.ts';
 import { checkSelectedParts } from '../scripts/ci-acceptance.ts';
 
@@ -73,10 +76,62 @@ test('zero executed tests cannot satisfy a successful command', async () => {
     { message: 'missing or failed tests: tests 0, pass 0, fail 0' }, 'zero tests accepted');
 });
 
+function shellWord(node: ShellNode): string {
+  switch (node.type) {
+    case 'Lit':
+    case 'SglQuoted': return node.value;
+    case 'DblQuoted':
+    case 'Word': return node.parts.map(shellWord).join('');
+    default: return '$';
+  }
+}
+
+function checkCheckoutWorkflow(source: string) {
+  const workflow: { jobs: Record<string, { steps?: { run?: string }[] }> } = parse(source);
+  const forbidden = new Set(['fetch', 'merge', 'cherry-pick', 'checkout', 'reset', 'switch', 'pull', 'rebase']);
+  for (const job of Object.values(workflow.jobs)) {
+    for (const step of job.steps ?? []) {
+      if (!step.run) continue;
+      walk(parseShell(step.run), node => {
+        if (node.type === 'CallExpr') {
+          const words = node.args.map(shellWord);
+          if (words[0]?.split('/').at(-1) === 'git' && words.slice(1).some(word => forbidden.has(word))) {
+            throw new Error('another revision entered the checkout');
+          }
+        }
+      });
+    }
+  }
+}
+
+test('a renamed mapped test fails the checkout case', () => {
+  const ran = new Set(['renamed test']);
+  assert.throws(() => checkoutCaseResult('T10d', new Set(), ran), /missing mapped service test for T10d/,
+    'renamed mapped test accepted');
+});
+
+test('an expected unavailable case still requires its mapped contract result', () => {
+  assert.equal(checkoutCaseResult('T5a', new Set(['testFeeMismatch']), new Set()),
+    'NOT RUN T5a: not on this head', 'missing absence reason');
+  assert.throws(() => checkoutCaseResult('T5a', new Set(), new Set()), /missing mapped contract test for T5a/,
+    'missing contract result accepted');
+});
+
 test('acceptance runs only the checked-out revision', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(workflow, /^\s*git\b.*\b(?:fetch|merge|cherry-pick|checkout)\b/m, 'another revision entered the checkout');
+  checkCheckoutWorkflow(workflow);
 });
+
+for (const [label, step] of [
+  ['inline command list', '- run: git fetch origin main && git cherry-pick --no-commit FETCH_HEAD'],
+  ['assignment and command list', '- run: |\n    r=main; git fetch origin "$r" && git cherry-pick --no-commit FETCH_HEAD'],
+  ['hard reset', '- run: |\n    git reset --hard origin/main'],
+] as const) {
+  test('rejects another revision in a workflow ' + label, () => {
+    const workflow = 'jobs:\n  services:\n    steps:\n' + step.split('\n').map(line => '      ' + line).join('\n');
+    assert.throws(() => checkCheckoutWorkflow(workflow), /another revision entered the checkout/, label + ' accepted');
+  });
+}
 
 test('container checks require startup, four running services, isolation and a matched order', t => {
   const dir = mkdtempSync(join(tmpdir(), 'ci-containers-'));
@@ -94,22 +149,26 @@ case "$*" in
   *' ps '*) printf '%s\\n' buyer-agent provider-alpha provider-beta; test "$PROBE" = services || echo vault-release ;;
   *'set-policy') echo '{}' ;;
   *'create-order') if test "$PROBE" = malformed; then echo 'sample-marker'; else echo '{"orderId":"${orderId}"}'; fi ;;
-  *'smoke-release.ts '*) if test "$PROBE" = order; then echo '{}'; else echo '{"orderId":"${orderId}","winner":"alpha","fee":"3000000","bankStatus":"CHECK_MATCHED"}'; fi ;;
+  *'smoke-release.ts '*) if test "$PROBE" = order; then echo '{}'; elif test "$PROBE" = status; then echo '{"orderId":"${orderId}","winner":"alpha","fee":"3000000","bankStatus":"PENDING"}'; else echo '{"orderId":"${orderId}","winner":"alpha","fee":"3000000","bankStatus":"CHECK_MATCHED"}'; fi ;;
   *) exit 2 ;;
 esac\n`, { mode: 0o700 });
   const script = fileURLToPath(new URL('../scripts/ci-checkout-containers.ts', import.meta.url));
-  const run = (probe: string) => spawnSync(process.execPath, ['--input-type=module', '-e',
+  const run = (probe: string, projectName = project) => spawnSync(process.execPath, ['--input-type=module', '-e',
     'const {runCheckoutContainers} = await import(process.argv[1]); try {runCheckoutContainers()} catch (e) {console.error(e.message);process.exitCode=1}', script],
-  { encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH, PROBE: probe, COMPOSE_PROJECT_NAME: project, EUTHYNA_IMAGE: 'local-services:' + project } });
+  { encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH, PROBE: probe, COMPOSE_PROJECT_NAME: projectName, EUTHYNA_IMAGE: 'local-services:' + projectName } });
   for (const [probe, message] of [
     ['startup', 'stack startup failed'], ['services', 'four running services required'],
-    ['empty', 'missing isolation result'], ['malformed', 'invalid container response'], ['order', 'missing matched order result'],
+    ['empty', 'missing isolation result'], ['malformed', 'invalid container response'], ['order', 'missing matched order result'], ['status', 'missing matched order result'],
   ] as const) {
     const result = run(probe);
     assert.equal(result.status, 1, probe + ' accepted');
     assert.equal(result.stderr.trim(), message);
     assert.equal(result.stdout, '');
   }
+  const unscoped = run('clean', 'shared-project');
+  assert.equal(unscoped.status, 1, 'shared project accepted');
+  assert.equal(unscoped.stderr.trim(), 'a dedicated acceptance project and image are required');
+  assert.equal(unscoped.stdout, '');
   const result = run('clean');
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
