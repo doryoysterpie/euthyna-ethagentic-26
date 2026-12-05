@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { createPublicClient, createTestClient, http, type Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { deployLocal, localDevAccount } from '../src/chain/contracts.ts';
+import { deployLocal, localDevKey } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { settle } from '../src/chain/settle.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
@@ -48,7 +48,7 @@ try {
   const testClient = createTestClient({ mode: 'anvil', transport: http(rpcUrl) });
   await testClient.setNextBlockTimestamp({ timestamp: next });
   await testClient.mine({ blocks: 1 });
-  const s = await settle({ rpcUrl, manifest: manifest!, vaultAbi, account: localDevAccount(31337), bundle: out.bundle });
+  const s = await settle({ rpcUrl, manifest: manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle: out.bundle });
 
   const published = saveRunFiles(values.out, {
     'rogue-authority-bundle.json': `${JSON.stringify(out.bundle, null, 2)}\n`,
