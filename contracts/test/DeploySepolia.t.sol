@@ -3,6 +3,7 @@ pragma solidity 0.8.33;
 
 import {Test} from "forge-std/Test.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
+import {SettlementVault} from "../src/SettlementVault.sol";
 import {DeploySepolia} from "../script/DeploySepolia.s.sol";
 
 string constant TEST_MANIFEST = "./cache/deployment-manifest.test.json";
@@ -25,8 +26,14 @@ contract DeploySepoliaTest is Test {
     }
 
     function testWrittenManifestKeysAndValues() public {
-        vm.chainId(11155111);
-        uint256 deployerKey = vm.deriveKey(MNEMONIC, 0);
+        _checkWrittenManifest(31337);
+        _checkWrittenManifest(11155111);
+    }
+
+    function _checkWrittenManifest(uint256 chainId) private {
+        vm.chainId(chainId);
+        uint256 deployerKey = vm.deriveKey(MNEMONIC, 7);
+        address deployer = vm.addr(deployerKey);
         address[7] memory accounts;
         for (uint32 i; i < accounts.length; ++i) {
             accounts[i] = vm.addr(vm.deriveKey(MNEMONIC, i));
@@ -41,17 +48,19 @@ contract DeploySepoliaTest is Test {
         vm.setEnv("PROVIDER_BETA_SIGNER", vm.toString(accounts[4]));
         vm.setEnv("PROVIDER_BETA_PAYOUT", vm.toString(accounts[6]));
 
-        uint256 nonce = vm.getNonce(accounts[0]);
+        uint256 nonce = vm.getNonce(deployer);
         new TestManifestDeployment().run();
         string memory json = vm.readFile(TEST_MANIFEST);
         assertEq(vm.parseJsonKeys(json, "$").length, 8, "manifest key count");
-        assertEq(vm.parseJsonUint(json, ".chainId"), 11155111);
-        assertEq(vm.parseJsonAddress(json, ".mockUSDC"), vm.computeCreateAddress(accounts[0], nonce));
-        assertEq(vm.parseJsonAddress(json, ".settlementVault"), vm.computeCreateAddress(accounts[0], nonce + 1));
+        assertEq(vm.parseJsonUint(json, ".chainId"), chainId, "manifest chain ID");
+        assertEq(vm.parseJsonAddress(json, ".mockUSDC"), vm.computeCreateAddress(deployer, nonce));
+        assertEq(vm.parseJsonAddress(json, ".settlementVault"), vm.computeCreateAddress(deployer, nonce + 1));
         MockUSDC token = MockUSDC(vm.parseJsonAddress(json, ".mockUSDC"));
-        assertEq(
-            token.balanceOf(vm.parseJsonAddress(json, ".settlementVault")), 1_000_000_000, "manifest vault balance"
-        );
+        SettlementVault vault = SettlementVault(vm.parseJsonAddress(json, ".settlementVault"));
+        assertEq(vault.bankAuthority(), vm.parseJsonAddress(json, ".bankAuthority"), "deployed bank authority");
+        assertEq(vault.releaseAuthority(), vm.parseJsonAddress(json, ".releaseAuthority"), "deployed release authority");
+        assertEq(address(vault.paymentToken()), address(token), "deployed payment token");
+        assertEq(token.balanceOf(address(vault)), 1_000_000_000, "manifest vault balance");
         assertEq(vm.parseJsonUint(json, ".paymentTokenDecimals"), 6);
         assertEq(vm.parseJsonAddress(json, ".bankAuthority"), accounts[0]);
         assertEq(vm.parseJsonAddress(json, ".releaseAuthority"), accounts[1]);
