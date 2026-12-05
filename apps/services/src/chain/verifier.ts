@@ -1,9 +1,11 @@
 // The host's pre-settle checks are the verifier's own: packages/verifier's manifest parser and the
 // functions verifyctl runs for Stage 1 (signatures and authorities) and Stage 2 (links, openings, fees,
-// payout and time order), called on the bundle and the host manifest. Built by scripts/build-verifier.ts.
+// payout and time order), called on the bundle and the host manifest, and Stage 3 (the settlement
+// as the chain holds it) after settleOrder. Built by scripts/build-verifier.ts.
 
 import { parseBundle, parseManifest } from '../../../../packages/verifier/dist/src/input.js';
 import { parseIntegerJson } from '../../../../packages/verifier/dist/src/json.js';
+import { chainStage } from '../../../../packages/verifier/dist/src/chain.js';
 import { links, orderContext, signatures } from '../../../../packages/verifier/dist/src/local.js';
 import type { Manifest } from '../../../../packages/verifier/dist/src/input.js';
 import type { Stage } from '../../../../packages/verifier/dist/src/report.js';
@@ -41,4 +43,10 @@ export async function localStages(manifest: Manifest, bundleText: string): Promi
 /** True when both stages pass. */
 export function passed(s: LocalStages): boolean {
   return s.stage1.status === 'PASS' && s.stage2.status === 'PASS';
+}
+
+/** verifyctl's Stage 3 on the settlement transaction `tx`, read through `rpcUrl`, for `bundleText` and `manifest`. */
+export async function chainStage3(manifest: Manifest, bundleText: string, rpcUrl: string, tx: `0x${string}`): Promise<Stage> {
+  const order = orderContext(manifest, parseBundle(bundleText));
+  return (await chainStage(order, { mode: 'rpc', tx, urls: [rpcUrl] })).stage;
 }
