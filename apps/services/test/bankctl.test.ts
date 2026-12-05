@@ -1,5 +1,6 @@
 // bankctl as a command: set-policy writes the validated policy file with mode 0600, create-order
-// signs and stores an order in the vault store, and a missing command prints its usage.
+// signs and stores an order in the vault store, show-policy prints the policy file's policy or null,
+// and a missing command prints its usage.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -81,6 +82,17 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
   for (const args of [[], ['nope']]) {
     const r = run(args);
     assert.equal(r.status, 2);
-    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl create-order < invoice.json');
+    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl show-policy | bankctl create-order < invoice.json');
   }
+});
+
+test('show-policy prints null before any policy is set, and the policy set, field for field, after set-policy', () => {
+  const { run } = setup();
+  const before = run(['show-policy']);
+  assert.equal(before.status, 0, before.stderr);
+  assert.equal(before.stdout, 'null\n');
+  assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+  const after = run(['show-policy']);
+  assert.equal(after.status, 0, after.stderr);
+  assert.deepEqual(JSON.parse(after.stdout), POLICY);
 });

@@ -8,23 +8,30 @@
 // are inputs; the relayer key is RELAYER_PRIVATE_KEY, or the local development account on chain 31337
 // only.
 //
-// Every container answer is read as JSON and checked before the run goes on. Every check that does not
-// need the chain (winner, fee, the created order, the signed records' payout and fee, an audit bundle
-// with no invoice value, calldata with no needle) runs before settleOrder is sent; the read-back checks
-// run after. The run files are written only when every check passes. An error is reported as
-// `run-order <scenario>: <step>: <reason>`, where the reason never quotes a container's output, the
-// invoice, or an RPC answer.
+// The invoice is read, checked as the vault reads it (every value encodable, so no unpaired
+// surrogate), checked to be scannable by the leak scanner, and sent to the vault as the JSON of that
+// checked invoice. Every container answer is read as JSON and checked before the run goes on. Each
+// policy is set and then read back with show-policy and compared field by field with the policy set;
+// an answer to set-policy that is lost or unusable is never read as "nothing was written": the read-
+// back decides, and the stop names what it found. Each acknowledgement is compared field by field
+// with what was set. The buyer's answer is checked for its full shape (src/buyer/outcome.ts) before
+// any field is used. Every check that does not need the chain (the winner, taken from the signed
+// acceptance and the manifest's pins, the fee, the created order, the signed records' payout and
+// fee, an audit bundle with no invoice value, calldata with no needle) runs before settleOrder is
+// sent; the read-back checks run after. The run files are written only when every check passes. An
+// error is reported as `run-order <scenario>: <step>: <reason>`, where the reason never quotes a
+// container's output, the invoice, or an RPC answer.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { invoiceFields, type FieldName, type Invoice } from '@euthyna/shared';
+import { canonicalValue, invoiceFields, type FieldName, type Invoice } from '@euthyna/shared';
 import type { Abi, Hex } from 'viem';
 import { CheckFailure } from '../src/buyer/checks.ts';
-import type { BuyerOutcome } from '../src/buyer/flow.ts';
+import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
 import { loadArtifact, relayerAccount } from '../src/chain/contracts.ts';
-import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
+import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { saveRunFiles } from '../src/chain/outputs.ts';
 import { preSettleChecks } from '../src/chain/run-checks.ts';
@@ -69,7 +76,7 @@ class Stop extends Error {}
 
 /** The reason printed for an error: a Stop's or a check's own message, otherwise only the error's kind. */
 function reason(err: unknown): string {
-  if (err instanceof Stop || err instanceof CheckFailure || err instanceof ChainBehindResult) return err.message;
+  if (err instanceof Stop || err instanceof CheckFailure || err instanceof ChainBehindResult || err instanceof OutcomeShapeError) return err.message;
   return `failed (${err instanceof Error ? err.constructor.name : typeof err})`;
 }
 
@@ -121,11 +128,52 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {
   } catch {
     throw new Stop('the file is not JSON');
   }
+  let invoice: Invoice;
   try {
-    return { text, invoice: parseInvoice(raw) };
+    invoice = parseInvoice(raw);
+    for (const f of invoiceFields) canonicalValue(invoice, f);
   } catch {
     throw new Stop('the file is not a valid invoice');
   }
+  const unscannable = unscannableLeaves(invoice);
+  if (unscannable.length > 0) throw new Stop(`the invoice holds values too short to scan for: ${unscannable.join(', ')}`);
+  return { text: JSON.stringify(invoice), invoice };
+}
+
+/** JSON with object keys sorted, for comparing an answer with what was set field by field. */
+function sorted(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+  );
+}
+
+/**
+ * Sets a policy, then reads it back with show-policy and compares every field with the policy set.
+ * When the set-policy answer is lost or unusable, the read-back alone decides: a matching policy is
+ * confirmed and the run goes on; anything else stops the run with the state the read-back found.
+ * When the answer arrived, `ack` compares it, field by field, with what was set.
+ */
+function setPolicy(service: string, script: string, policy: object, ack: (answer: Record<string, unknown>) => boolean): void {
+  let answered: Record<string, unknown> | undefined;
+  let unusable: string | undefined;
+  try {
+    answered = answer(compose(service, [script, 'set-policy'], JSON.stringify(policy)));
+  } catch (err) {
+    if (!(err instanceof Stop)) throw err;
+    unusable = err.message;
+  }
+  const lost = unusable === undefined ? '' : `the set-policy answer is unusable (${unusable}); `;
+  let shown: unknown;
+  try {
+    const text = compose(service, [script, 'show-policy']);
+    shown = text === 'null' ? null : answer(text);
+  } catch (err) {
+    if (!(err instanceof Stop)) throw err;
+    throw new Stop(`${lost}the policy cannot be read back (${err.message}), so its state is unknown`);
+  }
+  if (shown === null) throw new Stop(`${lost}the policy read back is none`);
+  if (sorted(shown) !== sorted(policy)) throw new Stop(`${lost}the policy read back is not the one set`);
+  if (answered !== undefined && !ack(answered)) throw new Stop('the acknowledgement is not the policy set');
 }
 
 function failed(checks: Record<string, boolean>): string[] {
@@ -137,19 +185,20 @@ async function main(): Promise<number> {
   const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
 
-  // Scenario set-up inside the containers: each policy is read back from the container's answer.
+  // Scenario set-up inside the containers: each policy is set, read back and compared field by field.
+  // providerctl acknowledges with the policy it stored; bankctl with the one path it wrote.
   for (const provider of ['alpha', 'beta'] as const) {
     const policy = scenario[provider];
-    await at(`provider-${provider} set-policy`, () => {
-      const set = answer(compose(`provider-${provider}`, ['src/provider/providerctl.ts', 'set-policy'], JSON.stringify(policy)));
-      const same = set.fee === policy.fee && JSON.stringify(set.requiredFields) === JSON.stringify(policy.requiredFields);
-      if (!same) throw new Stop('the policy read back is not the one set');
-    });
+    await at(`provider-${provider} set-policy`, () =>
+      setPolicy(`provider-${provider}`, 'src/provider/providerctl.ts', policy, (a) => sorted(a) === sorted(policy)),
+    );
   }
-  await at('bank set-policy', () => {
-    const set = answer(compose('vault-release', ['src/vault/bankctl.ts', 'set-policy'], JSON.stringify(BANK_POLICY)));
-    if (typeof set.policyFile !== 'string') throw new Stop('the answer names no policy file');
-  });
+  await at('bank set-policy', () =>
+    setPolicy('vault-release', 'src/vault/bankctl.ts', BANK_POLICY, (a) => {
+      const keys = Object.keys(a);
+      return keys.length === 1 && keys[0] === 'policyFile' && typeof a.policyFile === 'string' && /^\/\S+\.json$/.test(a.policyFile);
+    }),
+  );
   const orderId = await at('create-order', () => {
     const id = answer(compose('vault-release', ['src/vault/bankctl.ts', 'create-order'], invoiceText)).orderId;
     if (typeof id !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(id)) throw new Stop('the answer names no order');
@@ -157,12 +206,7 @@ async function main(): Promise<number> {
   });
 
   // The buyer's side runs where the buyer key lives.
-  const outcome = await at('buyer run-order', () => {
-    const o = answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId])) as unknown as BuyerOutcome;
-    if (o.outcome !== 'SETTLEABLE' && o.outcome !== 'NO_ELIGIBLE_PROVIDER') throw new Stop('the answer names no outcome');
-    if (o.outcome === 'SETTLEABLE' && (typeof o.bundle !== 'object' || o.bundle === null)) throw new Stop('the answer holds no audit bundle');
-    return o;
-  });
+  const outcome = await at('buyer run-order', () => parseBuyerOutcome(answer(compose('buyer-agent', ['src/buyer/buyer.ts', 'run-order', orderId]))));
   if (outcome.outcome !== 'SETTLEABLE') {
     console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome }));
     return 1;
@@ -187,7 +231,7 @@ async function main(): Promise<number> {
     const p = preSettleChecks({ manifest, bundle, createdOrderId: orderId, expect: scenario.expect, invoice, vaultAbi, calldataNeedles: needles });
     const bad = failed(p.checks);
     if (bad.length > 0 || p.expectation === undefined || p.calldata === undefined) throw new Stop(`failed: ${bad.join(', ')}`);
-    return { expectation: p.expectation, calldata: p.calldata, checks: p.checks };
+    return { expectation: p.expectation, calldata: p.calldata, checks: p.checks, winner: scenario.expect.winner };
   });
 
   // The relayer settles and reads back; the read-back is bound to the signed records.
@@ -210,7 +254,7 @@ async function main(): Promise<number> {
       saveRunFiles(dir, {
         'AuditBundle.json': asJson(bundle),
         'calldata.json': asJson({ to: manifest.settlementVault, calldata: settlement.calldata, decoded }),
-        'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: outcome.winner, bankStatus: outcome.bankStatus, ...facts, checks }),
+        'settlement.json': asJson({ scenario: name, chainId: manifest.chainId, txHash: settlement.txHash, blockNumber: settlement.blockNumber, winner: pre.winner, bankStatus: outcome.bankStatus, ...facts, checks }),
       }),
     );
   }
@@ -218,7 +262,7 @@ async function main(): Promise<number> {
     JSON.stringify({
       scenario: name,
       orderId,
-      winner: outcome.winner,
+      winner: pre.winner,
       fee: facts.transfer.value.toString(),
       payout: facts.transfer.to,
       txHash: settlement.txHash,
