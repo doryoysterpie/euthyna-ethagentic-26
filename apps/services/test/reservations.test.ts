@@ -119,3 +119,43 @@ test('the primary key alone refuses a second row for the same order', () => {
     /UNIQUE constraint failed/,
   );
 });
+
+test('authorization accepts equal signed times and preserves the fee and state', t => {
+  const db = freshStore();
+  t.after(() => db.close());
+  const fee = (1n << 100n) + 1n;
+  const req = request({ requestedAt: T0, quoteExpiry: T0, mandateExpiry: T0, agreedFee: fee });
+  const outcome = reserve(db, manualClock(T0), req);
+  assert.equal(outcome.kind, 'reserved', 'equal signed times were refused');
+  const row = readReservation(db, req.orderId);
+  assert.ok(row?.agreedFee === fee, 'stored fee changed');
+  assert.equal(row.state, 'RESERVED', 'stored state changed');
+  db.prepare('UPDATE reservations SET agreed_fee = NULL WHERE order_id = ?').run(req.orderId);
+  assert.equal(readReservation(db, req.orderId)?.agreedFee, null, 'legacy fee changed');
+});
+
+test('an invalid clock refuses the request and an unexpected clock error propagates', t => {
+  const db = freshStore();
+  t.after(() => db.close());
+  const denied = reserve(db, { nowSeconds: () => -1n }, request());
+  assert.deepEqual(denied, { kind: 'refused', status: 503, code: 'CLOCK_OUT_OF_RANGE' });
+  const error = new Error('clock unavailable');
+  assert.throws(() => reserve(db, { nowSeconds() { throw error; } }, request()), e => e === error, 'clock error was replaced');
+  assert.equal(countReservations(db), 0, 'clock failure wrote a reservation');
+});
+
+test('an insert that produced no row stops the reservation', t => {
+  const db = freshStore();
+  t.after(() => db.close());
+  db.exec('CREATE TRIGGER skip_insert BEFORE INSERT ON reservations BEGIN SELECT RAISE(IGNORE); END');
+  assert.throws(() => reserve(db, manualClock(T0), request()), { message: 'reservation row missing after insert' });
+  assert.equal(countReservations(db), 0);
+});
+
+test('an unreserved delivery fails without echoing the order', t => {
+  const db = freshStore();
+  t.after(() => db.close());
+  assert.throws(() => recordDelivery(db, h(1), '{}', '{}'), e =>
+    e instanceof Error && e.message === 'no reservation for delivery', 'unexpected missing reservation response');
+  assert.equal(countReservations(db), 0);
+});
