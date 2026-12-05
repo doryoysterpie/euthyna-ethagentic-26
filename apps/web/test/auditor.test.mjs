@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { parseBundle, statusLines, verify } from '../.build/verifier/dist/src/index.js'
 import { startAnvil } from '../scripts/anvil.mjs'
+import { expectLoadBudget } from './load-budget.mjs'
 import { assertRequests, logRequests, prefix, serveExport } from './static-export.mjs'
 
 test.describe.configure({ mode: 'serial' })
@@ -326,6 +327,47 @@ test('Sepolia manifest hides the local label and verifies both domains', async (
   }
 })
 
+test('explorer targets follow the Sepolia evidence and make no external requests', async () => {
+  const base = 'https://sepolia.etherscan.io'
+  for (const chain of ['local', 'sepolia']) {
+    const page = await context.newPage()
+    const log = []
+    page.on('request', req => log.push({ url: req.url(), method: req.method() }))
+    try {
+      const dir = chain === 'local' ? 'test/fixtures/anvil' : 'public/evidence'
+      if (dir !== evidenceDir) {
+        await page.route('**/evidence/**', async route => {
+          const name = new URL(route.request().url()).pathname.split('/evidence/')[1]
+          if (name === 'rpc.json') return route.continue()
+          return route.fulfill({ contentType: 'application/json', body: await readFile(dir + '/' + name) })
+        })
+      }
+      await page.goto(origin + prefix + '/auditor/')
+      for (const n of [1, 4]) await ready(page, 'order' + n, 'order' + n + '.json')
+      const m = JSON.parse(await readFile(dir + '/manifest.json'))
+      const tx = JSON.parse(await readFile(dir + '/settlements.json'))
+      for (const [label, address] of [['Settlement vault', m.settlementVault], ['Payment token', m.mockUSDC],
+        ['Bank authority', m.bankAuthority], ['Release authority', m.releaseAuthority],
+        ['Buyer agent', m.buyerAgent], ['Alpha signer', m.providers.alpha.signer],
+        ['Alpha payout', m.providers.alpha.payoutRecipient], ['Beta signer', m.providers.beta.signer],
+        ['Beta payout', m.providers.beta.payoutRecipient]]) {
+        const link = page.locator('.addresses > div').filter({ has: page.getByText(label, { exact: true }) }).getByRole('link')
+        if (chain === 'sepolia') await expect(link).toHaveAttribute('href', base + '/address/' + address)
+        else await expect(link).toHaveCount(0)
+      }
+      for (const n of [1, 4]) {
+        const link = page.locator('[data-panel="order' + n + '"]').getByRole('link')
+        if (chain === 'sepolia') await expect(link).toHaveAttribute('href', base + '/tx/' + tx['order' + n + '.json'])
+        else await expect(link).toHaveCount(0)
+      }
+      if (chain === 'local') await expect(page.locator('a[href^="https://"]')).toHaveCount(0)
+      await assertRequests(site, log, [localRpc])
+    } finally {
+      await page.close()
+    }
+  }
+})
+
 test('both orders reach the second RPC when the first accepts a request and never answers', async () => {
   let stalledPosts = 0
   const stalled = createServer((req, res) => {
@@ -548,4 +590,26 @@ test('the browser requests only exported files and configured RPC URLs', async (
     requests.some((req) => urls.some((rpc) => req.url === new URL(rpc).href) && req.method === 'POST'),
   )
   assert.ok(requests.some((req) => req.url.endsWith('/cache/order4.json')))
+})
+
+test('cold auditor load stays within the transfer and script budgets', async () => {
+  const exported = await serveExport()
+  const fresh = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const page = await fresh.newPage()
+    const endpoints = JSON.parse(await readFile('out/evidence/rpc.json', 'utf8'))
+    for (const url of endpoints) await page.route(new URL(url).href, route => route.abort())
+    await page.goto(exported.origin + prefix + '/auditor/')
+    for (const order of [1, 4])
+      await expect(page.locator('[data-panel="order' + order + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    const baseline = {
+      chromium: { total: 867028, largestScript: 318797 },
+      firefox: { total: 867520, largestScript: 318797 },
+      webkit: { total: 867230, largestScript: 318811 },
+    }[browser.browserType().name()]
+    await expectLoadBudget(page, baseline)
+  } finally {
+    await fresh.close()
+    await exported.close()
+  }
 })
