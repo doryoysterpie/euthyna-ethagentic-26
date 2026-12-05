@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { countTests } from '../scripts/ci-test-command.ts';
 import { checkSelectedParts } from '../scripts/ci-acceptance.ts';
 
 const plan = { CASES: ['one', 'two'], requiredParts(id: string) {
@@ -18,8 +24,6 @@ test('selected acceptance stages require every planned part exactly once', () =>
   assert.throws(() => checkSelectedParts({ CASES: [], requiredParts: () => [] }, []), /empty acceptance plan/);
 });
 
-import { countTests } from '../scripts/ci-test-command.ts';
-
 test('CI counts require a nonempty passing suite and a clean key scan', async () => {
   const passing = ['# tests 2', '# pass 2', '# fail 0'];
   assert.equal(await countTests(passing, false), 2);
@@ -27,4 +31,15 @@ test('CI counts require a nonempty passing suite and a clean key scan', async ()
   await assert.rejects(countTests([], false), /missing or failed tests/);
   await assert.rejects(countTests(['ℹ tests 1', 'ℹ pass 0', 'ℹ fail 1'], false), /missing or failed tests/);
   await assert.rejects(countTests(passing, true), /missing clean key test summary/);
+});
+
+test('a failed process with passing counts stays failed and its raw output is omitted', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-command-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\nprintf "%s\\n" "# tests 2" "# pass 2" "# fail 0" "raw-output-marker"\nexit 7\n', { mode: 0o700 });
+  const command = fileURLToPath(new URL('../scripts/ci-test-command.ts', import.meta.url));
+  const run = spawnSync(process.execPath, [command, 'services'], { env: { PATH: dir }, encoding: 'utf8', timeout: 10000 });
+  assert.equal(run.status, 1, 'failed command accepted');
+  assert.match(run.stderr, /test command failed/);
+  assert.ok(!(run.stdout + run.stderr).includes('raw-output-marker'), 'raw command output printed');
 });
