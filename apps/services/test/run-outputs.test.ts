@@ -9,8 +9,10 @@
 // flush that fails is reported as published and not flushed. A writer under a file-size limit, or under
 // a directory that takes no new entry, exits nonzero and every other directory reads as before.
 
-import assert from 'node:assert/strict';
+import assert, { AssertionError } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -208,6 +210,25 @@ test('writeDeployOutputs whose staging directory flush fails and parent flush su
   const r0 = root();
   const r = writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson, { syncDir: (dir) => { if (dir.includes('.staging-')) throw new Error('flush failed'); } });
   assert.deepEqual(r, { flushed: false, dir: join(r0, NAME) });
+});
+
+test('writeDeployOutputs whose file write makes no progress: a failure on the first write, and nothing is left', () => {
+  const r0 = root();
+  const real = fs.writeSync;
+  let calls = 0;
+  (fs as { writeSync: unknown }).writeSync = () => {
+    if (++calls > 100) throw new AssertionError({ message: 'a write that wrote 0 bytes was retried 100 times' });
+    return 0;
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.throws(() => writeDeployOutputs(r0, MANIFEST, MANIFEST, readJson), /^Error: write made no progress$/);
+  } finally {
+    fs.writeSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.equal(calls, 1);
+  assert.deepEqual(readdirSync(r0), []);
 });
 
 test('writeDeployOutputs under the file-size limit: exit nonzero with EFBIG, and another deployment reads as before', () => {
