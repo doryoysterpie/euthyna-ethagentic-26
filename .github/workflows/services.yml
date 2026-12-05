@@ -54,19 +54,22 @@ jobs:
           fi
       - name: Generate the local role files
         id: keys
-        if: hashFiles('apps/services/scripts/acceptance-stages.ts') != ''
         run: |
-          pnpm keys:generate
-          if [[ ! -e docker/domain.env ]]; then touch docker/domain.env; fi
+          pnpm --silent keys:generate > /dev/null
+          if [[ ! -e docker/domain.env ]]; then
+            printf '%s\n' 'RECORD_CHAIN_ID=31337' 'RECORD_VERIFYING_CONTRACT=0x0000000000000000000000000000000000000001' > docker/domain.env
+          fi
       - name: Run the container acceptance stage
         if: steps.keys.outcome == 'success'
         env:
           COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
         run: node apps/services/scripts/ci-acceptance.ts --containers
       - name: Remove the acceptance stack
         if: always() && steps.keys.outcome == 'success'
         env:
           COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
         shell: bash
         run: |
           docker compose down -v --remove-orphans

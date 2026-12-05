@@ -46,10 +46,11 @@ test('a failed process with passing counts stays failed and its raw output is om
 
 test('the pull request job runs full acceptance with its own keys, project and cleanup', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
-  const keys = workflow.indexOf('pnpm keys:generate');
+  const keys = workflow.indexOf('keys:generate');
   const run = workflow.indexOf('ci-acceptance.ts --containers');
   const other = workflow.indexOf('node apps/services/scripts/ci-acceptance.ts;');
   const cleanup = workflow.indexOf('docker compose down -v --remove-orphans');
+  assert.doesNotMatch(workflow.slice(workflow.indexOf('id: keys'), keys), /hashFiles/, 'container checks skipped on this checkout');
   assert.ok(other >= 0 && other < keys && keys < run && run < cleanup, 'complete Docker acceptance steps missing');
   assert.match(workflow, /COMPOSE_PROJECT_NAME: .*github\.run_id.*github\.run_attempt/, 'project must be unique to the run');
   assert.match(workflow.slice(run), /if:.*always\(\)/, 'cleanup must run after failure');
@@ -75,4 +76,42 @@ test('zero executed tests cannot satisfy a successful command', async () => {
 test('acceptance runs only the checked-out revision', () => {
   const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
   assert.doesNotMatch(workflow, /^\s*git\b.*\b(?:fetch|merge|cherry-pick|checkout)\b/m, 'another revision entered the checkout');
+});
+
+test('container checks require startup, four running services, isolation and a matched order', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-containers-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const project = 'acceptance-test';
+  const orderId = '0x' + '1'.repeat(64);
+  writeFileSync(join(dir, 'pnpm'), `#!/bin/sh
+case "$1" in
+  stack:up) test "$PROBE" != startup ;;
+  check:isolation) test "$PROBE" = empty || echo 'isolation check: all passed' ;;
+  *) exit 2 ;;
+esac\n`, { mode: 0o700 });
+  writeFileSync(join(dir, 'docker'), `#!/bin/sh
+case "$*" in
+  *' ps '*) printf '%s\\n' buyer-agent provider-alpha provider-beta; test "$PROBE" = services || echo vault-release ;;
+  *'set-policy') echo '{}' ;;
+  *'create-order') if test "$PROBE" = malformed; then echo 'sample-marker'; else echo '{"orderId":"${orderId}"}'; fi ;;
+  *'smoke-release.ts '*) if test "$PROBE" = order; then echo '{}'; else echo '{"orderId":"${orderId}","winner":"alpha","fee":"3000000","bankStatus":"CHECK_MATCHED"}'; fi ;;
+  *) exit 2 ;;
+esac\n`, { mode: 0o700 });
+  const script = fileURLToPath(new URL('../scripts/ci-checkout-containers.ts', import.meta.url));
+  const run = (probe: string) => spawnSync(process.execPath, ['--input-type=module', '-e',
+    'const {runCheckoutContainers} = await import(process.argv[1]); try {runCheckoutContainers()} catch (e) {console.error(e.message);process.exitCode=1}', script],
+  { encoding: 'utf8', env: { ...process.env, PATH: dir + ':' + process.env.PATH, PROBE: probe, COMPOSE_PROJECT_NAME: project, EUTHYNA_IMAGE: 'local-services:' + project } });
+  for (const [probe, message] of [
+    ['startup', 'stack startup failed'], ['services', 'four running services required'],
+    ['empty', 'missing isolation result'], ['malformed', 'invalid container response'], ['order', 'missing matched order result'],
+  ] as const) {
+    const result = run(probe);
+    assert.equal(result.status, 1, probe + ' accepted');
+    assert.equal(result.stderr.trim(), message);
+    assert.equal(result.stdout, '');
+  }
+  const result = run('clean');
+  assert.equal(result.status, 0);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout.trim(), 'Container checks: four services running, isolation passed, buyer order CHECK_MATCHED');
 });
