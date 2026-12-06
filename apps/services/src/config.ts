@@ -47,14 +47,21 @@ export function loadPinned(path: string): Pinned {
     throw new Error(PINNED_INVALID);
   }
   if (typeof raw !== 'object' || raw === null || typeof raw.providers !== 'object' || raw.providers === null) throw new Error(PINNED_INVALID);
+  // Every pinned address is an authority (a signer, a payout recipient, or a role the vault checks),
+  // so the zero address, which no key controls, is refused for each one.
+  const authority = (v: unknown): Address => {
+    const a = address(v, PINNED_INVALID);
+    if (BigInt(a) === 0n) throw new Error(PINNED_INVALID);
+    return a;
+  };
   const provider = (p: { signer?: unknown; payout?: unknown } | undefined): ProviderIdentity => {
     if (typeof p !== 'object' || p === null) throw new Error(PINNED_INVALID);
-    return { signer: address(p.signer, PINNED_INVALID), payout: address(p.payout, PINNED_INVALID) };
+    return { signer: authority(p.signer), payout: authority(p.payout) };
   };
   return {
-    bankAuthority: address(raw.bankAuthority, PINNED_INVALID),
-    releaseAuthority: address(raw.releaseAuthority, PINNED_INVALID),
-    buyerAgent: address(raw.buyerAgent, PINNED_INVALID),
+    bankAuthority: authority(raw.bankAuthority),
+    releaseAuthority: authority(raw.releaseAuthority),
+    buyerAgent: authority(raw.buyerAgent),
     providers: { alpha: provider(raw.providers.alpha), beta: provider(raw.providers.beta) },
   };
 }

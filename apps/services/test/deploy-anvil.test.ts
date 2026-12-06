@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createPublicClient, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, predictLocalDeployment } from '../src/chain/contracts.ts';
+import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, predictLocalDeployment, ZeroAuthority } from '../src/chain/contracts.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 let anvil: ChildProcess;
@@ -76,11 +76,13 @@ for (const [what, edit, said] of [
 // deploy-local reads the chain ID and the vault address the deployment will produce, and creates the
 // deployment directory, before it sends any transaction: a bad --out-root sends nothing.
 const deployScript = resolve(import.meta.dirname, '..', 'scripts', 'deploy-local.ts');
-function deployRun(outRoot: string, contractsOut = OUT) {
+function deployRun(outRoot: string, contractsOut = OUT, editPins: (pins: Record<string, never>) => void = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'deploy-run-'));
   const addresses = join(dir, 'addresses.json');
   const word = (c: string) => `0x${c.repeat(40)}`;
-  writeFileSync(addresses, JSON.stringify({ ...roles(), providers: { alpha: { signer: word('4'), payout: word('5') }, beta: { signer: word('6'), payout: word('7') } } }));
+  const pins = { ...roles(), providers: { alpha: { signer: word('4'), payout: word('5') }, beta: { signer: word('6'), payout: word('7') } } };
+  editPins(pins as never);
+  writeFileSync(addresses, JSON.stringify(pins));
   return spawnSync(process.execPath, [deployScript, '--rpc', rpcUrl, '--contracts-out', contractsOut, '--addresses', addresses, '--out-root', outRoot], { encoding: 'utf8' });
 }
 
@@ -154,22 +156,31 @@ for (const [what, name, edit] of ARTIFACT_FAULTS) {
 // removed from its artifact is refused with the deployer nonce unchanged, through deployLocal and
 // through deploy-local. A decimals entry with no output is refused the same way, since its read is
 // decoded after the sends.
-type AbiEntry = { type: string; name?: string; outputs?: unknown[] };
+type AbiEntry = { type: string; name?: string; inputs?: { type: string }[]; outputs?: unknown[] };
 const without = (type: string, name?: string) => (a: { abi: AbiEntry[] }) => {
   const n = a.abi.length;
   a.abi = a.abi.filter((e) => !(e.type === type && e.name === name));
   assert.ok(a.abi.length < n, `the artifact has no ${type} ${name ?? ''}`);
 };
+// The same name with other input types is another selector: the entry is retyped in place.
+const retyped = (type: string, name: string | undefined, types: string[]) => (a: { abi: AbiEntry[] }) => {
+  const e = a.abi.find((x) => x.type === type && x.name === name);
+  assert.ok(e !== undefined && e.inputs !== undefined && e.inputs.length === types.length, `the artifact has no ${type} ${name ?? ''} of ${types.length} inputs`);
+  e.inputs.forEach((input, n) => (input.type = types[n]!));
+};
 const ABI_FAULTS = [
-  ['no mint function', 'MockUSDC', 'mint', without('function', 'mint')],
-  ['no balanceOf function', 'MockUSDC', 'balanceOf', without('function', 'balanceOf')],
-  ['no decimals function', 'MockUSDC', 'decimals', without('function', 'decimals')],
-  ['a decimals function with no output', 'MockUSDC', 'decimals', (a: { abi: AbiEntry[] }) => {
+  ['no mint function', 'MockUSDC', 'mint(address,uint256)', without('function', 'mint')],
+  ['mint(address,uint128) in place of mint(address,uint256)', 'MockUSDC', 'mint(address,uint256)', retyped('function', 'mint', ['address', 'uint128'])],
+  ['no balanceOf function', 'MockUSDC', 'balanceOf(address)', without('function', 'balanceOf')],
+  ['balanceOf(bytes20) in place of balanceOf(address)', 'MockUSDC', 'balanceOf(address)', retyped('function', 'balanceOf', ['bytes20'])],
+  ['no decimals function', 'MockUSDC', 'decimals()', without('function', 'decimals')],
+  ['a decimals function with no output', 'MockUSDC', 'decimals()', (a: { abi: AbiEntry[] }) => {
     const d = a.abi.find((e) => e.type === 'function' && e.name === 'decimals');
     assert.ok(d !== undefined);
     d.outputs = [];
   }],
   ['no constructor', 'SettlementVault', 'its constructor', without('constructor')],
+  ['a constructor taking (address,address,bytes20)', 'SettlementVault', 'its constructor', retyped('constructor', undefined, ['address', 'address', 'bytes20'])],
 ] as const;
 for (const [what, name, entry, edit] of ABI_FAULTS) {
   test(`deployLocal with ${what} in the ${name} ABI: InvalidArtifact naming the entry, and the deployer nonce is unchanged`, async () => {
@@ -183,6 +194,39 @@ for (const [what, name, entry, edit] of ABI_FAULTS) {
     const r = deployRun(outRoot, outWith(edit as never, name));
     assert.equal(r.status, 1, r.stdout);
     assert.equal(r.stderr, 'deploy-local: reading the contract artifacts in --contracts-out failed (InvalidArtifact)\n');
+    assert.deepEqual(readdirSync(outRoot), []);
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+}
+
+// Every authority is refused as the zero address before anything is sent: the three deployment
+// roles through deployLocal, and those three and each provider's signer and payout through
+// deploy-local (the pinned addresses file).
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+for (const role of ['bankAuthority', 'releaseAuthority', 'buyerAgent'] as const) {
+  test(`deployLocal with ${role} the zero address: ZeroAuthority, and the deployer nonce is unchanged`, async () => {
+    const before = await nonce();
+    await assert.rejects(deployLocal(rpcUrl, OUT, { ...roles(), [role]: ZERO_ADDRESS }), (err: unknown) => err instanceof ZeroAuthority && err.message === `deployLocal: ${role} is the zero address`);
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+}
+const ZERO_PINS: [string, (p: Record<string, any>) => void][] = [
+  ['bankAuthority', (p) => (p.bankAuthority = ZERO_ADDRESS)],
+  ['releaseAuthority', (p) => (p.releaseAuthority = ZERO_ADDRESS)],
+  ['buyerAgent', (p) => (p.buyerAgent = ZERO_ADDRESS)],
+  ['alpha signer', (p) => (p.providers.alpha.signer = ZERO_ADDRESS)],
+  ['alpha payout', (p) => (p.providers.alpha.payout = ZERO_ADDRESS)],
+  ['beta signer', (p) => (p.providers.beta.signer = ZERO_ADDRESS)],
+  ['beta payout', (p) => (p.providers.beta.payout = ZERO_ADDRESS)],
+];
+for (const [what, edit] of ZERO_PINS) {
+  test(`deploy-local with the ${what} pinned as the zero address: exit 1 naming the addresses step, nothing under --out-root, and the deployer nonce is unchanged`, async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+    const before = await nonce();
+    const r = deployRun(outRoot, OUT, edit as never);
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'deploy-local: reading --addresses failed (Error)\n');
     assert.deepEqual(readdirSync(outRoot), []);
     assert.equal(await nonce(), before, 'a transaction was sent');
   });

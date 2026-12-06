@@ -10,7 +10,9 @@ import {
   getAddress,
   getContractAddress,
   http,
+  toFunctionSignature,
   type Abi,
+  type AbiFunction,
   type Address,
   type Hex,
 } from 'viem';
@@ -33,6 +35,8 @@ export interface Artifact {
 }
 
 export class InvalidArtifact extends Error {}
+/** A deployment role or pinned authority that is the zero address. */
+export class ZeroAuthority extends Error {}
 
 const HEX_CODE = /^0x(?:[0-9a-fA-F]{2})+$/;
 
@@ -122,17 +126,56 @@ export interface DeployArtifacts {
 const MINT = 1_000_000_000n;
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 
-/** A uint output, the only form the balance and decimals reads are decoded as. */
-function singleUintOutput(abi: Abi, name: string): boolean {
-  const item = abi.find((i) => i.type === 'function' && i.name === name);
-  return item?.type === 'function' && item.outputs.length === 1 && /^uint(?:[0-9]+)?$/.test(item.outputs[0]!.type);
+/**
+ * The one function in `abi` whose full signature (name and input types, so its selector) is
+ * `signature`, as a one-entry ABI to encode and decode with. A function of that name with other
+ * input types, such as balanceOf(bytes20) for balanceOf(address), does not match. With `uintOutput`,
+ * its outputs must be exactly one unsigned integer. Anything else is InvalidArtifact naming the
+ * contract and the signature.
+ */
+export function abiFunction(abi: Abi, contract: string, signature: string, uintOutput = false): readonly [AbiFunction] {
+  const matches = abi.filter((i): i is AbiFunction => {
+    if (i.type !== 'function') return false;
+    try {
+      return toFunctionSignature(i) === signature;
+    } catch {
+      return false;
+    }
+  });
+  const f = matches.length === 1 ? matches[0]! : undefined;
+  if (f === undefined || (uintOutput && !(f.outputs.length === 1 && /^uint(?:[0-9]+)?$/.test(f.outputs[0]!.type)))) {
+    throw new InvalidArtifact(`${contract}: the ABI cannot encode ${signature}`);
+  }
+  return [f];
+}
+
+/** The constructor's input types, in order, or InvalidArtifact when they are not exactly `types`. */
+function checkConstructor(abi: Abi, contract: string, types: readonly string[]): void {
+  const c = abi.filter((i) => i.type === 'constructor');
+  const inputs = c.length === 0 ? [] : c.length === 1 && c[0]!.type === 'constructor' ? c[0]!.inputs.map((i) => i.type) : null;
+  if (c.length === 0 && types.length > 0) throw new InvalidArtifact(`${contract}: the ABI cannot encode its constructor`);
+  if (inputs === null || inputs.length !== types.length || inputs.some((t, n) => t !== types[n])) {
+    throw new InvalidArtifact(`${contract}: the ABI cannot encode its constructor`);
+  }
+}
+
+/** Every function the deployment calls, by full signature; balanceOf and decimals are decoded as one uint. */
+function deploymentFunctions(a: DeployArtifacts) {
+  checkConstructor(a.usdc.abi, 'MockUSDC', []);
+  checkConstructor(a.vault.abi, 'SettlementVault', ['address', 'address', 'address']);
+  return {
+    mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
+    balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
+    decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
+  };
 }
 
 /**
  * Every transaction and read deployLocal makes, encoded from the artifacts: the two creation
  * payloads (the vault's with its constructor arguments), the mint call, and the balanceOf and
- * decimals reads. Encoding resolves each ABI entry the deployment uses, so an artifact missing one
- * is refused here, before anything is sent. The message names the contract and the entry only.
+ * decimals reads. Each function is resolved by its full signature and each constructor by its input
+ * types (deploymentFunctions), so an artifact missing one, or holding one with other input types, is
+ * refused here, before anything is sent. The message names the contract and the entry only.
  */
 function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddress: Address, vaultAddress: Address) {
   const at = <T>(name: string, entry: string, f: () => T): T => {
@@ -142,17 +185,16 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
       throw new InvalidArtifact(`${name}: the ABI cannot encode ${entry}`);
     }
   };
-  for (const fn of ['balanceOf', 'decimals']) {
-    if (!singleUintOutput(a.usdc.abi, fn)) throw new InvalidArtifact(`MockUSDC: the ABI cannot encode ${fn}`);
-  }
+  const fns = deploymentFunctions(a);
   return {
+    fns,
     usdcDeploy: at('MockUSDC', 'its constructor', () => encodeDeployData({ abi: a.usdc.abi, bytecode: a.usdc.bytecode })),
     vaultDeploy: at('SettlementVault', 'its constructor', () =>
       encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
     ),
-    mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
-    balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
-    decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+    mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
+    balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
+    decimals: encodeFunctionData({ abi: fns.decimals }),
   };
 }
 
@@ -179,6 +221,11 @@ export function loadDeployArtifacts(outDir: string): DeployArtifacts {
  * deployment.
  */
 export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
+  // The vault takes the bank and release authorities in its constructor and reverts on the zero
+  // address, but only after MockUSDC is deployed; every role is refused here, before the chain is read.
+  for (const [role, address] of Object.entries(roles)) {
+    if (BigInt(address) === 0n) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
+  }
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   const account = localDevAccount(chainId);
@@ -209,7 +256,9 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
     const { data: out } = await pub.call({ to: usdcAddress, data });
     if (out === undefined) throw new Error(`${functionName} returned nothing`);
-    return BigInt(decodeFunctionResult({ abi: artifacts.usdc.abi, functionName, data: out }) as bigint | number);
+    const value: unknown = decodeFunctionResult({ abi: tx.fns[functionName], data: out });
+    if (typeof value !== 'bigint' && typeof value !== 'number') throw new Error(`${functionName} returned no integer`);
+    return BigInt(value);
   };
   const balance = await read(tx.balanceOf, 'balanceOf');
   if (balance !== MINT) throw new Error(`vault balance ${balance}, expected 1000000000`);
