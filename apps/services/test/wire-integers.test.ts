@@ -17,11 +17,12 @@ test('bytes32 rejects a valid suffix after a nonempty prefix', () => {
 });
 
 test('unsigned limits include both endpoints and exclude adjacent integers', () => {
-  for (const type of ['uint64', 'uint256'] as const) {
-    const max = 2n ** BigInt(type.slice(4)) - 1n;
+  // A uint64 record field is bounded at 2^63 - 1, the largest time the vault's clock and store can hold.
+  for (const [type, max] of [['uint64', 2n ** 63n - 1n], ['uint256', 2n ** 256n - 1n]] as const) {
     for (const valid of [0n, 1n, max]) assert.equal(fitsUint(type, valid), true, 'unsigned endpoint rejected');
     for (const invalid of [-1n, max + 1n]) assert.equal(fitsUint(type, invalid), false, 'out-of-range integer accepted');
   }
+  assert.equal(fitsUint('uint64', 2n ** 64n - 1n), false, 'a uint64 above 2^63 - 1 accepted');
   assert.equal(Reflect.apply(fitsUint, undefined, ['uint16', 0n]), false, 'unknown width accepted');
 });
 
@@ -29,7 +30,7 @@ test('integer checks enforce each field width and name the refused field', () =>
   const message = parseMessage('QuoteEnvelope', quote);
   const fields = [
     { name: 'fee', type: 'uint256', valid: [0n, 2n ** 256n - 1n], invalid: [-1n, 2n ** 256n, 0, '0'] },
-    { name: 'quoteExpiry', type: 'uint64', valid: [0n, 2n ** 64n - 1n], invalid: [-1n, 2n ** 64n, 0, '0'] },
+    { name: 'quoteExpiry', type: 'uint64', valid: [0n, 2n ** 63n - 1n], invalid: [-1n, 2n ** 63n, 2n ** 64n - 1n, 2n ** 64n, 0, '0'] },
     { name: 'requiredFieldCount', type: 'uint8', valid: [0, 255], invalid: [-1, 256, 0.5, '0', 0n] },
   ];
   for (const field of fields) {
@@ -43,7 +44,7 @@ test('integer checks enforce each field width and name the refused field', () =>
       let refused = false;
       try { checkIntegerFields('QuoteEnvelope', { ...message, [field.name]: value }); }
       catch (error) {
-        refused = error instanceof IntegerRangeError && error.message.startsWith(`QuoteEnvelope.${field.name} is outside ${field.type}:`);
+        refused = error instanceof IntegerRangeError && error.message.startsWith(`QuoteEnvelope.${field.name} is outside ${field.type === 'uint64' ? '0..2^63 - 1' : field.type}:`);
       }
       assert.ok(refused, 'missing integer refusal for ' + field.name);
     }
