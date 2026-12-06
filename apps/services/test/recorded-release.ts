@@ -4,6 +4,7 @@ import type { Pinned } from '../src/config.ts';
 import { openStore } from '../src/store.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
+import { fixture } from './order-fixture.ts';
 
 const evidence = new URL('../../../packages/verifier/test/fixtures/sepolia/', import.meta.url);
 export function readPublicEvidence(name: string) {
@@ -31,7 +32,7 @@ export function recordedRelease(name: string) {
     'INSERT INTO mandates (order_id, mandate_hash, mandate_json, allowed_fields, invoice_json, salts_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).run(
     orderId.toLowerCase(), records.acceptance.message.mandateHash, JSON.stringify(records.mandate),
-    JSON.stringify(allowed), '{}', '{}', 0,
+    JSON.stringify(allowed), JSON.stringify(fixture.invoice), JSON.stringify(fixture.fieldValueSalts), 0,
   );
   const selected = records.acceptance.message.payoutRecipient.toLowerCase() === pinned.providers.alpha.payout.toLowerCase()
     ? openings.alpha : openings.beta;
