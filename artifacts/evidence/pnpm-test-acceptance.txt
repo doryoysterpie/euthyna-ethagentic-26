@@ -1,0 +1,35 @@
+producing commit: b403f4283e0b30d326e75d12f44d10e649f78b6d
+PASS    T1
+PASS    T2
+PASS    T3
+          not covered: no signed ReleaseRefusal record: the refusal is a 403 response
+PASS    T4
+          not covered: no buyer-signed NO_ELIGIBLE_PROVIDER record: the decision is the runner outcome and its rationale
+PASS    T5a
+PASS    T5b
+PASS    T5c
+PASS    T5d-i
+PASS    T5d-ii
+PASS    T5e
+PASS    T6
+PASS    T7a-i
+PASS    T7a-ii
+PASS    T7a-iii
+PASS    T7b
+PASS    T7c
+PASS    T8a
+PASS    T8b
+PASS    T8c
+PASS    T8d
+PASS    T9a
+PASS    T10a
+PASS    T10b
+PASS    T10c
+PASS    T10d
+PASS    T10e
+PASS    E12-runner
+PASS    E12-failover
+PASS    E12-unconfirmed
+PASS    E12-cached
+service tests: tests 959, pass 959, fail 0
+acceptance: 30 cases run, 30 pass, 0 fail, 0 not run
