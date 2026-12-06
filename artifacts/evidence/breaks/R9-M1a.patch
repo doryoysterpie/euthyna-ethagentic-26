@@ -1,36 +1,18 @@
-diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 21c6b13..a942532 100644
---- a/apps/services/src/chain/contracts.ts
-+++ b/apps/services/src/chain/contracts.ts
-@@ -169,7 +169,6 @@ function deploymentFunctions(a: DeployArtifacts) {
-   return {
-     mint: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'mint')] as const,
-     balanceOf: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'balanceOf')] as const,
--    decimals: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'decimals')] as const,
-   };
- }
- 
-@@ -197,7 +196,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
-     ),
-     mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
-     balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
--    decimals: encodeFunctionData({ abi: fns.decimals }),
-   };
- }
- 
-@@ -263,13 +261,13 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
-   const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
-     const { data: out } = await pub.call({ to: usdcAddress, data });
-     if (out === undefined) throw new Error(`${functionName} returned nothing`);
--    const value: unknown = decodeFunctionResult({ abi: tx.fns[functionName], data: out });
-+    const value: unknown = decodeFunctionResult({ abi: (tx.fns as Record<string, unknown>)[functionName] ?? artifacts.usdc.abi, functionName, data: out } as never);
-     if (typeof value !== 'bigint' && typeof value !== 'number') throw new Error(`${functionName} returned no integer`);
-     return BigInt(value);
-   };
-   const balance = await read(tx.balanceOf, 'balanceOf');
-   if (balance !== MINT) throw new Error(`vault balance ${balance}, expected 1000000000`);
--  const decimals = Number(await read(tx.decimals, 'decimals'));
-+  const decimals = Number(await read(encodeFunctionData({ abi: artifacts.usdc.abi, functionName: 'decimals' }), 'decimals'));
- 
-   return {
-     chainId,
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5..6cea623 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -825,11 +825,11 @@ export function checkArtifactAbi(abi: unknown, contract: PinnedContract): void {
+     throw new Error(`${contract}: the artifact ABI differs from the pinned ABI`)
+   }
+   if (!Array.isArray(abi)) return fail()
+-  const want = PINNED_ABI[contract].map(canonicalAbiEntry).sort()
++  const want = PINNED_ABI[contract].filter((e) => (e as { name?: string }).name !== 'decimals').map(canonicalAbiEntry).sort()
+   const got: string[] = []
+   for (const entry of abi as unknown[]) {
+     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return fail()
+-    got.push(canonicalAbiEntry(entry))
++    if ((entry as { name?: string }).name !== 'decimals') got.push(canonicalAbiEntry(entry))
+   }
+   got.sort()
+   if (got.length !== want.length || got.some((g, i) => g !== want[i])) fail()
