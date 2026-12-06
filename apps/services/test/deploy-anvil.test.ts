@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createPublicClient, getAddress, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, InvalidDeployInput, predictLocalDeployment } from '../src/chain/contracts.ts';
+import { checkDeployedCode, DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, InvalidDeployInput, predictLocalDeployment } from '../src/chain/contracts.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 let anvil: ChildProcess;
@@ -92,7 +92,7 @@ function deployRun(outRoot: string, contractsOut = OUT, editPins: (pins: Record<
  * is read only after the client has finished: with deployRunAsync the child runs while this process's
  * event loop is free, so every request the child sends is received and counted before it exits.
  */
-async function countingRpc(): Promise<{ url: string; count: () => number; close: () => Promise<void> }> {
+async function countingRpc(rewrite: (method: string, answer: { result?: unknown }) => void = () => undefined): Promise<{ url: string; count: () => number; close: () => Promise<void> }> {
   let n = 0;
   const server = createHttpServer((req, res) => {
     n += 1;
@@ -101,8 +101,11 @@ async function countingRpc(): Promise<{ url: string; count: () => number; close:
     req.on('end', () => {
       fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: Buffer.concat(chunks) })
         .then(async (r) => {
+          const asked = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { method: string };
+          const answer = (await r.json()) as { result?: unknown };
+          rewrite(asked.method, answer);
           res.writeHead(r.status, { 'content-type': 'application/json' });
-          res.end(Buffer.from(await r.arrayBuffer()));
+          res.end(JSON.stringify(answer));
         })
         .catch(() => res.destroy());
     });
@@ -205,7 +208,14 @@ for (const [what, name, edit] of ARTIFACT_FAULTS) {
   });
   test(`deployLocal with ${what} in the ${name} artifact: InvalidArtifact, and the deployer nonce is unchanged`, async () => {
     const before = await nonce();
-    await assert.rejects(deployLocal(rpcUrl, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message.startsWith(`${name}: `));
+    // The RPC URL is a counting endpoint, closed before its count is read: no request of any kind.
+    const rpc = await countingRpc();
+    try {
+      await assert.rejects(deployLocal(rpc.url, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message.startsWith(`${name}: `));
+    } finally {
+      await rpc.close();
+    }
+    assert.equal(rpc.count(), 0, 'an RPC request was sent');
     assert.equal(await nonce(), before, 'a transaction was sent');
   });
 }
@@ -378,3 +388,36 @@ for (const [what, edit] of PIN_SLOTS) {
     });
   }
 }
+
+// The address a receipt names for a deployment is read by the one strict reader before it is compared
+// with the predicted one: a node answering with a bad mixed-case checksum is refused.
+/** `a`'s checksummed form with the case of its first letter flipped: a mixed case that is not its checksum. */
+function flip(a: string): string {
+  const c = getAddress(a);
+  const i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch));
+  return c.slice(0, i) + (c[i] === c[i]!.toLowerCase() ? c[i]!.toUpperCase() : c[i]!.toLowerCase()) + c.slice(i + 1);
+}
+test('deployLocal through a node whose receipts name the deployed address with a bad checksum: refused as a failed deployment', async () => {
+  let rewritten = 0;
+  const rpc = await countingRpc((method, answer) => {
+    const receipt = answer.result as { contractAddress?: string | null } | null | undefined;
+    if (method === 'eth_getTransactionReceipt' && receipt?.contractAddress) { receipt.contractAddress = flip(receipt.contractAddress); rewritten += 1; }
+  });
+  try {
+    await assert.rejects(deployLocal(rpc.url, OUT, roles()), /^Error: deployment failed$/);
+  } finally {
+    await rpc.close();
+  }
+  assert.ok(rewritten >= 1, 'no receipt was rewritten');
+});
+
+// checkDeployedCode reads the address it is given with the one strict reader before it asks for code.
+test('checkDeployedCode given a malformed address: refused with a fixed message before any code is read', async () => {
+  const artifact = { deployedBytecode: '0x00', immutableRanges: [] } as never;
+  for (const [form, bad] of [['zero', `0x${'0'.repeat(40)}`], ['a bad checksum', flip('0x00000000000000000000000000000000000a1b2c')], ['a marker', 'CODE-ADDRESS-MARKER']] as const) {
+    const asked: string[] = [];
+    const pub = { getCode: async ({ address }: { address: Hex }) => { asked.push(address); return '0x00' as Hex; } };
+    await assert.rejects(checkDeployedCode(pub, bad as Hex, 'MockUSDC', artifact), (err: unknown) => err instanceof Error && err.message === 'MockUSDC: the deployed address is not an address', form);
+    assert.deepEqual(asked, [], `code was read for ${form}`);
+  }
+});

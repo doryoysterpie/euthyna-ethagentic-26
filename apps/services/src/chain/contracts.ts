@@ -7,7 +7,6 @@ import {
   decodeFunctionResult,
   encodeDeployData,
   encodeFunctionData,
-  isAddressEqual,
   getContractAddress,
   http,
   type Abi,
@@ -78,14 +77,18 @@ function masked(code: Hex, ranges: Artifact['immutableRanges']): string {
 
 export class DeployedCodeMismatch extends Error {}
 
-/** Refuses unless the runtime code at `address` is non-empty and equals the artifact's deployed bytecode, immutables masked. */
+/**
+ * Refuses unless the runtime code at `address` is non-empty and equals the artifact's deployed
+ * bytecode, immutables masked. The address is read by the one strict reader before any code is asked for.
+ */
 export async function checkDeployedCode(
   pub: { getCode: (args: { address: Address }) => Promise<Hex | undefined> },
   address: Address,
   name: string,
   artifact: Artifact,
 ): Promise<void> {
-  const code = await pub.getCode({ address });
+  const at = strictAddress(address, `${name}: the deployed address is not an address`);
+  const code = await pub.getCode({ address: at });
   if (code === undefined || code === '0x') throw new DeployedCodeMismatch(`${name}: no runtime code at the deployed address`);
   if (artifact.deployedBytecode === '0x' || masked(code, artifact.immutableRanges) !== masked(artifact.deployedBytecode, artifact.immutableRanges)) {
     throw new DeployedCodeMismatch(`${name}: the runtime code is not the artifact's deployed bytecode`);
@@ -251,7 +254,14 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   };
   const deployed = async (data: Hex, at: number, expected: Address): Promise<void> => {
     const receipt = await mined(await wallet.sendTransaction({ data, nonce: at }));
-    if (receipt.contractAddress === null || receipt.contractAddress === undefined || !isAddressEqual(receipt.contractAddress, expected)) {
+    // The receipt's address is read by the one strict reader, then compared in checksummed form.
+    let deployedAt: Address | undefined;
+    try {
+      deployedAt = strictAddress(receipt.contractAddress, 'the receipt names no deployed address');
+    } catch {
+      deployedAt = undefined;
+    }
+    if (deployedAt === undefined || deployedAt !== strictAddress(expected, 'the predicted address is not an address')) {
       throw new Error('deployment failed');
     }
   };
