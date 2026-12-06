@@ -33,7 +33,7 @@ export default function Home() {
         </section>
         <section className="card">
           <h2>Run it yourself</h2>
-          <p><a href={repository + process.env.NEXT_PUBLIC_README_RUN_ANCHOR}>Run the orders locally with the README.</a></p>
+          <p><a href={repository + '#run-locally'}>Run the orders locally with the README.</a></p>
         </section>
         <section className="card">
           <h2>{heading.replace(/^#\s+/, '')}</h2>
