@@ -1,0 +1,612 @@
+{
+  "stages": [
+    "foundry",
+    "services",
+    "containers",
+    "outage"
+  ],
+  "summary": [
+    {
+      "case": "T1",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T1",
+          "part": "all five scenarios finish on the same containers",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "Order #1 settles to beta at 4000000, every runner check",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "Order #4 settles to alpha at 3000000, every runner check",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #1 Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #1 Stage 2 PASS",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #1 Stage 3 PASS",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #4 Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #4 Stage 2 PASS",
+          "ok": true
+        },
+        {
+          "case": "T1",
+          "part": "verifyctl Order #4 Stage 3 PASS",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T2",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T2",
+          "part": "Order #5: MISMATCH, HOLD_FOR_MANUAL_CALLBACK, 4000000 paid to beta, every runner check",
+          "ok": true
+        },
+        {
+          "case": "T2",
+          "part": "verifyctl Order #5 Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T2",
+          "part": "verifyctl Order #5 Stage 2 PASS",
+          "ok": true
+        },
+        {
+          "case": "T2",
+          "part": "verifyctl Order #5 Stage 3 PASS",
+          "ok": true
+        },
+        {
+          "case": "T2",
+          "part": "Order #5 result has checkCompleted = true",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T3",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T3",
+          "part": "test \"Order #2: a first request for customer_name is refused with no effect, the second request on the same order settles to beta\"",
+          "ok": true
+        },
+        {
+          "case": "T3",
+          "part": "Order #2: first request 403 FIELD_NOT_PERMITTED with no outbound request, second request settles 4000000 to beta",
+          "ok": true
+        },
+        {
+          "case": "T3",
+          "part": "verifyctl Order #2 Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T3",
+          "part": "verifyctl Order #2 Stage 2 PASS",
+          "ok": true
+        },
+        {
+          "case": "T3",
+          "part": "verifyctl Order #2 Stage 3 PASS",
+          "ok": true
+        }
+      ],
+      "notCovered": "no signed ReleaseRefusal record: the refusal is a 403 response"
+    },
+    {
+      "case": "T4",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T4",
+          "part": "test \"no compliant quote: no release is attempted and nothing is delivered\"",
+          "ok": true
+        },
+        {
+          "case": "T4",
+          "part": "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction",
+          "ok": true
+        }
+      ],
+      "notCovered": "no buyer-signed NO_ELIGIBLE_PROVIDER record: the decision is the runner outcome and its rationale"
+    },
+    {
+      "case": "T5a",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5a",
+          "part": "forge testFeeMismatch",
+          "ok": true
+        },
+        {
+          "case": "T5a",
+          "part": "test \"T5a: a result signed with invoicedFee 4500000 against an agreed 4000000 reverts FeeMismatch\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T5b",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5b",
+          "part": "forge testRecipientMismatch",
+          "ok": true
+        },
+        {
+          "case": "T5b",
+          "part": "test \"T5b: a result naming the unselected provider's payout address, then an outside address, reverts RecipientMismatch both times\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T5c",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5c",
+          "part": "forge testOrderBindingMismatch",
+          "ok": true
+        },
+        {
+          "case": "T5c",
+          "part": "test \"T5c: beta's genuine result from settled order A placed in order B's envelope reverts OrderBindingMismatch\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T5d-i",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5d-i",
+          "part": "test \"a first request after quote expiry: 403 QUOTE_EXPIRED, no effect\"",
+          "ok": true
+        },
+        {
+          "case": "T5d-i",
+          "part": "test \"QUOTE_EXPIRED: acceptedAt after quoteExpiry on a fresh request, while the service clock is before quoteExpiry\"",
+          "ok": true
+        },
+        {
+          "case": "T5d-i",
+          "part": "test \"TIMESTAMP_ORDER: an acceptance signed before the quote\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T5d-ii",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5d-ii",
+          "part": "forge testQuoteExpired",
+          "ok": true
+        },
+        {
+          "case": "T5d-ii",
+          "part": "test \"T5d-ii: a receipt with authorizedAt after quoteExpiry, then an acceptance with acceptedAt after quoteExpiry, each revert QuoteExpired\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T5e",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T5e",
+          "part": "forge testMandateExpired",
+          "ok": true
+        },
+        {
+          "case": "T5e",
+          "part": "test \"T5e: a valid envelope submitted one second after mandate expiry reverts MandateExpired\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T6",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T6",
+          "part": "contract test command",
+          "ok": true,
+          "detail": "contract tests exited 0"
+        },
+        {
+          "case": "T6",
+          "part": "forge testOrderAlreadySettled",
+          "ok": true
+        },
+        {
+          "case": "T6",
+          "part": "test \"T6: resubmitting a settled envelope reverts OrderAlreadySettled and beta is paid 4000000 once\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T7a-i",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T7a-i",
+          "part": "opened verdict edited Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T7a-i",
+          "part": "opened verdict edited Stage 2 FAIL with OPENING_MISMATCH",
+          "ok": true
+        },
+        {
+          "case": "T7a-i",
+          "part": "opened verdict edited Stage 3 PASS",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T7a-ii",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T7a-ii",
+          "part": "opened released name edited Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T7a-ii",
+          "part": "opened released name edited Stage 2 FAIL with OPENING_MISMATCH",
+          "ok": true
+        },
+        {
+          "case": "T7a-ii",
+          "part": "opened released name edited Stage 3 PASS",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T7a-iii",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T7a-iii",
+          "part": "signed agreedFee edited without re-signing Stage 1 FAIL with UNTRUSTED_AUTHORITY@acceptance",
+          "ok": true
+        },
+        {
+          "case": "T7a-iii",
+          "part": "signed agreedFee edited without re-signing Stage 2 FAIL with FEE_MISMATCH at acceptance.agreedFee, LINK_MISMATCH at receipt.acceptanceHash",
+          "ok": true
+        },
+        {
+          "case": "T7a-iii",
+          "part": "signed agreedFee edited without re-signing Stage 3 FAIL with ANCHOR_HASH_MISMATCH",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T7b",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T7b",
+          "part": "the verdict is rewritten with a fresh salt and a new result signature",
+          "ok": true
+        },
+        {
+          "case": "T7b",
+          "part": "verifyctl order1-beta-resigned-tamper.json Stage 1 PASS",
+          "ok": true
+        },
+        {
+          "case": "T7b",
+          "part": "verifyctl order1-beta-resigned-tamper.json Stage 2 PASS",
+          "ok": true
+        },
+        {
+          "case": "T7b",
+          "part": "verifyctl order1-beta-resigned-tamper.json Stage 3 FAIL with ANCHOR_HASH_MISMATCH",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T7c",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T7c",
+          "part": "verifyctl rogue-authority-bundle.json Stage 1 FAIL with UNTRUSTED_AUTHORITY@mandate",
+          "ok": true
+        },
+        {
+          "case": "T7c",
+          "part": "verifyctl rogue-authority-bundle.json Stage 2 (not asserted)",
+          "ok": true
+        },
+        {
+          "case": "T7c",
+          "part": "verifyctl rogue-authority-bundle.json Stage 3 FAIL with WRONG_VAULT",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T8a",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T8a",
+          "part": "vault-release opens its own store; buyer-agent opening the vault store fails with EACCES",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T8b",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T8b",
+          "part": "order1: buyer holds no value or value salt; winner one delivery of two fields; loser nothing",
+          "ok": true
+        },
+        {
+          "case": "T8b",
+          "part": "order4: buyer holds no value or value salt; winner one delivery of two fields; loser nothing",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T8c",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T8c",
+          "part": "test \"8c: the /deliver payload holds the two permitted values and salts and none of the other seven\"",
+          "ok": true
+        },
+        {
+          "case": "T8c",
+          "part": "order1: calldata clean; bundle holds no value or value salt and holds the metadata salts",
+          "ok": true
+        },
+        {
+          "case": "T8c",
+          "part": "order4: calldata clean; bundle holds no value or value salt and holds the metadata salts",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T8d",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T8d",
+          "part": "isolation command succeeds",
+          "ok": true
+        },
+        {
+          "case": "T8d",
+          "part": "each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T9a",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T9a",
+          "part": "service test command",
+          "ok": true,
+          "detail": "service tests exited 0"
+        },
+        {
+          "case": "T9a",
+          "part": "test \"T9a case 1: after quote expiry, overlapping retries fetch the stored ack, one check, settled once\"",
+          "ok": true
+        },
+        {
+          "case": "T9a",
+          "part": "test \"T9a case 2: after mandate expiry the identical retry still returns the evidence and sends no value\"",
+          "ok": true
+        },
+        {
+          "case": "T9a",
+          "part": "test \"T9a case 3: two overlapping first requests make one reservation and one stored delivery, same bytes\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T10a",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T10a",
+          "part": "test \"T10a: two competing acceptances on an order both quotes comply with: one reservation, one 409, one provider holds fields, one payment settles\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T10b",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T10b",
+          "part": "test \"a forged request signature: 401 BAD_SIGNATURE, no reservation, nothing sent\"",
+          "ok": true
+        },
+        {
+          "case": "T10b",
+          "part": "test \"a request naming a different acceptance: 403 BINDING_MISMATCH, no effect\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T10c",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T10c",
+          "part": "test \"a quote from a signer that is not a pinned provider: 403 BINDING_MISMATCH, no effect\"",
+          "ok": true
+        },
+        {
+          "case": "T10c",
+          "part": "test \"a wrong payout address: 403 RECIPIENT_MISMATCH for the other provider's address and for an outside one\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T10d",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T10d",
+          "part": "test \"a delivery address in the body is never contacted\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "T10e",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "T10e",
+          "part": "test \"a forbidden field with its own allowlist in the body: 403 FIELD_NOT_PERMITTED, no effect\"",
+          "ok": true
+        },
+        {
+          "case": "T10e",
+          "part": "test \"a field-name opening that does not match the signed request: 403 OPENING_MISMATCH, no effect\"",
+          "ok": true
+        },
+        {
+          "case": "T10e",
+          "part": "test \"a second bank-signed mandate for the same order: 403 UNKNOWN_MANDATE, no effect\"",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "E12-runner",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "E12-runner",
+          "part": "order1 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+          "ok": true,
+          "detail": "exit 0"
+        },
+        {
+          "case": "E12-runner",
+          "part": "order4 settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check",
+          "ok": true,
+          "detail": "exit 0"
+        },
+        {
+          "case": "E12-runner",
+          "part": "endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls",
+          "ok": true,
+          "detail": "[{\"tried\":38,\"carried\":0},{\"tried\":38,\"carried\":0},{\"tried\":56,\"carried\":56}]"
+        }
+      ]
+    },
+    {
+      "case": "E12-failover",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "E12-failover",
+          "part": "order1: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires",
+          "ok": true
+        },
+        {
+          "case": "E12-failover",
+          "part": "order4: verifyctl stages PASS, PASS, PASS, exit 0, endpoint use and status lines as the mode requires",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "E12-unconfirmed",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "E12-unconfirmed",
+          "part": "order1: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
+        },
+        {
+          "case": "E12-unconfirmed",
+          "part": "order4: verifyctl stages PASS, PASS, UNCONFIRMED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "case": "E12-cached",
+      "status": "PASS",
+      "parts": [
+        {
+          "case": "E12-cached",
+          "part": "order1: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
+        },
+        {
+          "case": "E12-cached",
+          "part": "order4: verifyctl stages PASS, PASS, CACHED, exit nonzero, endpoint use and status lines as the mode requires",
+          "ok": true
+        }
+      ]
+    }
+  ]
+}
