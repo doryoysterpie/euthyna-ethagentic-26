@@ -364,3 +364,26 @@ test('a failing post-freeze check leaves the previous snapshot and no staging fi
   untouched(s);
   assert.ok(sha(join(s.to, 'kept.txt')) === originalSnapshot, 'the previous snapshot changed');
 });
+
+for (const [label, id, accepted] of [
+  ['40 digits', 'a'.repeat(40), true], ['64 digits', 'a'.repeat(64), true],
+  ['39 digits', 'a'.repeat(39), false], ['41 digits', 'a'.repeat(41), false],
+  ['63 digits', 'a'.repeat(63), false], ['non-hex', 'g' + 'a'.repeat(39), false],
+] as const) {
+  test('the freezer checks producing commit ID format: ' + label, t => {
+    const s = setUp();
+    t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+    const path = join(s.from, 'acceptance-summary.json');
+    const summary = JSON.parse(readFileSync(path, 'utf8'));
+    const actual = summary.producingCommit;
+    writeFileSync(s.log, readFileSync(s.log, 'utf8').replace(actual, id));
+    writeFileSync(path, JSON.stringify({ ...summary, producingCommit: id }));
+    writeFileSync(join(s.bin, 'git'), [
+      '#!/bin/sh', 'case "$1" in', 'merge-base|diff) exit 0;;',
+      `rev-parse) echo '${actual}';;`, '*) exit 2;;', 'esac',
+    ].join('\n'), { mode: 0o700 });
+    const result = freeze(s);
+    assert.equal(result.status, accepted ? 0 : 1, label + (accepted ? ' refused' : ' accepted'));
+    if (!accepted) assert.ok(result.stderr.includes('invalid frozen producing commit'), 'missing commit ID refusal');
+  });
+}

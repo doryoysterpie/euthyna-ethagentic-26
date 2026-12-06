@@ -76,7 +76,7 @@ const transcript = scrubOutput(readFileSync(log, 'utf8'), repoRoot);
 checkLog(transcript);
 const { producingCommit, serviceTotals } = summary;
 const lines = transcript.trimEnd().split(/\r?\n/);
-if (typeof producingCommit !== 'string' || !/^[0-9a-f]{40}$/.test(producingCommit) ||
+if (typeof producingCommit !== 'string' || !isGitObjectId(producingCommit) ||
     lines.filter(line => line.startsWith('producing commit: ')).join('\n') !== 'producing commit: ' + producingCommit ||
     spawnSync('git', ['merge-base', '--is-ancestor', producingCommit, 'HEAD'], { cwd: repoRoot }).status !== 0 ||
     spawnSync('git', ['diff', '--quiet', producingCommit, 'HEAD', '--', '.', ':(exclude)artifacts/evidence'], { cwd: repoRoot }).status !== 0) {
