@@ -231,12 +231,14 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   // input and never quotes it.
   const valid = checkDeployInputs(rpcUrl, outDir, roles);
   roles = valid.roles;
+  // Both artifacts are loaded and compared with the pinned ABIs before the chain is read, so an ABI
+  // difference makes no RPC request at all.
+  const artifacts = loadDeployArtifacts(outDir);
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   const account = localDevAccount(chainId);
   const chain = { id: chainId, name: 'local', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } } as const;
   const wallet = createWalletClient({ account, chain, transport: http(rpcUrl) });
-  const artifacts = loadDeployArtifacts(outDir);
   const nonce = await pub.getTransactionCount({ address: account.address, blockTag: 'pending' });
   const usdcAddress = getContractAddress({ from: account.address, nonce: BigInt(nonce) });
   const vaultAddress = getContractAddress({ from: account.address, nonce: BigInt(nonce) + 1n });

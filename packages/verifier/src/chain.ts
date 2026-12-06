@@ -55,7 +55,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
         const { args } = event
         hasAnchor ||= same(log.address, m.settlementVault) && same(args.orderId, id) &&
           same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
-      } else {
+      } else if (event.eventName === 'Transfer') {
         const { args } = event
         hasTransfer ||= same(log.address, m.mockUSDC) && same(args.from, m.settlementVault) &&
           same(args.to, payout) && args.value === fee

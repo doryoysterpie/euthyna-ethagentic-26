@@ -1,5 +1,5 @@
 import { bytesToHex, getAddress, type Address, type Hex } from 'viem'
-import { invoiceFields, recordTypes, withinUint, type AuditBundle, type BoundedUint, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
+import { invoiceFields, recordTypes, strictAddress, withinUint, type AuditBundle, type BoundedUint, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
 import { parseIntegerJson } from './json.js'
 
 export const types = {
@@ -48,6 +48,12 @@ function address(value: unknown, path: string): Address {
   if (typeof value !== 'string' || !/^0x[\da-f]{40}$/i.test(value)) throw Error(path + ': expected address')
   return getAddress(value)
 }
+// Every manifest address is read by the one strict reader the services also use
+// (packages/shared/src/address.ts): single case or a valid EIP-55 checksum, and never zero, in every
+// slot, the token, the vault and both providers' payouts included. The message names the slot only.
+function manifestAddress(value: unknown, path: string): Address {
+  return strictAddress(value, path + ': expected address')
+}
 function integer(value: unknown, path: string): bigint {
   if (typeof value !== 'bigint' && !(typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))
     throw Error(path + ': expected bigint or decimal string, or pass the original JSON text')
@@ -73,17 +79,17 @@ function names(value: unknown, path: string): FieldName[] {
 }
 function provider(value: unknown, path: string) {
   const p = object(value, ['signer','payoutRecipient'], path)
-  return { signer: address(p.signer, path + '.signer'), payoutRecipient: address(p.payoutRecipient, path + '.payoutRecipient') }
+  return { signer: manifestAddress(p.signer, path + '.signer'), payoutRecipient: manifestAddress(p.payoutRecipient, path + '.payoutRecipient') }
 }
 export function parseManifest(value: unknown): Manifest {
   if (typeof value === 'string') value = parseIntegerJson(value)
   const m = object(value, ['chainId','settlementVault','mockUSDC','paymentTokenDecimals','bankAuthority','releaseAuthority','buyerAgent','providers'], 'manifest')
   const p = object(m.providers, providers, 'manifest.providers')
   return {
-    chainId: smallUint(m.chainId, 'chainId', 'chainId'), settlementVault: address(m.settlementVault, 'settlementVault'),
-    mockUSDC: address(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: smallUint(m.paymentTokenDecimals, 'uint8', 'paymentTokenDecimals'),
-    bankAuthority: address(m.bankAuthority, 'bankAuthority'), releaseAuthority: address(m.releaseAuthority, 'releaseAuthority'),
-    buyerAgent: address(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
+    chainId: smallUint(m.chainId, 'chainId', 'chainId'), settlementVault: manifestAddress(m.settlementVault, 'settlementVault'),
+    mockUSDC: manifestAddress(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: smallUint(m.paymentTokenDecimals, 'uint8', 'paymentTokenDecimals'),
+    bankAuthority: manifestAddress(m.bankAuthority, 'bankAuthority'), releaseAuthority: manifestAddress(m.releaseAuthority, 'releaseAuthority'),
+    buyerAgent: manifestAddress(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
   }
 }
 function parseRecord<K extends RecordKey>(key: K, value: unknown) {

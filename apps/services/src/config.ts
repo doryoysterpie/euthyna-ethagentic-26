@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import type { RecordDomain } from '@euthyna/shared';
-import { getAddress, isAddress, type Address, type Hex } from 'viem';
+import { strictAddress, type RecordDomain } from '@euthyna/shared';
+import type { Address, Hex } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
 import { parseStrictJson } from './chain/strict-json.ts';
 
@@ -8,17 +8,9 @@ import { parseStrictJson } from './chain/strict-json.ts';
 // environment. A key whose address differs from the pinned address stops the service. Every
 // refusal is a fixed message that quotes no value it read.
 
-/**
- * Throws `message` unless `value` is a 20-byte hex address whose 40 digits are single-case (every
- * letter lower case, or every letter upper case) or carry a correct EIP-55 checksum.
- */
-export function strictAddress(value: unknown, message: string): Address {
-  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(message);
-  const digits = value.slice(2);
-  const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase();
-  if (!singleCase && !isAddress(value, { strict: true })) throw new Error(message);
-  return getAddress(`0x${digits.toLowerCase()}`);
-}
+// The one address reader (packages/shared/src/address.ts), shared with the verifier's manifest
+// parser: single case or a valid EIP-55 checksum, and never the zero address.
+export { strictAddress };
 
 export interface ProviderIdentity {
   readonly signer: Address;
