@@ -1,3 +1,4 @@
+import { checkArtifactPrivacy, LocalIdentifierError } from '../scripts/evidence-privacy.ts';
 import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 // scripts/freeze-evidence.ts against a stub forge on PATH and a small acceptance output: a run with
 // a case not PASS, a forge failure, or a parity test not reported as passed is refused before the
@@ -251,3 +252,20 @@ test('a changed replay patch refuses the freeze and keeps the previous evidence'
   assert.match(run.stderr, /replay archive differs from the committed files/);
   assert.ok(existsSync(join(s.to, 'kept.txt')), 'the previous evidence was removed');
 });
+
+const archivePaths = [
+  ['temporary root', ['', 'tmp'].join('/')],
+  ['private temporary directory', ['', 'private', 'tmp'].join('/')],
+  ['system temporary folders', ['', 'var', 'folders'].join('/')],
+  ['file URL', 'file:' + '//sample'],
+  ['drive path', ['D:', 'sample'].join('\\')],
+] as const;
+
+for (const [label, marker] of archivePaths) {
+  test('the replay artifact scan refuses a ' + label, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'replay-privacy-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'sample.patch'), '+location=' + marker);
+    assert.throws(() => checkArtifactPrivacy(dir), LocalIdentifierError, 'artifact scan accepted ' + label);
+  });
+}
