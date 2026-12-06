@@ -152,37 +152,48 @@ test('live reports use the selected sample and order transaction without reading
   expect(statusLines).not.toHaveBeenCalled()
 })
 
-test('offline reports keep local verification and display the chosen receipt cache', async () => {
+test('offline reports keep local verification and display the chosen receipt cache', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => vi.useRealTimers())
   const live = { stage3: { status: 'UNCONFIRMED' } },
     cached = { stage3: { status: 'CACHED' } }
   files['sample.json'] = 'bundle'
   files['cache/order4.json'] = 'cached receipt'
-  verify.mockResolvedValueOnce(live).mockResolvedValueOnce(live).mockResolvedValueOnce(cached)
+  verify.mockImplementation(async (_manifest, _bundle, input) => input.mode === 'cache' ? cached : live)
   statusLines
     .mockReturnValueOnce(['a', 'b', 'c', 'local'])
     .mockReturnValueOnce(['a', 'b', 'chain', 'playback'])
-  expect(await inspect(evidence, 4, 'sample.json')).toEqual({
+  const pending = inspect(evidence, 4, 'sample.json')
+  await vi.runAllTimersAsync()
+  expect(await pending).toEqual({
     report: cached,
     localLine: 'local',
     chainLine: 'chain',
     playback: 'playback',
   })
   expect(verify.mock.calls).toEqual([
-    [manifest, 'bundle', { mode: 'rpc', tx: four, urls }],
-    [manifest, 'bundle', { mode: 'rpc', tx: four, urls }],
+    ...Array(4).fill([manifest, 'bundle', { mode: 'rpc', tx: four, urls }]),
     [manifest, 'bundle', { mode: 'cache', tx: four, cache: 'cached receipt' }],
   ])
   expect(statusLines.mock.calls).toEqual([[live], [cached]])
 })
 
-test('offline reports preserve the local line when cached evidence cannot be read or verified', async () => {
+test('offline reports preserve the local line when cached evidence cannot be read or verified', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => vi.useRealTimers())
   files['sample.json'] = 'bundle'
   const live = { stage3: { status: 'UNCONFIRMED' } }
   for (const cache of [undefined, 'invalid']) {
     files['cache/order1.json'] = cache
-    verify.mockReset().mockResolvedValueOnce(live).mockResolvedValueOnce(live).mockRejectedValueOnce(Error('invalid cache'))
+    verify.mockReset().mockImplementation(async (_manifest, _bundle, input) => {
+      if (input.mode === 'cache') throw Error('invalid cache')
+      return live
+    })
     statusLines.mockReturnValue(['a', 'b', 'c', 'local'])
-    expect(await inspect(evidence, 1, 'sample.json')).toEqual({ report: live, localLine: 'local' })
+    const pending = inspect(evidence, 1, 'sample.json')
+    await vi.runAllTimersAsync()
+    expect(await pending).toEqual({ report: live, localLine: 'local' })
+    expect(verify.mock.calls.filter(([, , input]) => input.mode === 'rpc')).toHaveLength(4)
   }
 })
 
@@ -268,4 +279,28 @@ test('a rejected decimals read tries the next matching RPC', async () => {
 
   await expect(tokenDecimals({ ...evidence, urls: ['https://first.test', 'https://second.test'] })).resolves.toBe(6)
   expect(second).toHaveBeenCalledTimes(2)
+})
+
+test('four live reads rotate the first endpoint and increase the wait between reads', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(0)
+    files['sample.json'] = 'bundle'
+    const endpoints = ['first', 'second', 'third']
+    const reads = []
+    statusLines.mockReturnValue(['', '', '', ''])
+    verify.mockImplementation(async (_manifest, _bundle, input) => {
+      reads.push({ time: Date.now(), urls: input.urls })
+      return { stage3: { status: reads.length === 4 ? 'PASS' : 'UNCONFIRMED' } }
+    })
+    const result = inspect({ ...evidence, urls: endpoints }, 1, 'sample.json')
+    await vi.runAllTimersAsync()
+    expect((await result).report.stage3.status, 'fourth live read must confirm the receipt').toBe('PASS')
+    expect(reads.map(read => read.time), 'live retry schedule').toEqual([0, 1000, 3000, 7000])
+    expect(reads.map(read => read.urls), 'endpoint order at each live read').toEqual([
+      endpoints, ['second', 'third', 'first'], ['third', 'first', 'second'], endpoints,
+    ])
+  } finally {
+    vi.useRealTimers()
+  }
 })

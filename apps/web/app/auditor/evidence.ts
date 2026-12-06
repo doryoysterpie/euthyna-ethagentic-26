@@ -41,10 +41,14 @@ export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, 
   const rpc = { mode: 'rpc' as const, tx, urls: evidence.urls, signal }
   let live = await verify(evidence.manifest, bundle, evidence.urls.length ? rpc : { mode: 'offline' })
   signal?.throwIfAborted()
-  if (live.stage3.status === 'UNCONFIRMED' && evidence.urls.length) {
-    await new Promise(resolve => setTimeout(resolve, 750))
+  let next = 0
+  for (const delay of [1000, 2000, 4000]) {
+    if (live.stage3.status !== 'UNCONFIRMED' || !evidence.urls.length) break
+    await new Promise(resolve => setTimeout(resolve, delay))
     signal?.throwIfAborted()
-    live = await verify(evidence.manifest, bundle, rpc)
+    next = (next + 1) % evidence.urls.length
+    const urls = [...evidence.urls.slice(next), ...evidence.urls.slice(0, next)]
+    live = await verify(evidence.manifest, bundle, { ...rpc, urls })
     signal?.throwIfAborted()
   }
   if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
