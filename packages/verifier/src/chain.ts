@@ -2,7 +2,7 @@ import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
   type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
 } from 'viem'
-import { sameAddress, strictAddress } from '../.build/shared/index.js'
+import { sameAddress, strictAddress, strictAddressWord } from '../.build/shared/index.js'
 import { hash } from './input.js'
 import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
@@ -25,10 +25,11 @@ type ChainResult = { stage: Stage, cache?: ReceiptCache }
 const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
 
 /**
- * A receipt cache as replay reads it: every address in it (the vault and token it names, the receipt's
- * to, unless it is null, and from, and each log's address) goes through the one strict reader, which refuses a bad
- * mixed-case checksum, zero and anything that is not an address; the cache returned holds the
- * checksummed forms. A refusal makes the whole cache invalid.
+ * A receipt cache as Stage 3 reads it, from a saved file or an RPC: the vault and token it names, the
+ * receipt's to, unless it is null, its from, its contractAddress, unless it is null or absent, and each
+ * log's address go through the one strict reader, which refuses a bad mixed-case checksum, zero and
+ * anything that is not an address; the cache returned holds the checksummed forms. A refusal makes a
+ * saved cache invalid and an RPC's answer unusable.
  */
 function cacheAddresses(cache: ReceiptCache): ReceiptCache {
   const at = (value: unknown, path: string) => strictAddress(value, 'receipt cache ' + path + ': expected address')
@@ -42,6 +43,8 @@ function cacheAddresses(cache: ReceiptCache): ReceiptCache {
       // A receipt with no recipient (a contract creation) keeps its null: replay reports it as WRONG_VAULT.
       to: receipt.to === null ? null : at(receipt.to, 'receipt.to'),
       from: at(receipt.from, 'receipt.from'),
+      ...(receipt.contractAddress === null || receipt.contractAddress === undefined ? {} :
+        { contractAddress: at(receipt.contractAddress, 'receipt.contractAddress') }),
       logs: receipt.logs.map((log, i) => ({ ...log, address: at(log.address, `receipt.logs[${i}].address`) })),
     },
   }
@@ -71,20 +74,25 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   if (!same(block.hash, receipt.blockHash) || BigInt(block.number!) !== BigInt(receipt.blockNumber) ||
       !block.transactions.some(h => same(h, tx))) failures.push({ code: 'TX_FAILED', subject: 'receipt.blockHash' })
   const logs = receipt.logs.filter(log => !log.removed && same(log.transactionHash, tx) && same(log.blockHash, receipt.blockHash))
+  // The ABI decoder drops the upper 12 bytes of an address word, so each address is read from its raw word.
+  const word = (value: unknown, path: string) => strictAddressWord(value, path + ': expected address')
   let hasAnchor = false, hasTransfer = false
   for (const log of logs) {
     try {
       const event = decodeEventLog({ abi: receiptAbi, data: log.data, topics: [...log.topics] })
       if (event.eventName === 'OrderSettled') {
         const { args } = event
+        // The data holds evidenceBundleHash, payoutRecipient and agreedFee, one word each.
+        const payoutRecipient = word('0x' + log.data.slice(66, 130), 'OrderSettled.payoutRecipient')
         hasAnchor ||= sameAddress(log.address, m.settlementVault) && same(args.orderId, id) &&
-          same(args.evidenceBundleHash, evidence) && sameAddress(args.payoutRecipient, payout) && args.agreedFee === fee
+          same(args.evidenceBundleHash, evidence) && sameAddress(payoutRecipient, payout) && args.agreedFee === fee
       } else if (event.eventName === 'Transfer') {
         const { args } = event
-        hasTransfer ||= sameAddress(log.address, m.mockUSDC) && sameAddress(args.from, m.settlementVault) &&
-          sameAddress(args.to, payout) && args.value === fee
+        const from = word(log.topics[1], 'Transfer.from'), to = word(log.topics[2], 'Transfer.to')
+        hasTransfer ||= sameAddress(log.address, m.mockUSDC) && sameAddress(from, m.settlementVault) &&
+          sameAddress(to, payout) && args.value === fee
       }
-    } catch { /* Skip logs outside the two settlement event formats. */ }
+    } catch { /* Skip logs outside the two settlement event formats or with a refused address word. */ }
   }
   if (!hasAnchor) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: 'OrderSettled' })
   if (!hasTransfer) failures.push({ code: 'TRANSFER_MISMATCH', subject: 'mockUSDC.Transfer' })
@@ -96,7 +104,8 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
     let value: unknown
     try {
       const data = hash(cache.getters[key], key)
-      value = decodeFunctionResult({ abi: vaultAbi, functionName: key, data })
+      value = key === 'bankAuthority' || key === 'releaseAuthority' || key === 'paymentToken' ? word(data, key) :
+        decodeFunctionResult({ abi: vaultAbi, functionName: key, data })
     } catch { /* Report the getter that returned invalid data. */ }
     if (key === 'anchoredEvidence') {
       if (!same(cache.orderId, id) || !same(value, evidence)) failures.push({ code: 'ANCHOR_HASH_MISMATCH', subject: key })
@@ -139,8 +148,10 @@ async function fromRpc(url: string, order: Order, tx: Hex, signal?: AbortSignal)
   if (!canonical || !same(canonical.hash, block.hash)) {
     return { stage: checked([{ code: 'TX_FAILED', subject: 'receipt.blockHash' }]) }
   }
-  return inspect({ chainId, settlementVault: m.settlementVault, mockUSDC: m.mockUSDC, orderId: id,
-    receipt, block, getters: Object.fromEntries(reads) as ReceiptCache['getters'] }, order, tx, false)
+  const cache: ReceiptCache = { chainId, settlementVault: m.settlementVault, mockUSDC: m.mockUSDC, orderId: id,
+    receipt, block, getters: Object.fromEntries(reads) as ReceiptCache['getters'] }
+  // The cache handed back to save keeps the receipt exactly as the RPC sent it.
+  return { ...inspect(cacheAddresses(cache), order, tx, false), cache }
 }
 
 export type ChainInput =
