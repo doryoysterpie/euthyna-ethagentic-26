@@ -1,4 +1,4 @@
-import { checkReplayArchive } from '../scripts/replay-archive.ts';
+import { checkReplayArchive, isGitObjectId } from '../scripts/replay-archive.ts';
 import { checkArtifactPrivacy, checkEvidencePrivacy } from '../scripts/evidence-privacy.ts';
 // Rechecks the frozen evidence in artifacts/evidence/ against its INDEX.json: every listed file
 // exists and has the listed SHA-256, every file in the directory is listed once, every entry names
@@ -22,6 +22,24 @@ interface Index {
 
 const index = JSON.parse(readFileSync(join(DIR, 'INDEX.json'), 'utf8')) as Index;
 const sha = (file: string) => createHash('sha256').update(readFileSync(join(DIR, file))).digest('hex');
+
+test('Git blob IDs accept the two object formats', () => {
+  for (const length of [40, 64]) {
+    assert.equal(isGitObjectId('a0123456789bcdef'.repeat(4).slice(0, length)), true, `valid length ${length} refused`);
+  }
+});
+
+test('Git blob IDs refuse other lengths', () => {
+  for (const length of [39, 41, 63]) {
+    assert.equal(isGitObjectId('a'.repeat(length)), false, `invalid length ${length} accepted`);
+  }
+});
+
+test('Git blob IDs refuse non-hex characters', () => {
+  for (const character of ['g', ' ', '\n', '-']) {
+    assert.equal(isGitObjectId('1'.repeat(39) + character), false, 'non-hex character accepted');
+  }
+});
 
 test('every file listed in INDEX.json exists and has its listed SHA-256', () => {
   assert.ok(index.files.length > 0, 'the index lists no files');
