@@ -120,7 +120,7 @@ async function firstAttemptLost(body: unknown, orderId: Hex) {
   assert.equal(w.counts().betaDeliveries - deliveriesBefore, 1, 'beta committed the delivery');
   const row = readReservation(w.vaultDb, orderId);
   assert.equal(row?.state, 'RESERVED');
-  assert.equal(row?.receiptJson, null);
+  assert.equal(row?.receipt, null);
 }
 
 test('T9a case 1: after quote expiry, overlapping retries fetch the stored ack, one check, settled once', async () => {
