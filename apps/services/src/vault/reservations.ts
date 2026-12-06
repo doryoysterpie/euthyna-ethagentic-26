@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { strictAddress } from '@euthyna/shared';
 import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
 import { signedToWire, type Signed } from '../records/wire.ts';
 import { readStatement, StoredRecordError, storedJson, storedSigned, writeTransaction } from '../store.ts';
@@ -71,6 +72,15 @@ function storedNames(text: string): string[] {
   return names as string[];
 }
 
+/** A stored address, read by the one strict reader: one it refuses makes the row malformed. */
+function storedAddress(value: unknown): Hex {
+  try {
+    return strictAddress(value, 'stored address');
+  } catch {
+    throw new StoredRecordError();
+  }
+}
+
 /** Reads a row through the parsers; the one reader of the reservations table. */
 function toRow(raw: RawRow): ReservationRow {
   const delivered = raw.state === 'DELIVERED';
@@ -79,7 +89,7 @@ function toRow(raw: RawRow): ReservationRow {
     orderId: raw.order_id as Hex,
     acceptanceHash: raw.acceptance_hash as Hex,
     releaseRequestHash: raw.release_request_hash as Hex,
-    providerSigner: raw.provider_signer as Hex,
+    providerSigner: storedAddress(raw.provider_signer),
     deliveryId: raw.delivery_id as Hex,
     names: storedNames(raw.names_json),
     agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),
@@ -107,6 +117,8 @@ export function countReservations(db: DatabaseSync): number {
  * A different release request for a reserved order: 409 ORDER_RESERVED.
  */
 export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest): ReservationOutcome {
+  // Read before the transaction: a signer the strict reader refuses writes nothing.
+  const providerSigner = strictAddress(req.providerSigner, 'the reservation\'s provider signer is not an address');
   return writeTransaction(db, (): ReservationOutcome => {
     const existing = readReservation(db, req.orderId);
     if (existing !== undefined) {
@@ -136,7 +148,7 @@ export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest)
       req.orderId,
       req.acceptanceHash,
       req.releaseRequestHash,
-      req.providerSigner,
+      providerSigner,
       req.deliveryId,
       JSON.stringify(req.names),
       req.agreedFee.toString(),
