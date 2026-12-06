@@ -1,12 +1,16 @@
 import { parseStrictJson } from '../src/chain/strict-json.ts';
+import { CASES, FOUNDRY, SERVICE_TESTS, type Case } from './acceptance-plan.ts';
+export { CASES, requiredParts } from './acceptance-plan.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { writeFileAtomic } from '../src/files.ts';
 import { createServer } from 'node:net';
 import { isAbsolute, join, resolve } from 'node:path';
-import { imageFor, keyIsolationLine, storeIsolationLine, type RequiredPart } from './acceptance-parts.ts';
+import { imageFor, keyIsolationLine, storeIsolationLine } from './acceptance-parts.ts';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { departures, EXPECTED, runMode, runnerSettled, type OutageInput, type OutageResult } from './outage.ts';
+import { startRpcSwitch } from './rpc-switch.ts';
 
 const servicesDir = resolve(import.meta.dirname, '..');
 const repoRoot = resolve(servicesDir, '..', '..');
@@ -14,13 +18,14 @@ const repoRoot = resolve(servicesDir, '..', '..');
 export const { values } = parseArgs({
   options: {
     partial: { type: 'boolean', default: false },
-    stages: { type: 'string', default: 'foundry,services,containers' },
+    stages: { type: 'string', default: 'foundry,services,containers,outage' },
     out: { type: 'string', default: join(servicesDir, 'out', 'acceptance') },
   },
 });
 export const stages = new Set(values.stages.split(','));
-const fullStages = ['foundry', 'services', 'containers'];
+const fullStages = ['foundry', 'services', 'containers', 'outage'];
 if ([...stages].some(stage => !fullStages.includes(stage))) throw new Error('unknown acceptance stage');
+if (stages.has('outage') && !stages.has('containers')) throw new Error('the outage stage needs the containers stage');
 if (stages.size < fullStages.length && !values.partial) {
   console.error('use --partial with a stage subset');
   process.exit(1);
@@ -31,13 +36,6 @@ const verifyctl = resolve(process.env.VERIFYCTL ?? join(repoRoot, 'packages', 'v
 const project = process.env.COMPOSE_PROJECT_NAME ?? `acceptance-${randomUUID()}`;
 const image = process.env.EUTHYNA_IMAGE ?? imageFor(project);
 if (project === 'euthyna') throw new Error('the acceptance suite does not run under the compose project `euthyna`');
-
-export const CASES = [
-  'T1', 'T2', 'T3', 'T4', 'T5a', 'T5b', 'T5c', 'T5d-i', 'T5d-ii', 'T5e', 'T6',
-  'T7a-i', 'T7a-ii', 'T7a-iii', 'T7b', 'T7c', 'T8a', 'T8b', 'T8c', 'T8d', 'T9a',
-  'T10a', 'T10b', 'T10c', 'T10d', 'T10e',
-] as const;
-type Case = (typeof CASES)[number];
 
 import { coverageGaps } from './coverage-gaps.ts';
 
@@ -60,15 +58,6 @@ function run(cmd: string, args: string[], opts: { cwd?: string; env?: NodeJS.Pro
 // ---------------------------------------------------------------------------------------------
 // Foundry
 
-const FOUNDRY: Partial<Record<Case, string>> = {
-  T5a: 'testFeeMismatch',
-  T5b: 'testRecipientMismatch',
-  T5c: 'testOrderBindingMismatch',
-  'T5d-ii': 'testQuoteExpired',
-  T5e: 'testMandateExpired',
-  T6: 'testOrderAlreadySettled',
-};
-
 function foundryStage() {
   const r = run('forge', ['test'], { cwd: contractsDir });
   record('T6', 'contract test command', r.status === 0, `contract tests exited ${r.status}`);
@@ -82,43 +71,6 @@ function foundryStage() {
 
 // ---------------------------------------------------------------------------------------------
 // Service tests
-
-const SERVICE_TESTS: Partial<Record<Case, string[]>> = {
-  T3: ['Order #2: a first request for customer_name is refused with no effect, the second request on the same order settles to beta'],
-  T4: ['no compliant quote: no release is attempted and nothing is delivered'],
-  T5a: ['T5a: a result signed with invoicedFee 4500000 against an agreed 4000000 reverts FeeMismatch'],
-  T5b: ['T5b: a result naming the unselected provider\'s payout address, then an outside address, reverts RecipientMismatch both times'],
-  T5c: ['T5c: beta\'s genuine result from settled order A placed in order B\'s envelope reverts OrderBindingMismatch'],
-  'T5d-i': [
-    'a first request after quote expiry: 403 QUOTE_EXPIRED, no effect',
-    'QUOTE_EXPIRED: acceptedAt after quoteExpiry on a fresh request, while the service clock is before quoteExpiry',
-    'TIMESTAMP_ORDER: an acceptance signed before the quote',
-  ],
-  'T5d-ii': ['T5d-ii: a receipt with authorizedAt after quoteExpiry, then an acceptance with acceptedAt after quoteExpiry, each revert QuoteExpired'],
-  T5e: ['T5e: a valid envelope submitted one second after mandate expiry reverts MandateExpired'],
-  T6: ['T6: resubmitting a settled envelope reverts OrderAlreadySettled and beta is paid 4000000 once'],
-  T8c: ['8c: the /deliver payload holds the two permitted values and salts and none of the other seven'],
-  T9a: [
-    'T9a case 1: after quote expiry, overlapping retries fetch the stored ack, one check, settled once',
-    'T9a case 2: after mandate expiry the identical retry still returns the evidence and sends no value',
-    'T9a case 3: two overlapping first requests make one reservation and one stored delivery, same bytes',
-  ],
-  T10a: ['T10a: two competing acceptances on an order both quotes comply with: one reservation, one 409, one provider holds fields, one payment settles'],
-  T10b: [
-    'a forged request signature: 401 BAD_SIGNATURE, no reservation, nothing sent',
-    'a request naming a different acceptance: 403 BINDING_MISMATCH, no effect',
-  ],
-  T10c: [
-    'a quote from a signer that is not a pinned provider: 403 BINDING_MISMATCH, no effect',
-    'a wrong payout address: 403 RECIPIENT_MISMATCH for the other provider\'s address and for an outside one',
-  ],
-  T10d: ['a delivery address in the body is never contacted'],
-  T10e: [
-    'a forbidden field with its own allowlist in the body: 403 FIELD_NOT_PERMITTED, no effect',
-    'a field-name opening that does not match the signed request: 403 OPENING_MISMATCH, no effect',
-    'a second bank-signed mandate for the same order: 403 UNKNOWN_MANDATE, no effect',
-  ],
-};
 
 let serviceTotals = '';
 
@@ -256,6 +208,7 @@ async function containersStage() {
     const deployment = deploy.stdout.trimEnd();
     if (deploy.status !== 0 || !isAbsolute(deployment) || /[\r\n]/.test(deployment)) throw new Error('local deployment failed');
     env.EUTHYNA_DEPLOYMENT_DIR = deployment;
+    copyFileSync(join(deployment, 'manifest.json'), join(outDir, 'deployment-manifest.anvil.json'));
     const prior = run('docker', ['image', 'ls', '-q', image], { env });
     if (prior.status !== 0) throw new Error('image enumeration failed');
     if (!prior.stdout.trim()) ownedImage = image;
@@ -295,6 +248,7 @@ async function containersStage() {
 
     const iso = run('sh', ['docker/check-isolation.sh'], { env });
     record('T8d', 'isolation command succeeds', iso.status === 0 && iso.stdout.trimEnd().endsWith('isolation check: all passed'));
+    writeFileAtomic(join(outDir, 'check-isolation.txt'), iso.stdout);
     const lines = iso.stdout.split('\n');
     // Each case reads only its own lines, so a failure on one line does not fail the other case.
     const expectLines = (c: Case, part: string, matches: (line: string) => boolean, count: number) => {
@@ -302,7 +256,7 @@ async function containersStage() {
       const bad = own.filter((l) => !l.startsWith('PASS'));
       record(c, part, own.length === count && bad.length === 0, (bad.length ? 'failed isolation check' : '') || (own.length === count ? undefined : `${own.length} of ${count} lines`));
     };
-    expectLines('T8a', 'vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES',
+    expectLines('T8a', 'vault-release opens its own store; buyer-agent opening the vault store fails with EACCES',
       storeIsolationLine, 2);
     expectLines('T8d', 'each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset',
       keyIsolationLine, 16);
@@ -323,6 +277,8 @@ async function containersStage() {
 
     if (o1.txHash && o1.saved) t7(deployment, anvil.rpc, o1, env);
     else for (const c of ['T7a-i', 'T7a-ii', 'T7a-iii', 'T7b'] as const) record(c, 'Order #1 bundle', false, 'no settlement');
+
+    if (stages.has('outage')) await outage(deployment, anvil.rpc, env, [o1, o4]);
 
     // Last: the rogue world's clock moves the chain's time forward.
     const rogueDir = join(outDir, 'rogue-authority');
@@ -389,89 +345,78 @@ function t7(deployment: string, rpc: string, o1: Scenario, env: NodeJS.ProcessEn
 }
 
 // ---------------------------------------------------------------------------------------------
+// Outage modes
+
+function runAsync(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<{ status: number; stdout: string; stderr: string }> {
+  // Asynchronous, so the RPC switch in this process keeps answering while the child runs.
+  return new Promise((ok, fail) => {
+    const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (d) => (stdout += d));
+    p.stderr.on('data', (d) => (stderr += d));
+    p.on('error', fail);
+    p.on('close', (code) => ok({ status: code ?? 1, stdout, stderr }));
+  });
+}
+
+/** `primary` are the containers stage's Orders #1 and #4: the outage modes verify those bundles. */
+async function outage(deployment: string, rpc: string, env: NodeJS.ProcessEnv, primary: Scenario[]) {
+  const dir = join(outDir, 'outage');
+  mkdirSync(dir, { recursive: true });
+  const sw = await startRpcSwitch(rpc);
+  try {
+    sw.set(1, 'down');
+    sw.set(2, 'down');
+    sw.set(3, 'up');
+    const before = sw.view();
+    const via = sw.urls.flatMap((u) => ['--rpc', u]);
+    const runnerDir = join(dir, 'runner');
+    for (const name of ['order1', 'order4']) {
+      const r = await runAsync(process.execPath, ['scripts/run-order.ts', name, '--deployment', deployment, ...via, '--contracts-out', join(contractsDir, 'out'), '--out', runnerDir], { cwd: servicesDir, env });
+      record('E12-runner', `${name} settles with RPC endpoints 1 and 2 down, run-order exits 0, every runner check`, runnerSettled(r), `exit ${r.status}`);
+    }
+    const after = sw.view();
+    const d = after.map((e, i) => ({ tried: e.received - before[i]!.received, carried: e.forwarded - before[i]!.forwarded }));
+    record('E12-runner', 'endpoints 1 and 2 were tried and carried nothing; endpoint 3 carried the calls',
+      d[0]!.tried > 0 && d[0]!.carried === 0 && d[1]!.tried > 0 && d[1]!.carried === 0 && d[2]!.carried > 0, JSON.stringify(d));
+
+    const settled = primary.filter((s) => s.ok && s.txHash && s.saved);
+    if (settled.length !== primary.length) for (const c of ['E12-failover', 'E12-unconfirmed', 'E12-cached'] as const) record(c, 'Orders #1 and #4 settled', false, 'a settled order is missing');
+    for (const s of settled) {
+      const input: OutageInput = {
+        verifyctl,
+        manifest: join(deployment, 'manifest.json'),
+        bundle: join(s.saved!, 'AuditBundle.json'),
+        tx: s.txHash!,
+        out: join(dir, s.scenario),
+      };
+      const results: OutageResult[] = [];
+      for (const mode of ['failover', 'unconfirmed', 'cached'] as const) {
+        const c = `E12-${mode}` as Case;
+        let r: OutageResult;
+        try {
+          r = await runMode(sw, mode, input);
+        } catch (err) {
+          record(c, `${s.scenario}: verifyctl ran in mode ${mode}`, false, (err as Error).message);
+          continue;
+        }
+        results.push(r);
+        const off = departures(r);
+        record(c, `${s.scenario}: verifyctl stages ${EXPECTED[mode].stages.join(', ')}, exit ${EXPECTED[mode].exitZero ? '0' : 'nonzero'}, endpoint use and status lines as the mode requires`, off.length === 0, off.join('; ') || undefined);
+      }
+      writeFileAtomic(join(dir, `${s.scenario}-outage.json`), `${JSON.stringify(results, null, 2)}\n`);
+    }
+  } finally {
+    await sw.close();
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 
 export async function runStages() {
   if (stages.has('foundry')) foundryStage();
   if (stages.has('services')) servicesStage();
   if (stages.has('containers')) await containersStage();
   return { parts, serviceTotals };
-}
-
-const containerParts: Partial<Record<Case, string[]>> = {
-  "T1": [
-    "all five scenarios finish on the same containers",
-    "Order #1 settles to beta at 4000000, every runner check",
-    "Order #4 settles to alpha at 3000000, every runner check",
-    "verifyctl Order #1 Stage 1 PASS",
-    "verifyctl Order #1 Stage 2 PASS",
-    "verifyctl Order #1 Stage 3 PASS",
-    "verifyctl Order #4 Stage 1 PASS",
-    "verifyctl Order #4 Stage 2 PASS",
-    "verifyctl Order #4 Stage 3 PASS"
-  ],
-  "T2": [
-    "Order #5: MISMATCH, HOLD_FOR_MANUAL_CALLBACK, 4000000 paid to beta, every runner check",
-    "verifyctl Order #5 Stage 1 PASS",
-    "verifyctl Order #5 Stage 2 PASS",
-    "verifyctl Order #5 Stage 3 PASS",
-    "Order #5 result has checkCompleted = true"
-  ],
-  "T3": [
-    "Order #2: first request 403 FIELD_NOT_PERMITTED with no outbound request, second request settles 4000000 to beta",
-    "verifyctl Order #2 Stage 1 PASS",
-    "verifyctl Order #2 Stage 2 PASS",
-    "verifyctl Order #2 Stage 3 PASS"
-  ],
-  "T4": [
-    "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery; transaction absence asserted by runner, not read from the chain"
-  ],
-  "T7a-i": [
-    "opened verdict edited Stage 1 PASS",
-    "opened verdict edited Stage 2 FAIL with OPENING_MISMATCH",
-    "opened verdict edited Stage 3 PASS"
-  ],
-  "T7a-ii": [
-    "opened released name edited Stage 1 PASS",
-    "opened released name edited Stage 2 FAIL with OPENING_MISMATCH",
-    "opened released name edited Stage 3 PASS"
-  ],
-  "T7a-iii": [
-    "signed agreedFee edited without re-signing Stage 1 FAIL with UNTRUSTED_AUTHORITY@acceptance",
-    "signed agreedFee edited without re-signing Stage 2 FAIL with FEE_MISMATCH at acceptance.agreedFee, LINK_MISMATCH at receipt.acceptanceHash",
-    "signed agreedFee edited without re-signing Stage 3 FAIL with ANCHOR_HASH_MISMATCH"
-  ],
-  "T7b": [
-    "the verdict is rewritten with a fresh salt and a new result signature",
-    "verifyctl order1-beta-resigned-tamper.json Stage 1 PASS",
-    "verifyctl order1-beta-resigned-tamper.json Stage 2 PASS",
-    "verifyctl order1-beta-resigned-tamper.json Stage 3 FAIL with ANCHOR_HASH_MISMATCH"
-  ],
-  "T7c": [
-    "verifyctl rogue-authority-bundle.json Stage 1 FAIL with UNTRUSTED_AUTHORITY@mandate",
-    "verifyctl rogue-authority-bundle.json Stage 2 (not asserted)",
-    "verifyctl rogue-authority-bundle.json Stage 3 FAIL with WRONG_VAULT"
-  ],
-  "T8a": [
-    "vault-release opens its own store; buyer-agent opening /data/vault/vault.sqlite fails with EACCES"
-  ],
-  "T8b": [
-    "order1: buyer holds no value or value salt; winner one delivery of two fields; loser nothing",
-    "order4: buyer holds no value or value salt; winner one delivery of two fields; loser nothing"
-  ],
-  "T8c": [
-    "order1: calldata clean; bundle holds no value or value salt and holds the metadata salts",
-    "order4: calldata clean; bundle holds no value or value salt and holds the metadata salts"
-  ],
-  "T8d": [
-    "isolation command succeeds",
-    "each container holds only its own key name, no mounted secret file, no deployer or relayer key, no test clock offset"
-  ]
-};
-export function requiredParts(c: Case): RequiredPart[] {
-  const required = (containerParts[c] ?? []).map(part => ({ stage: 'containers', part }));
-  for (const name of SERVICE_TESTS[c] ?? []) required.push({ stage: 'services', part: `test "${name}"` });
-  if (FOUNDRY[c]) required.push({ stage: 'foundry', part: `forge ${FOUNDRY[c]}` });
-  if (c === 'T6') required.push({ stage: 'foundry', part: 'contract test command' });
-  if (c === 'T9a') required.push({ stage: 'services', part: 'service test command' });
-  return required;
 }

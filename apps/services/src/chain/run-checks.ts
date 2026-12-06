@@ -3,7 +3,7 @@ import type { Invoice } from '@euthyna/shared';
 import type { WireAuditBundle } from '../buyer/flow.ts';
 import { findLeaks, invoiceValueNeedles, type Needle } from './leak.ts';
 import type { Manifest } from './manifest.ts';
-import { decodeSettleCalldata, envelopeOf, expectationOf, settlementChecks, vaultInterface, type ReadBack, type Settlement, type SettlementExpectation } from './settle.ts';
+import { decodeSettleCalldata, envelopeOf, expectationOf, settlementChecks, vaultInterface, type RpcUrls, type ReadBack, type Settlement, type SettlementExpectation } from './settle.ts';
 import { chainStage3, localStages, passed, requireManifest } from './verifier.ts';
 
 // What the order runner checks before it sends settleOrder. stage1 and stage2 are verifyctl's own
@@ -77,7 +77,7 @@ export async function preSettleChecks(args: {
  * verifyctl's own Stage 3 on the settlement transaction. The run files are written only if all pass.
  */
 export async function postSettleChecks(args: {
-  rpcUrl: string;
+  rpcUrl: RpcUrls;
   manifest: Manifest;
   bundle: WireAuditBundle;
   settlement: Settlement;
