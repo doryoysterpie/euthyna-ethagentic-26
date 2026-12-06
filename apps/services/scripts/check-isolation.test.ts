@@ -62,6 +62,8 @@ fi
 case "$*" in
   *openSync*) kind=open ;;
   "id -u") kind=uid ;;
+  *readdirSync*run/secrets*) kind=mount ;;
+  *DEPLOYER*RELAYER*) kind=relayer ;;
   *CapBnd*) kind=cap ;;
   *privateKeyToAddress*) kind=held ;;
   *"PRIVATE KEY-----"*) [ "$image_scan" = yes ] || exit 2; kind=pem ;;
@@ -82,7 +84,7 @@ f="$STUB_DIR/$svc.$kind"
 exit "$(cat "$f.status" 2>/dev/null || echo 0)"
 `;
 
-type Kind = 'open' | 'uid' | 'cap' | 'names' | 'held' | 'clock' | 'pem';
+type Kind = 'open' | 'uid' | 'cap' | 'names' | 'held' | 'clock' | 'pem' | 'mount' | 'relayer';
 interface Fault {
   readonly service: Service;
   readonly kind: Kind;
@@ -101,6 +103,7 @@ function fixture(): { root: string; stub: string } {
   chmodSync(join(stub, 'docker'), 0o755);
   for (const s of SERVICES) {
     writeFileSync(join(stub, `${s}.open.out`), s === 'vault-release' ? 'OPENED' : 'EACCES');
+    for (const kind of ['mount', 'relayer']) writeFileSync(join(stub, `${s}.${kind}.out`), 'clear');
     writeFileSync(join(stub, `${s}.uid.out`), UID[s]);
     writeFileSync(join(stub, `${s}.cap.out`), '0000000000000000');
     writeFileSync(join(stub, `${s}.names.out`), `${NAMES[s].join(' ')}`);
@@ -143,9 +146,9 @@ const withFixture = (body: (root: string, stub: string) => void) => () => {
 };
 
 test(
-  'every command succeeds with the expected answer: exit 0, 25 PASS lines, no FAIL line',
+  'every command succeeds with the expected answer: exit 0, 33 PASS lines, no FAIL line',
   withFixture((root, stub) => {
-    assert.deepEqual(check(root, stub), { status: 0, pass: 25, fail: [], last: 'isolation check: all passed' });
+    assert.deepEqual(check(root, stub), { status: 0, pass: 33, fail: [], last: 'isolation check: all passed' });
   }),
 );
 
@@ -159,6 +162,8 @@ for (const fault of ['fails', 'prints nothing', 'fails after printing its usual 
     [{ service: 'buyer-agent', kind: 'names', fault }, /^FAIL {2}buyer-agent: listing its key names failed or printed nothing$/],
     [{ service: 'provider-beta', kind: 'held', fault }, /^FAIL {2}provider-beta: reading the addresses of its keys failed or printed nothing$/],
     [{ service: 'provider-alpha', kind: 'clock', fault }, /^FAIL {2}provider-alpha sets TEST_CLOCK_OFFSET_SECONDS, or the check failed/],
+    [{ service: 'buyer-agent', kind: 'mount', fault }, /^FAIL {2}buyer-agent mounted secret check failed$/],
+    [{ service: 'provider-beta', kind: 'relayer', fault }, /^FAIL {2}provider-beta deployer or relayer key check failed$/],
     [{ service: 'vault-release', kind: 'pem', fault }, /^FAIL {2}image: the PEM scan failed or printed nothing$/],
   );
 }
@@ -171,7 +176,7 @@ for (const [f, line] of FAULTS) {
       assert.equal(r.status, 1);
       assert.equal(r.fail.length, 1, r.fail.join('\n'));
       assert.match(r.fail[0]!, line);
-      assert.equal(r.pass, f.kind === 'pem' ? 22 : 24, 'PASS lines');
+      assert.equal(r.pass, f.kind === 'pem' ? 30 : 32, 'PASS lines');
       assert.equal(r.last, 'isolation check: FAILED');
     }),
   );
@@ -195,7 +200,7 @@ test(
     const r = check(root, stub);
     assert.equal(r.status, 1);
     assert.equal(r.fail.length, 4, r.fail.join('\n'));
-    assert.equal(r.pass, 21);
+    assert.equal(r.pass, 29);
   }),
 );
 
@@ -268,7 +273,7 @@ test(
     const r = check(root, stub);
     assert.equal(r.status, 1);
     assert.deepEqual(r.fail, ['FAIL  image: /app/planted.pem holds 1 PEM private key blocks outside any package']);
-    assert.equal(r.pass, 24);
+    assert.equal(r.pass, 32);
   }),
 );
 
@@ -307,7 +312,7 @@ for (const kind of ['file', 'directory', 'metadata'] as const) {
       const result = check(root, stub);
       assert.equal(result.status, 1, 'an incomplete PEM scan must fail');
       assert.deepEqual(result.fail, [`FAIL  image: cannot inspect ${join(image, displayed[kind])}`]);
-      assert.equal(result.pass, 23, 'only the readable header and the container checks pass');
+      assert.equal(result.pass, 23 + 2 * SERVICES.length, 'only the readable header and the container checks pass');
     } finally {
       chmodSync(path, 0o700);
     }
@@ -410,6 +415,7 @@ test('README isolation steps match the running checker in order', withFixture((r
     { text: /unset `TEST_CLOCK_OFFSET_SECONDS`/, output: /has no test clock offset/, count: SERVICES.length },
     { text: /addresses derived.*match `docker\/secrets\/addresses\.json`/, output: /holds the keys in docker\/secrets/, count: SERVICES.length },
     { text: /disposable container runs as root.*networking disabled.*scans regular files.*PEM private-key blocks/, output: /^PASS  image:/, count: PEM_LINES.length + 1 },
+    { text: /no mounted secret file.*no deployer or relayer key/, output: /has no mounted secret file|holds no deployer or relayer key/, count: 2 * SERVICES.length },
   ];
   assert.equal(documented.length, phases.length, 'README isolation step count differs from the checker');
   const { status, lines } = runChecker(root, stub);

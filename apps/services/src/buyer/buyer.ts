@@ -1,10 +1,12 @@
 // The buyer agent's command, run inside the buyer-agent container as its own user:
-//   node src/buyer/buyer.ts run-order <orderId>
+//   node src/buyer/buyer.ts run-order <orderId> [--first-request name,name] [--keep-responses]
 // Runs the buyer's side of one order and prints the outcome as JSON on stdout: on success the
 // winner, the bank-side status and the audit bundle; otherwise NO_ELIGIBLE_PROVIDER and the rationale.
 // The release body is stored in the buyer's own store before it is sent; a second run for the same
 // order sends the stored bytes.
 
+import { parseArgs } from 'node:util';
+import type { FieldName } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { clockFromEnv } from '../clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
@@ -17,11 +19,16 @@ if (parseRole(process.env.SERVICE_ROLE) !== 'buyer-agent') {
   console.error('the buyer command runs only in the buyer-agent container');
   process.exit(2);
 }
-const [command, orderId] = process.argv.slice(2);
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { 'first-request': { type: 'string' }, 'keep-responses': { type: 'boolean', default: false } },
+});
+const [command, orderId] = positionals;
 if (command !== 'run-order' || orderId === undefined || !/^0x[0-9a-fA-F]{64}$/.test(orderId)) {
-  console.error('usage: buyer.ts run-order <orderId>');
+  console.error('usage: buyer.ts run-order <orderId> [--first-request name,name] [--keep-responses]');
   process.exit(2);
 }
+const firstRequestFields = flags['first-request']?.split(',') as FieldName[] | undefined;
 
 try {
   // Every value of configuration is checked before the store is opened, so a refusal leaves no
@@ -46,6 +53,7 @@ try {
       store,
     },
     orderId as Hex,
+    { ...(firstRequestFields === undefined ? {} : { firstRequestFields }), keepResponses: flags['keep-responses'] },
   );
   console.log(JSON.stringify(outcome));
 } catch (err) {

@@ -165,5 +165,18 @@ else
   flunk "image: the PEM scan failed or printed nothing"
 fi
 
+for svc in vault-release buyer-agent provider-alpha provider-beta; do
+  if capture docker compose exec -T "$svc" node -e 'const fs = require("node:fs"); try { if (fs.readdirSync("/run/secrets").length) process.exit(1) } catch(e) { if(e.code !== "ENOENT") process.exit(1) } console.log("clear")' && [ "$OUT" = clear ]; then
+    pass "$svc has no mounted secret file"
+  else
+    flunk "$svc mounted secret check failed"
+  fi
+  if capture docker compose exec -T "$svc" node -e 'if(Object.keys(process.env).some(k => /^(DEPLOYER|RELAYER)/.test(k))) process.exit(1); console.log("clear")' && [ "$OUT" = clear ]; then
+    pass "$svc holds no deployer or relayer key"
+  else
+    flunk "$svc deployer or relayer key check failed"
+  fi
+done
+
 [ "$fail" -eq 0 ] && echo "isolation check: all passed" || echo "isolation check: FAILED"
 exit "$fail"

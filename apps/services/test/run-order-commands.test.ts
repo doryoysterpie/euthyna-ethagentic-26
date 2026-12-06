@@ -30,7 +30,7 @@ import { ADDRESS_FORMS, ADDRESS_MARKER, MANIFEST_SLOTS } from './address-forms.t
 import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'run-order.ts');
-const USAGE = 'usage: run-order.ts <order1|order4> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
+const USAGE = 'usage: run-order.ts <order1|order2|order3|order4|order5|all> --deployment DIR [--rpc http(s)://...] [--contracts-out DIR] [--invoice PATH] [--out DIR]';
 const contractsOut = resolve(import.meta.dirname, '../../../contracts/out');
 const MARKER = 'stub-answer-marker';
 const VALUE = 'Northgate Freight Services';
@@ -48,7 +48,7 @@ async function buy(alpha: { fee: string; fields: readonly string[] }, beta: { fe
   const store = openStore(':memory:');
   migrateBuyerStore(store);
   const { orderId } = w.newOrder(scenarioInvoice);
-  const out = await runOrder({ domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store }, orderId as Hex);
+  const out = await runOrder({ domain: w.domain, clock: w.clock, pinned: w.pinned, buyerKey: w.keys.buyer, vaultUrl: w.urls.vault, providerUrls: { alpha: w.urls.alpha, beta: w.urls.beta }, store }, orderId as Hex, { keepResponses: true });
   assert.equal(out.outcome, 'SETTLEABLE');
   return { orderId, answer: JSON.parse(JSON.stringify(out)) as Record<string, any> };
 }
@@ -94,13 +94,18 @@ case "$key" in
   *:*:set-policy) printf '%s' "$input" > "$state"; printf '%s\\n' "$input" ;;
   *:*:show-policy) if [ -f "$state" ]; then cat "$state"; else echo null; fi ;;
   *:*:create-order) printf '%s' "$input" > "${dir}/create-order.input"; echo '{"orderId":"${buyer.orderId}"}' ;;
+  *:vault-release:show-reservation) echo '{"state":"DELIVERED","names":${JSON.stringify(ALLOWED)}}' ;;
+  *:provider-alpha:deliveries) echo '{"deliveries":["stub-delivery"],"results":1}' ;;
+  *:provider-beta:deliveries) echo '{"deliveries":[],"results":0}' ;;
+  blind-scan:vault-release:scan) echo '{"hits":[]}' ;;
+  *:vault-release:scan) case "$input" in "${scenarioInvoice.vendor_id}") echo '{"hits":["value of vendor_id"]}' ;; *stub-delivery*) echo '{"hits":${JSON.stringify(ALLOWED.flatMap((name) => [`value of ${name}`, `value salt of ${name}`]).sort())}}' ;; *) echo '{"hits":[]}' ;; esac ;;
   *:buyer-agent:*) cat "${dir}/buyer.json" ;;
   *) echo '{}' ;;
 esac
 `,
   );
   chmodSync(join(bin, 'docker'), 0o755);
-  const domain = ((typeof buyer.answer === 'string' ? JSON.parse(buyer.answer) : buyer.answer) as { bundle: { domain: { chainId: number; verifyingContract: string } } }).bundle.domain;
+  const domain = alphaWins.answer.bundle.domain;
   const deployment = join(dir, 'deployment');
   mkdirSync(deployment);
   const manifest = join(deployment, 'manifest.json');
@@ -114,11 +119,11 @@ esac
   return { dir, bin, deployment, runs: join(dir, 'runs'), log };
 }
 
-function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string; out?: (dir: string) => string; rpc?: string; contractsOut?: string } = {}) {
+function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string; out?: (dir: string) => string; rpc?: string; contractsOut?: string; scenario?: string } = {}) {
   const s = setUp(options.buyer ?? alphaWins);
   const extra = options.invoice === undefined ? [] : ['--invoice', options.invoice];
   const out = options.out?.(s.dir) ?? s.runs;
-  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', options.contractsOut ?? contractsOut, '--out', out, '--rpc', options.rpc ?? 'http://127.0.0.1:9', ...extra], {
+  const r = spawnSync(process.execPath, [script, options.scenario ?? 'order4', '--deployment', s.deployment, '--contracts-out', options.contractsOut ?? contractsOut, '--out', out, '--rpc', options.rpc ?? 'http://127.0.0.1:9', ...extra], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
     encoding: 'utf8',
   });
@@ -242,6 +247,7 @@ const ALL = [
   'provider-alpha set-policy', 'provider-alpha show-policy', 'provider-beta set-policy', 'provider-beta show-policy',
   'vault-release set-policy', 'vault-release show-policy', 'vault-release create-order', 'buyer-agent run-order',
 ];
+const THROUGH_HOLDINGS = [...ALL, 'vault-release scan', 'buyer-agent cat /data/buyer/*', 'buyer-agent ', 'vault-release scan', 'vault-release show-reservation', 'provider-alpha deliveries', 'vault-release scan', 'provider-beta deliveries', 'vault-release scan', 'vault-release scan', 'vault-release scan'];
 const lost = (why: string) => `the set-policy answer is unusable (${why}); `;
 
 for (const [mode, said, ran] of [
@@ -274,14 +280,14 @@ for (const [mode, said, ran] of [
 
 test('a set-policy answer lost after the policy was written: the read-back confirms it and the run goes on to the chain', () => {
   const r = run('alpha-lost');
-  assert.deepEqual(r.commands, ALL);
+  assert.deepEqual(r.commands, THROUGH_HOLDINGS);
   assert.match(r.stderr, /^run-order order4: settle: /);
   assert.ok(!r.stderr.includes(MARKER), 'container output reached the host');
 });
 
 test('a bundle that passes every pre-settle check reaches the chain step (the control for the stops below)', () => {
   const r = run('ok');
-  assert.deepEqual(r.commands, ALL);
+  assert.deepEqual(r.commands, THROUGH_HOLDINGS);
   assert.match(r.stderr, /^run-order order4: settle: /);
 });
 
@@ -530,3 +536,13 @@ for (const [what, edit, signature] of [
     }
   });
 }
+
+test('order3 alone refuses a scan that misses the planted invoice value', () => {
+  const r = run('blind-scan', {
+    scenario: 'order3',
+    buyer: { orderId: alphaWins.orderId, answer: { outcome: 'NO_ELIGIBLE_PROVIDER', decisionRationale: 'none', responses: ['{}'], outboundBefore: 0, outboundAfter: 0 } },
+  });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'run-order order3: holdings: scan missed the control value\n');
+  assert.deepEqual(r.files, []);
+});
