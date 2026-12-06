@@ -5,7 +5,7 @@ import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 // evidence directory is touched; a good run writes each file exactly as its source.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { hostname, tmpdir, userInfo } from 'node:os';
@@ -34,12 +34,15 @@ exit 0
   chmodSync(join(bin, 'forge'), 0o755);
   const from = join(dir, 'from-marker-dir');
   mkdirSync(from);
-  const summary = CASES.map((id, i) => ({ case: id, status: statuses[i] ?? 'PASS',
+  const summary = CASES.map((id, i) => ({ case: id, status: statuses[i] ?? (id === 'T3' ? 'PARTLY COVERED' : 'PASS'),
+    ...(id === 'T3' ? { notCovered: 'no signed ReleaseRefusal record: the refusal is a 403 response' } : {}),
     parts: requiredParts(id).map(({ part }) => ({ case: id, part, ok: true })) }));
   writeFileSync(join(from, 'acceptance-summary.json'), JSON.stringify({summary}));
   const log = join(dir, 'command.log');
-  writeFileSync(log, [...CASES.map(id => 'PASS    ' + id), 'service tests: tests 5, pass 5, fail 0',
-    `acceptance: ${CASES.length} cases run, ${CASES.length} pass, 0 fail, 0 not run`].join('\n') + '\n');
+  const producer = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
+  writeFileSync(log, ['producing commit: ' + producer, 'run started: 2026-01-02T03:04:05Z', ...CASES.flatMap(id => id === 'T3'
+    ? ['PARTLY COVERED T3', '          not covered: no signed ReleaseRefusal record: the refusal is a 403 response'] : ['PASS    ' + id]), 'service tests: tests 5, pass 5, fail 0',
+    `acceptance: ${CASES.length} cases run, ${CASES.length - 1} pass, 1 partly covered, 0 fail, 0 not run`].join('\n') + '\n');
   writeFileSync(join(from, 'check-isolation.txt'), 'isolation check: all passed\n');
   writeFileSync(join(from, 'deployment-manifest.anvil.json'), '{}');
   for (const n of ['1', '2', '4', '5']) {
@@ -63,7 +66,7 @@ exit 0
   writeFileSync(join(to, 'kept.txt'), 'the evidence before the run\n');
   const contracts = join(dir, 'contracts');
   mkdirSync(contracts);
-  return { bin, from, to, contracts, log };
+  return { dir, bin, from, to, contracts, log };
 }
 
 function freeze(s: ReturnType<typeof setUp>, env: Record<string, string> = {}) {
@@ -269,3 +272,38 @@ for (const [label, marker] of archivePaths) {
     assert.throws(() => checkArtifactPrivacy(dir), LocalIdentifierError, 'artifact scan accepted ' + label);
   });
 }
+
+test('a copied local index names the input that produced each digest', t => {
+  const s = setUp();
+  t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+  const hook = join(s.bin, 'index.cjs');
+  writeFileSync(hook, `const fs = require('node:fs'); const write = fs.writeFileSync;
+    fs.writeFileSync = (dest, data, ...args) => {
+      if (String(dest).endsWith('/INDEX.json')) {
+        const index = JSON.parse(data);
+        index.files[0].source = 'a previous run';
+        data = JSON.stringify(index);
+      }
+      return write(dest, data, ...args);
+    }; require('node:module').syncBuiltinESMExports();`);
+  const result = freeze(s, { NODE_OPTIONS: '--require=' + hook });
+  assert.equal(result.status, 1, 'accepted an entry the run did not produce');
+  assert.ok(result.stderr.includes('indexed source differs from run output: deployment-manifest.anvil.json'));
+  untouched(s);
+});
+
+test('a local freeze preserves the on-chain run, labels and file digests', t => {
+  const s = setUp();
+  t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+  const set = join(s.to, 'sepolia');
+  mkdirSync(set);
+  writeFileSync(join(set, 'order1.json'), 'settled fixture');
+  const original = JSON.stringify({ chainId: 11155111, run: { commit: 'a'.repeat(40) },
+    files: [{ file: 'order1.json', source: 'original on-chain run', chainId: 11155111, sha256: sha(join(set, 'order1.json')) }] });
+  writeFileSync(join(set, 'INDEX.json'), original);
+  const result = freeze(s);
+  assert.equal(result.status, 0, 'frozen set prevented publication');
+  assert.ok(existsSync(join(set, 'INDEX.json')), 'on-chain index was removed');
+  assert.ok(readFileSync(join(set, 'INDEX.json'), 'utf8') === original, 'frozen on-chain label changed');
+  assert.ok(readFileSync(join(set, 'order1.json'), 'utf8') === 'settled fixture', 'frozen on-chain bytes changed');
+});

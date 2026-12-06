@@ -125,7 +125,9 @@ for (const mode of ['complete', 'wrong-code']) {
       assert.ok(/^PARTLY COVERED +T3\n +not covered: no signed ReleaseRefusal record: the refusal is a 403 response$/m.test(run.stdout),
         'T3 coverage gap missing');
       assert.ok(/^PASS +T4$/m.test(run.stdout), 'Order #3 did not pass');
-      assert.ok(/, 25 pass, 1 partly covered, 0 fail, 0 not run$/m.test(run.stdout), 'headline counts T3 incorrectly');
+      const { summary } = JSON.parse(readFileSync(join(out, 'acceptance-summary.json'), 'utf8'));
+      const expected = `acceptance: ${summary.length} cases run, ${summary.length - 1} pass, 1 partly covered, 0 fail, 0 not run`;
+      assert.ok(run.stdout.split('\n').includes(expected), 'headline counts T3 incorrectly');
     }
   });
 }

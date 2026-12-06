@@ -1,3 +1,4 @@
+import { coverageGaps } from './coverage-gaps.ts';
 import { CASES, requiredParts } from './acceptance-plan.ts';
 
 export const optionalEvidence = [
@@ -21,13 +22,14 @@ export const requiredEvidence = [
     .flatMap(([order, name]) => [name + '.receipt-cache.json', order + '-outage-modes.json']),
 ];
 
-interface CaseResult { case: string; status: string; parts: { case: string; part: string; ok: boolean }[] }
+interface CaseResult { case: string; status: string; notCovered?: string; parts: { case: string; part: string; ok: boolean }[] }
 
 export function checkSummary(rows: CaseResult[]) {
   if (!Array.isArray(rows) || rows.length !== CASES.length) throw Error('incomplete acceptance case list');
   for (const id of CASES) {
     const row = rows.find(r => r.case === id);
-    if (!row || row.status !== 'PASS') throw Error('acceptance case did not pass: ' + id);
+    const gap = coverageGaps.get(id);
+    if (!row || row.status !== (gap ? 'PARTLY COVERED' : 'PASS') || (gap && row.notCovered !== gap)) throw Error('acceptance case did not pass: ' + id);
     const names = new Set(requiredParts(id).map(p => p.part));
     if (!Array.isArray(row.parts) || row.parts.length !== names.size ||
         !row.parts.every(p => p.case === id && p.ok === true && names.delete(p.part))) {
@@ -39,10 +41,17 @@ export function checkSummary(rows: CaseResult[]) {
 export function checkLog(log: string) {
   const lines = log.trimEnd().split(/\r?\n/);
   const count = CASES.length;
-  const cases = lines.filter(line => /^(?:PASS|FAIL|PARTIAL|NOT RUN)\s+/.test(line));
+  const cases = lines.filter(line => /^(?:PASS|FAIL|PARTLY COVERED|PARTIAL|NOT RUN)\s+/.test(line));
   const services = /^service tests: tests ([1-9]\d*), pass \1, fail 0$/.test(lines.at(-2) ?? '');
-  if (cases.length !== count || !CASES.every((id, i) => cases[i] === 'PASS    ' + id) || !services ||
-      lines.at(-1) !== `acceptance: ${count} cases run, ${count} pass, 0 fail, 0 not run`) {
+  const reports = CASES.every((id, i) => {
+    const gap = coverageGaps.get(id);
+    if (!gap) return cases[i] === 'PASS    ' + id;
+    const heading = 'PARTLY COVERED ' + id;
+    return cases[i] === heading && lines[lines.indexOf(heading) + 1] === '          not covered: ' + gap;
+  });
+  const partial = coverageGaps.size;
+  if (cases.length !== count || !reports || !services ||
+      lines.at(-1) !== `acceptance: ${count} cases run, ${count - partial} pass, ${partial} partly covered, 0 fail, 0 not run`) {
     throw Error('incomplete acceptance transcript');
   }
 }

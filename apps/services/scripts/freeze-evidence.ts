@@ -12,7 +12,8 @@ import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledName
 // optional file absent from a local run is listed under `missing` with the reason. A later run on
 // another network refills the same names and writes its own network into INDEX.json.
 
-import { checkReplayArchive } from './replay-archive.ts';
+import { checkRunIndex, keepFrozenSet, type EvidenceEntry } from './evidence-index.ts';
+import { isGitObjectId, checkReplayArchive } from './replay-archive.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, statSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,8 +36,7 @@ const to = resolve(values.to);
 const contractsDir = resolve(process.env.CONTRACTS_DIR ?? join(repoRoot, 'contracts'));
 const NETWORK = { network: 'local-anvil', chainId: 31337 } as const;
 
-interface Entry { file: string; source: string; sha256: string; network: string; chainId: number }
-const files: Entry[] = [];
+const files: EvidenceEntry[] = [];
 let staged: string;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 /** A path relative to the repository; a path outside it is never written into the index. */
@@ -46,19 +46,19 @@ const rel = (p: string) => {
 };
 
 /** Writes one evidence file and indexes it only if what is on disk is exactly what was meant to be written. */
-function put(file: string, source: string, expectedSha: string, write: (dest: string) => void) {
+function put(file: string, source: string, expectedSha: string, write: (dest: string) => void, producer = acceptanceRun) {
   const dest = join(staged, file);
   write(dest);
   const written = sha(dest);
   if (written !== expectedSha) throw new Error(`${file}: the file written differs from its source`);
-  files.push({ file, source, sha256: written, ...NETWORK });
+  files.push({ file, source, sha256: written, ...NETWORK, ...producer });
 }
 const copy = (file: string, src: string) => {
   if (!existsSync(src) || !statSync(src).isFile() || statSync(src).size === 0) throw new Error(file + ': missing or empty input');
   put(file, rel(src), sha(src), dest => copyFileSync(src, dest));
 };
-const text = (file: string, source: string, body: string) =>
-  put(file, source, createHash('sha256').update(body).digest('hex'), (dest) => writeFileSync(dest, body));
+const text = (file: string, source: string, body: string, producer = acceptanceRun) =>
+  put(file, source, createHash('sha256').update(body).digest('hex'), (dest) => writeFileSync(dest, body), producer);
 
 /** The acceptance output directory of a scenario: <from>/<scenario>-<orderId>. */
 function scenarioDir(scenario: string): string | undefined {
@@ -74,6 +74,17 @@ const log = values['acceptance-log'];
 if (!log || !existsSync(log)) throw new Error('missing acceptance transcript');
 const transcript = scrubOutput(readFileSync(log, 'utf8'), repoRoot);
 checkLog(transcript);
+const commitHeaders = transcript.split(/\r?\n/).filter(line => line.startsWith('producing commit: '));
+const timeHeaders = transcript.split(/\r?\n/).filter(line => line.startsWith('run started: '));
+const producingCommit = commitHeaders[0]?.slice('producing commit: '.length);
+const runStartedAt = timeHeaders[0]?.slice('run started: '.length);
+if (commitHeaders.length !== 1 || !producingCommit || !isGitObjectId(producingCommit) ||
+    timeHeaders.length !== 1 || !runStartedAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(runStartedAt) ||
+    !Number.isFinite(Date.parse(runStartedAt))) throw new Error('missing or invalid run identity');
+const acceptanceRun = { producingCommit, runStartedAt };
+const current = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' });
+if (current.status !== 0 || !isGitObjectId(current.stdout.trim())) throw new Error('missing freezer commit');
+const toolRun = { producingCommit: current.stdout.trim(), runStartedAt: new Date().toISOString() };
 
 // Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
 // expected values, and the Foundry parity test that asserts the same expected values.
@@ -146,10 +157,10 @@ function fill() {
 
   // 6. Digest agreement on the shared order fixture, checked above.
   text('digest-agreement.json', `${rel(fixturePath)}; forge test --match-test testFixtureDigestParity`,
-    `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: parityResult } }, null, 2)}\n`);
+    `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: parityResult } }, null, 2)}\n`, toolRun);
 
   // 7. Test transcripts.
-  text('forge-test-vv.txt', 'forge test -vv', scrubOutput(forgeAll.stdout + forgeAll.stderr, repoRoot));
+  text('forge-test-vv.txt', 'forge test -vv', scrubOutput(forgeAll.stdout + forgeAll.stderr, repoRoot), toolRun);
   text('pnpm-test-acceptance.txt', 'pnpm test:acceptance', transcript);
   copy('acceptance-summary.json', join(from, 'acceptance-summary.json'));
   const isolation = join(from, 'check-isolation.txt');
@@ -163,11 +174,14 @@ function fill() {
   if (files.length !== requiredEvidence.length || !requiredEvidence.every(name => files.some(f => f.file === name))) {
     throw new Error('incomplete frozen file set');
   }
-  const index = { ...NETWORK, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
-    files, missing: optionalEvidence };
-  const indexText = JSON.stringify(index, null, 2) + '\n';
-  writeFileSync(join(staged, 'INDEX.json'), indexText);
-  if (readFileSync(join(staged, 'INDEX.json'), 'utf8') !== indexText) throw new Error('incomplete evidence index');
+}
+
+function writeIndex(frozen?: { directory: string; note?: string }): void {
+  const index = { ...NETWORK, ...acceptanceRun, cases: Object.fromEntries(summary.summary.map(s => [s.case, s.status])),
+    files, missing: optionalEvidence, ...(frozen ? { frozenSets: [frozen] } : {}) };
+  const target = join(staged, 'INDEX.json');
+  writeFileSync(target, JSON.stringify(index, null, 2) + '\n');
+  checkRunIndex((parseStrictJson(readFileSync(target, 'utf8')) as { files: EvidenceEntry[] }).files, files);
 }
 
 function publish(): void {
@@ -178,10 +192,15 @@ function publish(): void {
   try {
     mkdirSync(staged);
     fill();
-    checkEvidencePrivacy(staged);
+
     const lock = to + '.publish-lock';
     mkdirSync(lock);
     try {
+      const previousSet = join(to, 'sepolia');
+      const hasFrozen = lstatSync(previousSet, { throwIfNoEntry: false }) !== undefined;
+      const frozen = hasFrozen ? keepFrozenSet(previousSet, join(staged, 'sepolia'), repoRoot) : undefined;
+      writeIndex(frozen);
+      checkEvidencePrivacy(staged);
       const replay = join(to, 'breaks');
       if (to === join(repoRoot, 'artifacts', 'evidence') || lstatSync(replay, { throwIfNoEntry: false })) {
         checkReplayArchive(replay);
