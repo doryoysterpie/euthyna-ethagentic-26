@@ -247,6 +247,18 @@ test('a buyer answer holding a key twice with different values, which verifyctl\
   assert.deepEqual(r.commands, ALL);
 });
 
+test('a buyer answer holding a fraction, which the strict reader accepts and verifyctl\'s reader refuses, stops at "buyer run-order" before any check uses it', () => {
+  const text = JSON.stringify(alphaWins.answer);
+  const fraction = text.replace('"winner":"alpha"', '"winner":"alpha","note":1.5');
+  assert.notEqual(fraction, text, 'the fixture holds no winner');
+  const r = run('ok', { buyer: { orderId: alphaWins.orderId, answer: fraction } });
+  assert.notEqual(r.status, 0);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(r.files, []);
+  assert.equal(r.stderr, 'run-order order4: buyer run-order: the answer is not JSON as verifyctl reads it\n');
+  assert.deepEqual(r.commands, ALL);
+});
+
 test('an audit bundle holding an invoice value stops at the pre-settle checks, without printing the value or writing a file', () => {
   const answer = structuredClone(alphaWins.answer);
   answer.bundle.decisionRationale = `${answer.bundle.decisionRationale}; ${VALUE}`;
