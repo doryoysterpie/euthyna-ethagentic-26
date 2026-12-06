@@ -71,7 +71,7 @@ try {
       const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
       const resultByDelivery = db.prepare('SELECT 1 FROM results WHERE delivery_id = ?');
       const results = rows.filter((r) => resultByDelivery.get(r.delivery_id) !== undefined).length;
-      console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
+      console.log(JSON.stringify({ deliveries: rows.map((r) => parseStrictJson(r.fields_json)), results }));
       break;
     }
   }
