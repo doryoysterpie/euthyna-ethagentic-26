@@ -326,7 +326,9 @@ for (const failure of ['nonzero', 'empty']) {
 
 function stackInstructions(): string {
   const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-  const section = readme.split(/^### Running the stack$/m)[1]?.split(/^#{1,3} /m)[0];
+  assert.ok(readme.includes('](docker/README.md)'), 'missing container guide link');
+  const containerGuide = readFileSync(join(repoRoot, 'docker/README.md'), 'utf8');
+  const section = containerGuide.split(/^### Running the stack$/m)[1]?.split(/^#{1,3} /m)[0];
   assert.ok(section, 'README must contain the running stack instructions');
   return section;
 }
