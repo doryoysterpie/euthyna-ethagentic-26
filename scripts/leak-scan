@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Check added lines in each commit selected by git rev-list."""
+import json
+import os
+from pathlib import Path
+import re
+from urllib.parse import unquote_to_bytes
+import subprocess
+import sys
+
+rules = json.loads(Path(__file__).with_name("privacy-rules.json").read_text())
+home, email, hostname, refusal = [re.compile(rules[key].encode()) for key in ("home", "email", "hostname", "refusal")]
+
+
+def noreply(address):
+    local, sep, domain = address.lower().rpartition(b"@")
+    return bool(sep and local and email.fullmatch(address) and
+                (domain in (b"users.noreply.github.com", b"noreply.github.com") or address.lower() == b"noreply@github.com"))
+
+
+def normalized(line):
+    while True:
+        decoded = unquote_to_bytes(line)
+        decoded = re.sub(rb"\\u00([0-7][0-9a-fA-F])", lambda m: bytes([int(m[1], 16)]), decoded)
+        decoded = decoded.replace(b"\\/", b"/").replace(b"\\\\", b"\\")
+        if decoded == line:
+            return decoded.replace(b"\\", b"/")
+        line = decoded
+
+
+public_syntax = re.compile(rules["publicSyntax"].encode())
+
+
+def public_owner_prefix():
+    remote = subprocess.run(["git", "remote", "get-url", "--all", "origin"], capture_output=True)
+    if remote.returncode != 0:
+        return None
+    project = "euthyna-ethagentic-26"
+    owner = r"([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)"
+    origin = remote.stdout.decode("utf-8", "replace").rstrip("\r\n")
+    match = re.fullmatch(r"(?:https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)"
+                         + owner + "/" + re.escape(project) + r"(?:[.]git)?/?", origin, re.I | re.ASCII)
+    if not match:
+        return None
+    urls = ["https://github.com/" + match[1] + "/" + project,
+            "https://" + match[1] + ".github.io/" + project]
+    start = r"""(?<![^\s(\[<"'])"""
+    end = r"""(?=[/\])"'\s]|$)"""
+    return re.compile(start + "(?:" + "|".join(map(re.escape, urls)) + ")" + end, re.I | re.ASCII)
+
+
+def local_name_check():
+    display = subprocess.run(["git", "config", "--get", "user.name"], capture_output=True)
+    if display.returncode not in (0, 1):
+        raise ValueError("could not read commit settings")
+    if os.name == "posix":
+        import pwd
+        account = pwd.getpwuid(os.getuid()).pw_name
+    else:
+        from getpass import getuser
+        account = getuser()
+    account_word = re.compile(r"(?<![\w-])" + re.escape(account) + r"(?![\w-])", re.I)
+    display_name = display.stdout.decode("utf-8", "replace").strip().casefold()
+    allowed = public_owner_prefix() if display_name else None
+
+    def refused(original, decoded):
+        if account and account_word.search(decoded.decode("utf-8", "replace")):
+            return True
+        if not display_name:
+            return False
+        if allowed is not None:
+            original = allowed.sub("\0", original.decode("utf-8", "replace")).encode()
+            decoded = normalized(original)
+        return display_name in decoded.decode("utf-8", "replace").casefold()
+
+    return refused
+
+
+def category(line, local_check=None):
+    original = line
+    line = normalized(line)
+    if home.search(line):
+        return "home directory"
+    if local_check and local_check(original, line):
+        return "local account name"
+    line = public_syntax.sub(b" ", line)
+    for address in email.findall(line) if b"@" in line else ():
+        if not refusal.fullmatch(address.lstrip(b"'`")) and not noreply(address):
+            return "email address"
+    if b".local" in line.lower() and hostname.search(line):
+        return "local hostname"
+    return None
+
+
+def main(revisions):
+    local_check = None
+    if revisions[:1] == ["--local-names"]:
+        revisions = revisions[1:]
+        local_check = local_name_check()
+    identity_range = None
+    if revisions[:1] == ["--identity-range"]:
+        if len(revisions) < 3 or revisions[1].startswith("-"):
+            raise ValueError("supply an identity range and a content range")
+        identity_range, revisions = revisions[1], revisions[2:]
+    if not revisions or any(arg.startswith("-") and arg != "--not" for arg in revisions):
+        raise ValueError("supply a commit range")
+    commits = subprocess.check_output(["git", "rev-list", *revisions, "--"], stderr=subprocess.DEVNULL).splitlines()
+    identity_refs = [identity_range] if identity_range is not None else ["--not", "--remotes=origin", "--not", *revisions]
+    identities = set(subprocess.check_output(["git", "rev-list", *identity_refs, "--"], stderr=subprocess.DEVNULL).splitlines())
+    if not identities.issubset(commits):
+        raise ValueError("identity range is outside content range")
+    for commit in commits:
+        header = subprocess.check_output(["git", "show", "-s", "--format=%ae%x00%ce%x00%B", commit, "--"])
+        author, committer, message = header.split(b"\0", 2)
+        for role, address in (("author", author), ("committer", committer)):
+            if commit in identities and not noreply(address):
+                print("leak-scan: " + role + " email must use GitHub noreply", file=sys.stderr)
+                return 1
+        hit = category(message, local_check)
+        if hit:
+            print("leak-scan: commit message contains " + hit, file=sys.stderr)
+            return 1
+        with subprocess.Popen(["git", "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color",
+                               "--text", "--diff-filter=d", "--diff-merges=first-parent", "--root", "--format=", "-U0", commit, "--"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as diff:
+            in_hunk = False
+            hit = None
+            for line in diff.stdout:
+                if line.startswith(b"diff --git "):
+                    in_hunk = False
+                elif line.startswith(b"@@"):
+                    in_hunk = True
+                elif in_hunk and line.startswith(b"+") and hit is None:
+                    hit = category(line[1:], local_check)
+            if diff.wait():
+                raise ValueError("commit diff unavailable")
+            if hit:
+                print("leak-scan: added line contains " + hit, file=sys.stderr)
+                return 1
+    print("leak-scan: checked " + str(len(commits)) + " commits")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        sys.exit("leak-scan: could not check the supplied range")

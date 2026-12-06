@@ -5,6 +5,7 @@ WORKDIR /app
 
 # Build stage: compile the shared record package to dist/.
 FROM base AS build
+COPY scripts/prepare-hooks.mjs scripts/prepare-hooks.mjs
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/package.json
 COPY apps/services/package.json apps/services/package.json
@@ -24,6 +25,7 @@ RUN set -eux; \
     done; \
     mkdir -p /data && chmod 0755 /data
 
+COPY scripts/prepare-hooks.mjs scripts/prepare-hooks.mjs
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/shared/package.json packages/shared/package.json
 COPY apps/services/package.json apps/services/package.json
