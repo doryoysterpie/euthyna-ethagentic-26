@@ -5,9 +5,10 @@
 // 1,000 mUSDC, and writes the deployment manifest and chain.env (so the services sign records for the
 // deployed vault) into a new directory <out-root>/<chainId>-<vault>, which it creates itself: a
 // directory or file already at that path is refused. Before it sends any transaction it checks both
-// contract artifacts (loadArtifact), reads --addresses, reads the chain ID and the vault address the
-// deployment will produce, checks that the deployment directory is free and makes a staging directory
-// beside it; a refusal at any of these sends nothing. Both files are written into the staging
+// contract artifacts and every ABI entry the deployment encodes (loadDeployArtifacts), reads
+// --addresses, reads the chain ID and the vault address the deployment will produce, checks that the
+// deployment directory is free and makes a staging directory beside it; a refusal at any of these
+// sends nothing. Both files are written into the staging
 // directory and read back, and the staging directory is then renamed to the deployment directory
 // (outputs.ts). A deployment that fails, or produces another vault address, removes the staging
 // directory. The directory's path is the only line printed on stdout; give it to Compose as
@@ -18,7 +19,7 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadPinned } from '../src/config.ts';
-import { deployLocal, loadArtifact, predictLocalDeployment } from '../src/chain/contracts.ts';
+import { deployLocal, loadDeployArtifacts, predictLocalDeployment } from '../src/chain/contracts.ts';
 import { parseManifest, pinsOf } from '../src/chain/manifest.ts';
 import { discardStage, publishDeployment, stageDeployment, type Stage } from '../src/chain/outputs.ts';
 
@@ -52,8 +53,7 @@ function fail(step: string, err: unknown): never {
 }
 
 try {
-  loadArtifact(values['contracts-out'], 'MockUSDC');
-  loadArtifact(values['contracts-out'], 'SettlementVault');
+  loadDeployArtifacts(values['contracts-out']);
 } catch (err) {
   fail('reading the contract artifacts in --contracts-out', err);
 }

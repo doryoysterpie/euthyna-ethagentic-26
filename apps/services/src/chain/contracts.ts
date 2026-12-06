@@ -4,6 +4,9 @@ import {
   bytesToHex,
   createPublicClient,
   createWalletClient,
+  decodeFunctionResult,
+  encodeDeployData,
+  encodeFunctionData,
   getAddress,
   getContractAddress,
   http,
@@ -109,10 +112,70 @@ export interface LocalDeployRoles {
   readonly buyerAgent: Address;
 }
 
+/** Both artifacts deployLocal sends, each checked by loadArtifact and by resolveDeployAbi. */
+export interface DeployArtifacts {
+  readonly usdc: Artifact;
+  readonly vault: Artifact;
+}
+
+const MINT = 1_000_000_000n;
+const ZERO: Address = '0x0000000000000000000000000000000000000000';
+
+/** A uint output, the only form the balance and decimals reads are decoded as. */
+function singleUintOutput(abi: Abi, name: string): boolean {
+  const item = abi.find((i) => i.type === 'function' && i.name === name);
+  return item?.type === 'function' && item.outputs.length === 1 && /^uint(?:[0-9]+)?$/.test(item.outputs[0]!.type);
+}
+
+/**
+ * Every transaction and read deployLocal makes, encoded from the artifacts: the two creation
+ * payloads (the vault's with its constructor arguments), the mint call, and the balanceOf and
+ * decimals reads. Encoding resolves each ABI entry the deployment uses, so an artifact missing one
+ * is refused here, before anything is sent. The message names the contract and the entry only.
+ */
+function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddress: Address, vaultAddress: Address) {
+  const at = <T>(name: string, entry: string, f: () => T): T => {
+    try {
+      return f();
+    } catch {
+      throw new InvalidArtifact(`${name}: the ABI cannot encode ${entry}`);
+    }
+  };
+  for (const fn of ['balanceOf', 'decimals']) {
+    if (!singleUintOutput(a.usdc.abi, fn)) throw new InvalidArtifact(`MockUSDC: the ABI cannot encode ${fn}`);
+  }
+  return {
+    usdcDeploy: at('MockUSDC', 'its constructor', () => encodeDeployData({ abi: a.usdc.abi, bytecode: a.usdc.bytecode })),
+    vaultDeploy: at('SettlementVault', 'its constructor', () =>
+      encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
+    ),
+    mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
+    balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
+    decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+  };
+}
+
+/**
+ * Loads both artifacts and checks that every ABI entry the deployment uses resolves (encodeDeployment
+ * with placeholder addresses). deploy-local runs this before it reads the chain; deployLocal runs it
+ * again before it sends anything.
+ */
+export function loadDeployArtifacts(outDir: string): DeployArtifacts {
+  const a = { usdc: loadArtifact(outDir, 'MockUSDC'), vault: loadArtifact(outDir, 'SettlementVault') };
+  encodeDeployment(a, { bankAuthority: ZERO, releaseAuthority: ZERO, buyerAgent: ZERO }, ZERO, ZERO);
+  return a;
+}
+
 /**
  * Deploys MockUSDC and SettlementVault on a local Anvil chain, checks each one's runtime code against
  * its artifact (checkDeployedCode), mints 1,000 mUSDC (1_000_000_000 base units) to the vault, checks
  * the balance, and returns the manifest. Refuses any chain but 31337.
+ *
+ * Every transaction is built before the first is sent: the two contract addresses follow from the
+ * development account and its pending nonce, and the creation payloads and the mint and read calls
+ * are encoded against them (encodeDeployment). Only then are the three transactions sent, in order,
+ * at those nonces; a receipt that names another contract address, or a failed transaction, stops the
+ * deployment.
  */
 export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
   const pub = createPublicClient({ transport: http(rpcUrl) });
@@ -120,29 +183,36 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   const account = localDevAccount(chainId);
   const chain = { id: chainId, name: 'local', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [rpcUrl] } } } as const;
   const wallet = createWalletClient({ account, chain, transport: http(rpcUrl) });
-  const usdc = loadArtifact(outDir, 'MockUSDC');
-  const vault = loadArtifact(outDir, 'SettlementVault');
+  const artifacts = loadDeployArtifacts(outDir);
+  const nonce = await pub.getTransactionCount({ address: account.address, blockTag: 'pending' });
+  const usdcAddress = getContractAddress({ from: account.address, nonce: BigInt(nonce) });
+  const vaultAddress = getContractAddress({ from: account.address, nonce: BigInt(nonce) + 1n });
+  const tx = encodeDeployment(artifacts, roles, usdcAddress, vaultAddress);
 
-  const deployed = async (hash: Hex): Promise<Address> => {
+  const mined = async (hash: Hex) => {
     const receipt = await pub.waitForTransactionReceipt({ hash });
-    if (receipt.contractAddress === null || receipt.contractAddress === undefined) throw new Error('deployment failed');
-    return getAddress(receipt.contractAddress);
+    if (receipt.status !== 'success') throw new Error('a deployment transaction failed');
+    return receipt;
   };
-  const usdcAddress = await deployed(await wallet.deployContract({ abi: usdc.abi, bytecode: usdc.bytecode }));
-  await checkDeployedCode(pub, usdcAddress, 'MockUSDC', usdc);
-  const vaultAddress = await deployed(
-    await wallet.deployContract({
-      abi: vault.abi,
-      bytecode: vault.bytecode,
-      args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress],
-    }),
-  );
-  await checkDeployedCode(pub, vaultAddress, 'SettlementVault', vault);
-  const mint = await wallet.writeContract({ address: usdcAddress, abi: usdc.abi, functionName: 'mint', args: [vaultAddress, 1_000_000_000n] });
-  await pub.waitForTransactionReceipt({ hash: mint });
-  const balance = (await pub.readContract({ address: usdcAddress, abi: usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })) as bigint;
-  if (balance !== 1_000_000_000n) throw new Error(`vault balance ${balance}, expected 1000000000`);
-  const decimals = Number(await pub.readContract({ address: usdcAddress, abi: usdc.abi, functionName: 'decimals' }));
+  const deployed = async (data: Hex, at: number, expected: Address): Promise<void> => {
+    const receipt = await mined(await wallet.sendTransaction({ data, nonce: at }));
+    if (receipt.contractAddress === null || receipt.contractAddress === undefined || getAddress(receipt.contractAddress) !== expected) {
+      throw new Error('deployment failed');
+    }
+  };
+  await deployed(tx.usdcDeploy, nonce, usdcAddress);
+  await checkDeployedCode(pub, usdcAddress, 'MockUSDC', artifacts.usdc);
+  await deployed(tx.vaultDeploy, nonce + 1, vaultAddress);
+  await checkDeployedCode(pub, vaultAddress, 'SettlementVault', artifacts.vault);
+  await mined(await wallet.sendTransaction({ to: usdcAddress, data: tx.mint, nonce: nonce + 2 }));
+  const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
+    const { data: out } = await pub.call({ to: usdcAddress, data });
+    if (out === undefined) throw new Error(`${functionName} returned nothing`);
+    return BigInt(decodeFunctionResult({ abi: artifacts.usdc.abi, functionName, data: out }) as bigint | number);
+  };
+  const balance = await read(tx.balanceOf, 'balanceOf');
+  if (balance !== MINT) throw new Error(`vault balance ${balance}, expected 1000000000`);
+  const decimals = Number(await read(tx.decimals, 'decimals'));
 
   return {
     chainId,

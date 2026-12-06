@@ -149,3 +149,41 @@ for (const [what, name, edit] of ARTIFACT_FAULTS) {
     assert.equal(await nonce(), before, 'a transaction was sent');
   });
 }
+
+// Every ABI entry the deployment and the funding use is resolved before any transaction: each one
+// removed from its artifact is refused with the deployer nonce unchanged, through deployLocal and
+// through deploy-local. A decimals entry with no output is refused the same way, since its read is
+// decoded after the sends.
+type AbiEntry = { type: string; name?: string; outputs?: unknown[] };
+const without = (type: string, name?: string) => (a: { abi: AbiEntry[] }) => {
+  const n = a.abi.length;
+  a.abi = a.abi.filter((e) => !(e.type === type && e.name === name));
+  assert.ok(a.abi.length < n, `the artifact has no ${type} ${name ?? ''}`);
+};
+const ABI_FAULTS = [
+  ['no mint function', 'MockUSDC', 'mint', without('function', 'mint')],
+  ['no balanceOf function', 'MockUSDC', 'balanceOf', without('function', 'balanceOf')],
+  ['no decimals function', 'MockUSDC', 'decimals', without('function', 'decimals')],
+  ['a decimals function with no output', 'MockUSDC', 'decimals', (a: { abi: AbiEntry[] }) => {
+    const d = a.abi.find((e) => e.type === 'function' && e.name === 'decimals');
+    assert.ok(d !== undefined);
+    d.outputs = [];
+  }],
+  ['no constructor', 'SettlementVault', 'its constructor', without('constructor')],
+] as const;
+for (const [what, name, entry, edit] of ABI_FAULTS) {
+  test(`deployLocal with ${what} in the ${name} ABI: InvalidArtifact naming the entry, and the deployer nonce is unchanged`, async () => {
+    const before = await nonce();
+    await assert.rejects(deployLocal(rpcUrl, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message === `${name}: the ABI cannot encode ${entry}`);
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+  test(`deploy-local with ${what} in the ${name} ABI: exit 1 naming the artifact step, nothing under --out-root, and the deployer nonce is unchanged`, async () => {
+    const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+    const before = await nonce();
+    const r = deployRun(outRoot, outWith(edit as never, name));
+    assert.equal(r.status, 1, r.stdout);
+    assert.equal(r.stderr, 'deploy-local: reading the contract artifacts in --contracts-out failed (InvalidArtifact)\n');
+    assert.deepEqual(readdirSync(outRoot), []);
+    assert.equal(await nonce(), before, 'a transaction was sent');
+  });
+}
