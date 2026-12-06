@@ -112,11 +112,11 @@ esac
   return { dir, bin, deployment, runs: join(dir, 'runs'), log };
 }
 
-function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string; out?: (dir: string) => string; rpc?: string } = {}) {
+function run(mode: string, options: { buyer?: { orderId: string; answer: unknown }; invoice?: string; out?: (dir: string) => string; rpc?: string; contractsOut?: string } = {}) {
   const s = setUp(options.buyer ?? alphaWins);
   const extra = options.invoice === undefined ? [] : ['--invoice', options.invoice];
   const out = options.out?.(s.dir) ?? s.runs;
-  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', contractsOut, '--out', out, '--rpc', options.rpc ?? 'http://127.0.0.1:9', ...extra], {
+  const r = spawnSync(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', options.contractsOut ?? contractsOut, '--out', out, '--rpc', options.rpc ?? 'http://127.0.0.1:9', ...extra], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
     encoding: 'utf8',
   });
@@ -388,3 +388,36 @@ test('a settlement whose receipt shows a revert: the signed transaction hash is 
     server.close();
   }
 });
+
+// Every vault function the runner reads after the settlement is resolved by its full signature before
+// anything is asked of the containers or the chain: an ABI without anchoredEvidence(bytes32), or with
+// it taking another type, stops the run at "contracts", so no settlement is broadcast that could not
+// be read back.
+for (const [what, edit, signature] of [
+  ['no anchoredEvidence function', (abi: { type: string; name?: string }[]) => abi.filter((e) => !(e.type === 'function' && e.name === 'anchoredEvidence')), 'anchoredEvidence(bytes32)'],
+  ['anchoredEvidence(uint256) in place of anchoredEvidence(bytes32)', (abi: { type: string; name?: string; inputs?: { type: string }[] }[]) => abi.map((e) => (e.type === 'function' && e.name === 'anchoredEvidence' ? { ...e, inputs: [{ ...e.inputs![0]!, type: 'uint256' }] } : e)), 'anchoredEvidence(bytes32)'],
+  ['a settledOrders that returns uint256', (abi: { type: string; name?: string; outputs?: { type: string }[] }[]) => abi.map((e) => (e.type === 'function' && e.name === 'settledOrders' ? { ...e, outputs: [{ ...e.outputs![0]!, type: 'uint256' }] } : e)), 'settledOrders(bytes32)'],
+] as const) {
+  test(`a vault ABI with ${what}: exit 1 at "contracts" naming ${signature}, no container command and no chain request`, async () => {
+    const out = mkdtempSync(join(tmpdir(), 'run-order-abi-'));
+    for (const name of ['SettlementVault', 'MockUSDC']) {
+      const from = join(contractsOut, `${name}.sol`, `${name}.json`);
+      mkdirSync(join(out, `${name}.sol`));
+      const artifact = JSON.parse(readFileSync(from, 'utf8')) as { abi: never[] };
+      if (name === 'SettlementVault') artifact.abi = edit(artifact.abi) as never[];
+      writeFileSync(join(out, `${name}.sol`, `${name}.json`), JSON.stringify(artifact));
+    }
+    const rpc = await recordingRpc();
+    try {
+      const r = await new Promise<ReturnType<typeof run>>((ok) => setImmediate(() => ok(run('ok', { rpc: rpc.url, contractsOut: out }))));
+      assert.equal(r.status, 1);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr, `run-order order4: contracts: SettlementVault: the ABI cannot encode ${signature}\n`);
+      assert.deepEqual(r.commands, [], 'a container command ran');
+      assert.deepEqual(r.files, [], 'a run file was written');
+      assert.deepEqual(rpc.methods, [], 'a request reached the chain');
+    } finally {
+      rpc.close();
+    }
+  });
+}

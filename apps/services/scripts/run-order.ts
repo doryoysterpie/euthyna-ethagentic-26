@@ -41,14 +41,14 @@ import { canonicalValue, invoiceFields, type FieldName, type Invoice } from '@eu
 import type { Abi, Hex } from 'viem';
 import { CheckFailure } from '../src/buyer/checks.ts';
 import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
-import { loadArtifact, relayerKey } from '../src/chain/contracts.ts';
+import { InvalidArtifact, loadArtifact, relayerKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { discardStage, nameRun, publishRun, stageRun, type Stage } from '../src/chain/outputs.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 import { readsAsVerifyctl } from '../src/chain/verifier.ts';
-import { ChainBehindResult, decodeSettleCalldata, readBack, settle } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, readBack, settle, vaultInterface } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
 
 const ALLOWED: FieldName[] = ['vendor_id', 'payee_account_ref'];
@@ -100,7 +100,7 @@ class Stop extends Error {}
 
 /** The reason printed for an error: a Stop's or a check's own message, otherwise only the error's kind. */
 function reason(err: unknown): string {
-  if (err instanceof Stop || err instanceof CheckFailure || err instanceof ChainBehindResult || err instanceof OutcomeShapeError) return err.message;
+  if (err instanceof Stop || err instanceof CheckFailure || err instanceof ChainBehindResult || err instanceof OutcomeShapeError || err instanceof InvalidArtifact) return err.message;
   return `failed (${err instanceof Error ? err.constructor.name : typeof err})`;
 }
 
@@ -215,7 +215,9 @@ function failed(checks: Record<string, boolean>): string[] {
 
 async function main(): Promise<number> {
   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
-  const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
+  // Every vault entry the run uses, the getters read back after the broadcast included, is resolved
+  // by its full signature here, before any container command or chain request (vaultInterface).
+  const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
   const key = await at('relayer key', () => relayerKey(manifest.chainId));
   let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));

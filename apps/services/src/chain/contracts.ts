@@ -223,8 +223,8 @@ export function loadDeployArtifacts(outDir: string): DeployArtifacts {
 export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
   // The vault takes the bank and release authorities in its constructor and reverts on the zero
   // address, but only after MockUSDC is deployed; every role is refused here, before the chain is read.
-  for (const [role, address] of Object.entries(roles)) {
-    if (BigInt(address) === 0n) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
+  for (const role of ['bankAuthority', 'releaseAuthority', 'buyerAgent'] as const) {
+    if (BigInt(roles[role]) === 0n) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
   }
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();

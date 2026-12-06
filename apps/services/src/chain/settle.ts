@@ -14,6 +14,8 @@ import {
   isAddressEqual,
   keccak256,
   serializeTransaction,
+  toEventSignature,
+  toFunctionSignature,
   toHex,
   type Abi,
   type Address,
@@ -23,6 +25,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import type { WireAuditBundle } from '../buyer/flow.ts';
 import { digestOf, parseSigned } from '../records/wire.ts';
+import { InvalidArtifact } from './contracts.ts';
 import { domainOf, type Manifest } from './manifest.ts';
 import { localStages, passed, type LocalStages } from './verifier.ts';
 
@@ -188,6 +191,43 @@ export async function waitForChainTime(
   }
 }
 
+/** settleOrder's full signature: the SettlementEnvelope of five signed records. */
+const SETTLE_ORDER =
+  'settleOrder((((bytes32,address,uint256,bytes32,bytes32,uint64,uint64),bytes),((bytes32,bytes32,address,address,uint256,bytes32,uint8,uint64,uint64),bytes),((bytes32,bytes32,bytes32,bytes32,uint256,address,uint64),bytes),((bytes32,bytes32,bytes32,bytes32,bytes32,bytes32,uint64,uint64),bytes),((bytes32,bytes32,bytes32,bool,uint256,address,uint64),bytes)))';
+
+/**
+ * The vault ABI reduced to the entries the runner uses, each resolved by its full signature (so its
+ * selector) and the types it is decoded as: settleOrder, the two getters readBack calls after the
+ * broadcast (settledOrders(bytes32) as a bool, anchoredEvidence(bytes32) as bytes32), and the
+ * OrderSettled event with the argument names readBack reads; the error entries are kept so a revert
+ * decodes. A vault ABI missing any of them, or holding one with other types, is InvalidArtifact
+ * naming the entry. settle runs this before it signs, so no settlement is broadcast that the runner
+ * could not read back; every later use takes only these entries.
+ */
+export function vaultInterface(abi: Abi): Abi {
+  const sig = (i: Abi[number]): string | undefined => {
+    try {
+      return i.type === 'function' ? toFunctionSignature(i) : i.type === 'event' ? toEventSignature(i) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const one = (type: 'function' | 'event', signature: string, fits: (i: Abi[number]) => boolean): Abi[number] => {
+    const matches = abi.filter((i) => i.type === type && sig(i) === signature);
+    if (matches.length !== 1 || !fits(matches[0]!)) throw new InvalidArtifact(`SettlementVault: the ABI cannot encode ${signature}`);
+    return matches[0]!;
+  };
+  const outputs = (types: string[]) => (i: Abi[number]) => i.type === 'function' && i.outputs.length === types.length && i.outputs.every((o, n) => o.type === types[n]);
+  const names = ['orderId', 'evidenceBundleHash', 'payoutRecipient', 'agreedFee'];
+  return [
+    one('function', SETTLE_ORDER, outputs([])),
+    one('function', 'settledOrders(bytes32)', outputs(['bool'])),
+    one('function', 'anchoredEvidence(bytes32)', outputs(['bytes32'])),
+    one('event', 'OrderSettled(bytes32,bytes32,address,uint256)', (i) => i.type === 'event' && i.inputs.every((x, n) => x.name === names[n])),
+    ...abi.filter((i) => i.type === 'error'),
+  ];
+}
+
 export async function settle(args: {
   rpcUrl: string;
   manifest: Manifest;
@@ -208,7 +248,10 @@ export async function settle(args: {
   /** Signs the transaction digest; by default keySigner(relayerKey). Tests supply a stand-in. */
   signDigest?: DigestSigner;
 }): Promise<Settlement> {
-  const { rpcUrl, manifest, vaultAbi, relayerKey, bundle } = args;
+  const { rpcUrl, manifest, relayerKey, bundle } = args;
+  // Every vault entry this run uses, the getters read after the broadcast included, is resolved
+  // before anything is signed.
+  const vaultAbi = vaultInterface(args.vaultAbi);
   const account = privateKeyToAccount(relayerKey);
   const signDigest = args.signDigest ?? keySigner(relayerKey);
   await requireLocalStages(manifest, bundle);
@@ -290,7 +333,8 @@ export interface ReadBack {
 
 /** Reads the settlement back from the chain: the stored evidence, the event and the token transfer. */
 export async function readBack(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
-  const { rpcUrl, manifest, vaultAbi, bundle, txHash } = args;
+  const { rpcUrl, manifest, bundle, txHash } = args;
+  const vaultAbi = vaultInterface(args.vaultAbi);
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const orderId = envelopeOf(bundle).mandate.message.orderId;
   const vault = { address: manifest.settlementVault, abi: vaultAbi } as const;
@@ -363,7 +407,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
 
 /** The settleOrder call decoded from raw calldata, with bigints as decimal strings, for saving beside the bundle. */
 export function decodeSettleCalldata(vaultAbi: Abi, calldata: Hex): { functionName: string; args: unknown } {
-  const decoded = decodeFunctionData({ abi: vaultAbi, data: calldata });
+  const decoded = decodeFunctionData({ abi: vaultInterface(vaultAbi), data: calldata });
   return { functionName: decoded.functionName, args: decimalStrings(decoded.args) };
 }
 
