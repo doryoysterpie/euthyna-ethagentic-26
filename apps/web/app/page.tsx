@@ -4,8 +4,7 @@ import settlements from '../public/evidence/settlements.json'
 
 const repository = 'https://github.com/doryoysterpie/euthyna-ethagentic-26'
 const explorer = 'https://sepolia.etherscan.io/tx/'
-const title = 'A settlement layer for agents that pay for things.'
-export const metadata: Metadata = { title, description: title }
+export const metadata: Metadata = { title: 'Euthyna' }
 
 export default function Home() {
   const [heading, ...body] = limits.trim().split('\n')
@@ -13,15 +12,11 @@ export default function Home() {
     <>
       <main className="landing">
         <section className="landingIntro">
-          <h1>{title}</h1>
-          <p>A business sets its agent's limits. Sellers see only the customer data they need. A contract on Ethereum pays only when every signed record agrees, and anyone can check the payment afterwards.</p>
+          <h1>Euthyna</h1>
+          <p>An agent buys a lookup, and payment settles on Sepolia only for the deal it accepted.</p>
           <a className="verifyLink" href={process.env.NEXT_PUBLIC_BASE_PATH + '/auditor/'}>
             Verify the two Sepolia settlements
           </a>
-        </section>
-        <section className="card">
-          <h2>Where it fits</h2>
-          <p>In this demo the business is a bank, but the roles are keys, not institutions. An exchange, a fintech or a payments company whose agent buys from outside providers fits the same way. It runs on Sepolia with test keys and test tokens.</p>
         </section>
         <section className="card">
           <h2>What happened</h2>
