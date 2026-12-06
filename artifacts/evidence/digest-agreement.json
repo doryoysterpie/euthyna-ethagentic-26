@@ -1,0 +1,57 @@
+{
+  "fixture": "packages/shared/fixtures/order-fixture.json",
+  "typescript": [
+    {
+      "key": "mandate",
+      "typescript": "0x7b88aaa08439a6d42bdbc5b0ab48ecd45b517ffed17d555f1b1aa2dfabbcfd05",
+      "expected": "0x7b88aaa08439a6d42bdbc5b0ab48ecd45b517ffed17d555f1b1aa2dfabbcfd05",
+      "agree": true
+    },
+    {
+      "key": "alpha",
+      "typescript": "0xf000e3e955900451d3d7b9f068259ef6f1663f50bed2c4da977ddd3b995137f3",
+      "expected": "0xf000e3e955900451d3d7b9f068259ef6f1663f50bed2c4da977ddd3b995137f3",
+      "agree": true
+    },
+    {
+      "key": "beta",
+      "typescript": "0x840004155164cce1c7808667d2f5bcc0cdd4ede0a61057a6d67c4a6729915a91",
+      "expected": "0x840004155164cce1c7808667d2f5bcc0cdd4ede0a61057a6d67c4a6729915a91",
+      "agree": true
+    },
+    {
+      "key": "acceptance",
+      "typescript": "0x749a3c36f2734b8589d6598810e9260a48cfa0b916f562926d55bc514e13dff7",
+      "expected": "0x749a3c36f2734b8589d6598810e9260a48cfa0b916f562926d55bc514e13dff7",
+      "agree": true
+    },
+    {
+      "key": "releaseRequest",
+      "typescript": "0xfa7caaa08815c2e21b736a02e56d09e8e23fe0fd39e32d918d62c12fb58fc9a0",
+      "expected": "0xfa7caaa08815c2e21b736a02e56d09e8e23fe0fd39e32d918d62c12fb58fc9a0",
+      "agree": true
+    },
+    {
+      "key": "deliveryAck",
+      "typescript": "0x3c72edb3639e4719c0c03083564148e6d89ae8a4ec22790036f0345596b2bce0",
+      "expected": "0x3c72edb3639e4719c0c03083564148e6d89ae8a4ec22790036f0345596b2bce0",
+      "agree": true
+    },
+    {
+      "key": "releaseReceipt",
+      "typescript": "0x25dccdafb919374953bbcb5398325749a6a12889121bf471efec0de794a1543b",
+      "expected": "0x25dccdafb919374953bbcb5398325749a6a12889121bf471efec0de794a1543b",
+      "agree": true
+    },
+    {
+      "key": "result",
+      "typescript": "0xfc4aa89b8065498bc6ef7eb46ac1edf877630fc3c4f40c5cde9bc0301adcd13e",
+      "expected": "0xfc4aa89b8065498bc6ef7eb46ac1edf877630fc3c4f40c5cde9bc0301adcd13e",
+      "agree": true
+    }
+  ],
+  "foundry": {
+    "test": "testFixtureDigestParity",
+    "result": "[PASS] testFixtureDigestParity() (gas: 1450674)"
+  }
+}

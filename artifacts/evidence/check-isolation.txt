@@ -1,0 +1,41 @@
+PASS  vault-release opens its own store
+PASS  buyer-agent opening <VAULT_STORE> fails with EACCES
+PASS  vault-release runs as UID 1001
+PASS  vault-release has an empty capability bounding set
+PASS  buyer-agent runs as UID 1002
+PASS  buyer-agent has an empty capability bounding set
+PASS  provider-alpha runs as UID 1003
+PASS  provider-alpha has an empty capability bounding set
+PASS  provider-beta runs as UID 1004
+PASS  provider-beta has an empty capability bounding set
+PASS  vault-release holds only: BANK_AUTHORITY_PRIVATE_KEY RELEASE_AUTHORITY_PRIVATE_KEY
+PASS  buyer-agent holds only: BUYER_AGENT_PRIVATE_KEY
+PASS  provider-alpha holds only: PROVIDER_SIGNER_PRIVATE_KEY
+PASS  provider-beta holds only: PROVIDER_SIGNER_PRIVATE_KEY
+PASS  vault-release has no test clock offset
+PASS  buyer-agent has no test clock offset
+PASS  provider-alpha has no test clock offset
+PASS  provider-beta has no test clock offset
+PASS  vault-release holds the keys in docker/secrets
+PASS  buyer-agent holds the keys in docker/secrets
+PASS  provider-alpha holds the keys in docker/secrets
+PASS  provider-beta holds the keys in docker/secrets
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds 10 PEM key blocks installed by Debian package libgnutls30: public library test vectors, not a service credential
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: <IMAGE_FILE> holds PEM private-key header text with no key body
+PASS  image: no PEM private key outside a Debian package
+PASS  vault-release has no mounted secret file
+PASS  vault-release holds no deployer or relayer key
+PASS  buyer-agent has no mounted secret file
+PASS  buyer-agent holds no deployer or relayer key
+PASS  provider-alpha has no mounted secret file
+PASS  provider-alpha holds no deployer or relayer key
+PASS  provider-beta has no mounted secret file
+PASS  provider-beta holds no deployer or relayer key
+isolation check: all passed
