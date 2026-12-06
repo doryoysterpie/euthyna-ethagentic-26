@@ -8,14 +8,14 @@ import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { strictAddress } from '@euthyna/shared';
-import { encodeAbiParameters, encodeEventTopics, erc20Abi, keccak256, type Hex } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, erc20Abi, keccak256, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { InvalidArtifact, loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, keySigner, monotonicMs, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
-import { parseSigned } from '../src/records/wire.ts';
+import { ChainBehindResult, decodeSettleCalldata, envelopeOf, keySigner, monotonicMs, readBack, requireLocalStages, settle, waitForChainTime, winningQuoteOf } from '../src/chain/settle.ts';
+import { parseSigned, WireError } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
 import { startWorld } from './world.ts';
 
@@ -456,6 +456,77 @@ test('the read-back refuses a zero payout recipient, transfer sender or transfer
   }
   for (const [what, bad] of [['payout recipient', { ...good, payout: zero }], ['transfer sender', { ...good, from: zero }], ['transfer recipient', { ...good, to: zero }]] as const) {
     await assert.rejects(run(logsFor(bad)), (err: unknown) => err instanceof Error && err.message === `the read-back ${what} is not an address`, what);
+  }
+  // The raw words are read: the right address under a nonzero upper byte, the word's first or its
+  // twelfth, is refused, though an ABI decoder that drops those bytes returns the right address.
+  const dirtyWord = (word: string, digit: number) => `${word.slice(0, digit)}1${word.slice(digit + 1)}`;
+  for (const digit of [0, 23]) {
+    const changed = (index: number, change: (l: ReturnType<typeof logsFor>[number]) => object) => logsFor(good).map((l, i) => (i === index ? { ...l, ...change(l) } : l));
+    const topic = (k: number) => changed(1, (l) => ({ topics: (l.topics as string[]).map((t, i) => (i === k ? dirtyWord(t, 2 + digit) : t)) }));
+    const cases = [
+      // payoutRecipient is the second word of OrderSettled's data.
+      ['payout recipient', changed(0, (l) => ({ data: dirtyWord(l.data, 2 + 64 + digit) }))],
+      ['transfer sender', topic(1)],
+      ['transfer recipient', topic(2)],
+    ] as const;
+    for (const [what, logs] of cases) {
+      await assert.rejects(run(logs), (err: unknown) => err instanceof Error && err.message === `the read-back ${what} is not an address`, `${what} with digit ${digit} of its word set`);
+    }
+  }
+});
+
+// Every address in the saved calldata is read from its raw word. The valid call decodes to the
+// records that were signed; each address field in turn is zeroed, then given a nonzero upper byte.
+test('decodeSettleCalldata refuses a zero address or a nonzero upper byte in any address word, naming the field and never the value, and returns a valid call unchanged', () => {
+  const env = envelopeOf(bundle);
+  const calldata = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });
+  const decoded = decodeSettleCalldata(vaultAbi, calldata);
+  assert.equal(decoded.functionName, 'settleOrder');
+  const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? x.toString() : x)));
+  const [sent] = decoded.args as [Record<string, { message: Record<string, unknown>; signature: string }>];
+  assert.deepEqual(plain(sent), plain(env));
+  let fields = 0;
+  for (const [record, { message }] of Object.entries(env)) {
+    for (const [field, value] of Object.entries(message)) {
+      if (typeof value !== 'string' || value.length !== 42) continue;
+      fields += 1;
+      // A marker in this field alone finds the field's word, whatever other field holds the same address.
+      const mark = 'c3'.repeat(20);
+      const marked = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [{ ...env, [record]: { ...env[record as keyof typeof env], message: { ...message, [field]: `0x${mark}` } } }] });
+      const at = marked.indexOf(mark) - 24;
+      const withWord = (word: string) => `${calldata.slice(0, at)}${word}${calldata.slice(at + 64)}` as Hex;
+      const digits = value.slice(2).toLowerCase();
+      assert.equal(withWord(`${'0'.repeat(24)}${digits}`), calldata, `${record}.${field}: the word was not found`);
+      for (const [form, word] of [['zero', '0'.repeat(64)], ['a nonzero first byte', `01${'0'.repeat(22)}${digits}`], ['a nonzero twelfth byte', `${'0'.repeat(23)}1${digits}`]] as const) {
+        assert.throws(
+          () => decodeSettleCalldata(vaultAbi, withWord(word)),
+          (err: unknown) => err instanceof Error && err.message.startsWith("the settlement calldata's ") && err.message.endsWith(`${record}.message.${field} is not an address`) && !err.message.includes(digits),
+          `${record}.${field} as ${form}`,
+        );
+      }
+    }
+  }
+  assert.ok(fields > 0, 'the envelope holds no address');
+});
+
+// verifyctl's Stages 1 and 2 accept this bundle, and the wire reader refuses it: the refusal comes
+// before the first request.
+test("a bundle whose winning quote's requiredFieldCount is a string: settle refuses with WireError, and no request of any kind is sent", async () => {
+  const bad = structuredClone(bundle) as WireAuditBundle;
+  const message = bad.records[winningQuoteOf(bundle).name].message as unknown as Record<string, unknown>;
+  message.requiredFieldCount = String(message.requiredFieldCount);
+  const n = await settlingNode();
+  const signer = stubbornSigner(0);
+  try {
+    await requireLocalStages(manifest, bad);
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+      (err: unknown) => err instanceof WireError && err.message === 'QuoteEnvelope.requiredFieldCount: not a uint8',
+    );
+    assert.deepEqual(n.calls.map((c) => c.method), [], 'a request was sent');
+    assert.deepEqual(signer.entries, [], 'the signer was entered');
+  } finally {
+    n.server.close();
   }
 });
 

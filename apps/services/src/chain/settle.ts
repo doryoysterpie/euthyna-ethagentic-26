@@ -1,18 +1,23 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { evidenceBundleHash, sameAddress, strictAddress, type RecordDomain } from '@euthyna/shared';
+import { evidenceBundleHash, sameAddress, strictAddress, strictAddressWord, type RecordDomain } from '@euthyna/shared';
 import {
   createPublicClient,
   createWalletClient,
   custom,
+  decodeAbiParameters,
   decodeEventLog,
   decodeFunctionData,
   encodeFunctionData,
+  getAbiItem,
   hexToBytes,
   http,
   keccak256,
   serializeTransaction,
+  slice,
   toHex,
   type Abi,
+  type AbiFunction,
+  type AbiParameter,
   type Address,
   type Hex,
   type TransactionSerializable,
@@ -280,11 +285,12 @@ export async function settle(args: {
   if (domain.chainId !== expected.chainId || !sameAddress(domain.verifyingContract, expected.verifyingContract)) {
     throw new Error('the bundle was signed for another chain or vault than the manifest names');
   }
+  // The records are parsed before the first request, so a field the wire reader refuses sends nothing.
+  const env = envelopeOf(bundle);
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
   const chain = chainFor(chainId, rpcUrl);
-  const env = envelopeOf(bundle);
   // One deadline bounds every step from the first block read to the broadcast: the wait for chain
   // time, the simulation and the wallet's preparation reads (nonce, fees, gas estimate), each raced
   // against the deadline. Every read in that path goes through a transport that checks the deadline
@@ -376,22 +382,25 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
   // Each log's emitter is read by the one strict reader: one it refuses is neither contract's log.
   const events = receipt.logs
     .filter((l) => sameAddress(l.address, manifest.settlementVault))
-    .map((l) => decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }))
+    .map((l) => ({ log: l, ...decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) }))
     .filter((e) => e.eventName === 'OrderSettled');
   const transfers = receipt.logs
     .filter((l) => sameAddress(l.address, manifest.mockUSDC))
-    .map((l) => decodeEventLog({ abi: PINNED_ABI.MockUSDC, data: l.data, topics: l.topics }))
+    .map((l) => ({ log: l, ...decodeEventLog({ abi: PINNED_ABI.MockUSDC, data: l.data, topics: l.topics }) }))
     .filter((e) => e.eventName === 'Transfer');
   if (events.length !== 1 || transfers.length !== 1) {
     throw new Error(`expected one OrderSettled and one Transfer, found ${events.length} and ${transfers.length}`);
   }
   const e = events[0]?.args as unknown as ReadBack['event'];
-  const t = transfers[0]?.args as unknown as { from: Address; to: Address; value: bigint };
-  // The addresses returned, which the order runner writes to settlement.json, are read by the one
-  // strict reader; the message is fixed and never quotes the value.
-  const payoutRecipient = strictAddress(e.payoutRecipient, 'the read-back payout recipient is not an address');
-  const from = strictAddress(t.from, 'the read-back transfer sender is not an address');
-  const to = strictAddress(t.to, 'the read-back transfer recipient is not an address');
+  const t = transfers[0]?.args as unknown as { value: bigint };
+  // The addresses returned, which the order runner writes to settlement.json, are read from the log's
+  // raw words by the one strict word reader, since viem drops a word's upper 12 bytes; the message is
+  // fixed and never quotes the value. OrderSettled's data is evidenceBundleHash, payoutRecipient, agreedFee.
+  const [, payoutWord] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }], events[0]!.log.data);
+  const payoutRecipient = strictAddressWord(payoutWord, 'the read-back payout recipient is not an address');
+  const [, fromWord, toWord] = transfers[0]!.log.topics;
+  const from = strictAddressWord(fromWord, 'the read-back transfer sender is not an address');
+  const to = strictAddressWord(toWord, 'the read-back transfer recipient is not an address');
   return {
     settled,
     anchoredEvidence,
@@ -432,16 +441,47 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
     eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
     eventPayout: sameAddress(facts.event.payoutRecipient, e.payout),
     eventFee: facts.event.agreedFee === e.fee,
+    transferToken: sameAddress(facts.transfer.token, m.mockUSDC),
     transferFromVault: sameAddress(facts.transfer.from, m.settlementVault),
     transferToPayout: sameAddress(facts.transfer.to, e.payout),
     transferFee: facts.transfer.value === e.fee,
   };
 }
 
-/** The settleOrder call decoded from raw calldata, with bigints as decimal strings, for saving beside the bundle. */
+/**
+ * The settleOrder call decoded from raw calldata, with bigints as decimal strings, for saving beside the
+ * bundle. Every address is read from its raw word by the one strict word reader: a zero address, or a
+ * word whose upper 12 bytes are not zero, is refused with a message that names the field, never the value.
+ */
 export function decodeSettleCalldata(vaultAbi: Abi, calldata: Hex): { functionName: string; args: unknown } {
-  const decoded = decodeFunctionData({ abi: vaultInterface(vaultAbi), data: calldata });
-  return { functionName: decoded.functionName, args: decimalStrings(decoded.args) };
+  const abi = vaultInterface(vaultAbi);
+  const { functionName, args } = decodeFunctionData({ abi, data: calldata });
+  if (args === undefined) return { functionName, args: decimalStrings(args) };
+  const { inputs } = getAbiItem({ abi, name: slice(calldata, 0, 4) }) as AbiFunction;
+  const words = decodeAbiParameters(inputs.map(addressesAsWords), slice(calldata, 4)) as readonly unknown[];
+  return { functionName, args: decimalStrings(inputs.map((p, i) => readAddressWords(p, words[i], p.name ?? ''))) };
+}
+
+/** The components of a tuple parameter, or undefined for any other type. */
+function componentsOf(p: AbiParameter): readonly AbiParameter[] | undefined {
+  return 'components' in p ? (p.components as readonly AbiParameter[]) : undefined;
+}
+
+/** The parameter with every address typed as bytes32, so that decoding keeps the whole word. */
+function addressesAsWords(p: AbiParameter): AbiParameter {
+  const components = componentsOf(p);
+  if (components !== undefined) return { ...p, components: components.map(addressesAsWords) } as AbiParameter;
+  return p.type === 'address' ? { ...p, type: 'bytes32' } : p;
+}
+
+/** A value decoded with addressesAsWords(p), each address word read by strictAddressWord. */
+function readAddressWords(p: AbiParameter, value: unknown, path: string): unknown {
+  const components = componentsOf(p);
+  if (components !== undefined) {
+    const fields = value as Record<string, unknown>;
+    return Object.fromEntries(components.map((c) => [c.name!, readAddressWords(c, fields[c.name!], `${path}.${c.name}`)]));
+  }
+  return p.type === 'address' ? strictAddressWord(value, `the settlement calldata's ${path} is not an address`) : value;
 }
 
 /** A copy of decoded ABI values with each bigint written as its decimal string; read from no text. */

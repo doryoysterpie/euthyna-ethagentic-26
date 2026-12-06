@@ -115,6 +115,16 @@ test('a read-back address in a malformed form fails its check, and in any single
   assert.deepEqual(failing(facts({ event: { payoutRecipient: upper(e.payout) }, transfer: { to: upper(e.payout), from: upper(vault) } })), []);
 });
 
+// The token the read-back names is checked on its own against the manifest's mockUSDC.
+test('a transfer of a zero, malformed or other token fails transferToken alone, and the token in any single case passes', () => {
+  for (const [form, token] of [['zero', `0x${'0'.repeat(40)}`], ['marker', 'READBACK-MARKER'], ['another address', addr()]] as const) {
+    assert.deepEqual(failing(facts({ transfer: { token: token as Hex } })), ['transferToken'], `token as ${form}`);
+  }
+  for (const token of [manifest.mockUSDC.toLowerCase(), `0x${manifest.mockUSDC.slice(2).toUpperCase()}`]) {
+    assert.deepEqual(failing(facts({ transfer: { token: token as Hex } })), []);
+  }
+});
+
 test('a transfer from another address fails transferFromVault', () => {
   assert.deepEqual(failing(facts({ transfer: { from: addr() } })), ['transferFromVault']);
 });
