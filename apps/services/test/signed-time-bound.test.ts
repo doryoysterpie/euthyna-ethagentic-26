@@ -1,6 +1,7 @@
-// Every issuer bounds the times it signs at MAX_SECONDS before it signs: with the clock at
-// MAX_SECONDS - 10 and a TTL above 10 seconds, the bank refuses the Mandate and each provider refuses
-// its quote, and no store gains a row. A stored record holding a time above MAX_SECONDS is refused
+// Every issuer bounds the times it signs at MAX_SECONDS before it signs: with the clock close enough
+// to MAX_SECONDS that the TTL has no room (MAX_SECONDS - 10 in process, MAX_SECONDS - 1800 for the
+// bankctl child against a 3600-second TTL), the bank refuses the Mandate and each provider refuses its
+// quote, and no store gains a row. A stored record holding a time above MAX_SECONDS is refused
 // when it is read back.
 
 import assert from 'node:assert/strict';
@@ -8,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { MAX_SECONDS, manualClock } from '../src/clock.ts';
@@ -35,7 +37,7 @@ test('createOrder with the clock at MAX_SECONDS - 10 and a 3600-second TTL refus
   assert.deepEqual(storeChange(before, w.snapshot()), {}, 'a store changed');
 });
 
-test('bankctl create-order with its clock near MAX_SECONDS - 10 and a 3600-second TTL exits 1 and stores no order', () => {
+test('bankctl create-order with its clock set inside the child to MAX_SECONDS - 1800 and a 3600-second TTL exits 1 and stores no order', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bankctl-bound-'));
   mkdirSync(join(dir, 'vault'));
   writeFileSync(join(dir, 'addresses.json'), JSON.stringify(w.pinned));
@@ -50,13 +52,20 @@ test('bankctl create-order with its clock near MAX_SECONDS - 10 and a 3600-secon
   };
   delete env.TEST_CLOCK_OFFSET_SECONDS;
   const bankctl = resolve(import.meta.dirname, '..', 'src', 'vault', 'bankctl.ts');
-  const run = (command: string, input: unknown, extra: NodeJS.ProcessEnv = {}) =>
-    spawnSync(process.execPath, [bankctl, command], { input: JSON.stringify(input), encoding: 'utf8', env: { ...env, ...extra } });
+  // The offset is computed inside the child, by a module loaded before bankctl, from the child's own
+  // wall-clock reading: the time the parent takes to spawn it, however loaded the machine, is not
+  // counted. The clock then lies at MAX_SECONDS - 1800 plus the seconds bankctl takes to load, so
+  // the 3600-second TTL has no room, and the clock stays below MAX_SECONDS unless loading takes
+  // 30 minutes.
+  const preload = join(dir, 'clock-at.mjs');
+  writeFileSync(
+    preload,
+    `process.env.TEST_CLOCK_OFFSET_SECONDS = (BigInt(process.env.CLOCK_AT_SECONDS) - BigInt(Math.floor(Date.now() / 1000))).toString();\n`,
+  );
+  const run = (command: string, input: unknown, extra: NodeJS.ProcessEnv = {}, args: string[] = []) =>
+    spawnSync(process.execPath, [...args, bankctl, command], { input: JSON.stringify(input), encoding: 'utf8', env: { ...env, ...extra } });
   assert.equal(run('set-policy', { allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 }).status, 0);
-  // The child reads the wall clock plus this offset, so its clock lies at MAX_SECONDS - 10 plus the
-  // seconds it takes to start, below MAX_SECONDS and more than 3600 seconds short of room.
-  const offset = NEAR - BigInt(Math.floor(Date.now() / 1000));
-  const r = run('create-order', fixture.invoice, { TEST_CLOCK_OFFSET_SECONDS: offset.toString() });
+  const r = run('create-order', fixture.invoice, { CLOCK_AT_SECONDS: (MAX_SECONDS - 1800n).toString() }, ['--import', pathToFileURL(preload).href]);
   assert.equal(r.status, 1, r.stdout);
   assert.equal(r.stderr, 'bankctl: Mandate.expiry is above 2^63 - 1\n');
   const db = new DatabaseSync(join(dir, 'vault', 'vault.sqlite'));
