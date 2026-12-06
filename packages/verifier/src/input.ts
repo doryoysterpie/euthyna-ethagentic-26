@@ -102,7 +102,11 @@ function parseRecord<K extends RecordKey>(key: K, value: unknown) {
       if (typeof v !== 'boolean') throw Error(path + ': expected boolean')
       return [name, v]
     }
-    if (type === 'uint8') return [name, smallUint(v, 'uint8', path)]
+    if (type === 'uint8') {
+      // The services' record reader takes a uint8 only as a JSON number, so text is refused here too.
+      if (typeof v === 'string') throw Error(path + ': expected number, not text')
+      return [name, smallUint(v, 'uint8', path)]
+    }
     return [name, uint(v, type === 'uint64' ? 'uint64' : 'uint256', path)]
   })
   return { message: Object.fromEntries(entries) as Message<K>, signature: signed.signature instanceof Uint8Array ? bytesToHex(signed.signature) : text(signed.signature, key + '.signature') }

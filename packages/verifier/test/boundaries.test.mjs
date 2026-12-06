@@ -1,4 +1,8 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 import { formatUnits, getAddress, toHex } from 'viem'
 import fc from 'fast-check'
@@ -117,6 +121,58 @@ test('every bundle address refuses a bad checksum, zero and malformed hex, and a
   const order = orderContext(parseManifest(manifest), parseBundle(upper))
   expect(codes(await signatures(order))).toEqual([])
   expect(codes(links(order))).toEqual([])
+})
+
+// Order 1 selects beta and Order 4 alpha, so each slot is read once as the winning quote and once as
+// the losing one. verifyctl itself is run, on the committed Sepolia bundles and receipt caches.
+test('verifyctl refuses a requiredFieldCount given as text in the winning or the losing quote, and passes the committed order1 and order4 bundles', () => {
+  const file = path => fileURLToPath(new URL(path, import.meta.url))
+  const sepolia = path => file('./fixtures/sepolia/' + path)
+  const settlements = JSON.parse(readFileSync(sepolia('settlements.json'), 'utf8'))
+  const dir = mkdtempSync(join(tmpdir(), 'verifyctl-'))
+  const run = (order, path) => spawnSync(process.execPath, [file('../bin/verifyctl.js'), 'verify', '--manifest', sepolia('manifest.json'),
+    '--bundle', path, '--cache', sepolia('cache/' + order), '--tx', settlements[order]], { encoding: 'utf8' })
+  try {
+    for (const order of ['order1.json', 'order4.json']) {
+      const source = readFileSync(sepolia(order), 'utf8')
+      const valid = run(order, sepolia(order))
+      // A cached receipt is never a chain confirmation, so a valid bundle exits 1 here with Stage 3 CACHED.
+      expect([valid.status, valid.stderr], order).toEqual([1, ''])
+      const report = JSON.parse(valid.stdout)
+      expect([report.stage1, report.stage2, report.stage3].map(s => [s.status, s.failures]), order).toEqual([['PASS', []], ['PASS', []], ['CACHED', []]])
+      expect(parseBundle(JSON.parse(source)), order + ' as a parsed object').toEqual(parseBundle(source))
+      for (const quote of ['alpha', 'beta']) {
+        const changed = JSON.parse(source), message = changed.records[quote].message
+        message.requiredFieldCount = String(message.requiredFieldCount)
+        const path = join(dir, 'bundle.json'), refusal = quote + '.requiredFieldCount: expected number, not text'
+        writeFileSync(path, JSON.stringify(changed))
+        const refused = run(order, path)
+        expect([refused.status, refused.stdout, refused.stderr], order + ' ' + quote).toEqual([2, '', refusal + '\n'])
+        expect(() => parseBundle(changed), order + ' ' + quote + ' as a parsed object').toThrow(refusal)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+  // Chain IDs are read as before: a decimal string is accepted.
+  expect(parseManifest({ ...manifest, chainId: String(manifest.chainId) }).chainId).toBe(manifest.chainId)
+}, 60000)
+
+// The same rule as the services' record reader: these three are plain decimal text and nothing else in text.
+test("every numeric field of a losing quote refuses text its type does not take, in verifyctl's JSON text and as a parsed object", () => {
+  const sepolia = path => readFileSync(new URL('./fixtures/sepolia/' + path, import.meta.url), 'utf8')
+  for (const [order, losing] of [['order1.json', 'alpha'], ['order4.json', 'beta']]) {
+    const source = sepolia(order), refuses = (field, value, detail) => {
+      const changed = JSON.parse(source)
+      changed.records[losing].message[field] = value
+      for (const input of [JSON.stringify(changed), changed])
+        expect(() => parseBundle(input), [order, losing, field, JSON.stringify(value)].join(' ')).toThrow(losing + '.' + field + ': expected ' + detail)
+    }
+    expect(parseBundle(source).records[losing].message.fee).toBeTypeOf('bigint')
+    for (const field of ['fee', 'quotedAt', 'quoteExpiry'])
+      for (const value of ['two', '0x10', '1.5', ' 5', '05', '']) refuses(field, value, 'bigint or decimal string')
+    for (const value of ['two', '0x10', '1.5', ' 5', '05', '', '2', '9']) refuses('requiredFieldCount', value, 'number, not text')
+  }
 })
 
 test('CLI rejects ambiguous modes and missing arguments before reading evidence', async () => {

@@ -20,6 +20,8 @@ const at = (input, path) => path.reduce((parent, key) => parent[key], input)
 // One more than the largest value a field of `type` may hold: the shared bounds table for a signed
 // record's field (a uint64 is a time, 0..2^63 - 1), the full width for any other unsigned field.
 const bound = (type, bits) => (type in UINT_MAX ? UINT_MAX[type] : (1n << BigInt(bits)) - 1n) + 1n
+// A signed record's uint8 is read only as a number, as the services' record reader reads it.
+const refusesText = (path, type) => type === 'uint8' && path[0] === 'records'
 function fieldType(path, value) {
   const key = path.at(-1)
   if (path.length === 4 && path[0] === 'records' && path[2] === 'message')
@@ -72,7 +74,11 @@ test('each unsigned field enforces its width and preserves its exact maximum', (
               obj[key] = invalid
               expect(() => parse(input), [...path, key].join('.')).toThrow()
             }
-            for (const max of [limit - 1n, String(limit - 1n)]) {
+            if (refusesText(path, type)) {
+              obj[key] = String(limit - 1n)
+              expect(() => parse(input), [...path, key].join('.')).toThrow('expected number, not text')
+            }
+            for (const max of refusesText(path, type) ? [limit - 1n, Number(limit - 1n)] : [limit - 1n, String(limit - 1n)]) {
               obj[key] = max
               const value = at(parse(input), path)[key]
               expect(value).toBe(bits <= 53 ? Number(limit - 1n) : limit - 1n)
@@ -174,6 +180,10 @@ test('parser errors name the object, key or scalar that violates the schema', ()
           invalid(parse, input, scalar + ': integer out of range')
           for (const digit of [0n, 1n]) {
             obj[key] = String(digit)
+            if (refusesText(path, type)) {
+              invalid(parse, input, scalar + ': expected number, not text')
+              obj[key] = Number(digit)
+            }
             expect(BigInt(at(parse(input), path)[key])).toBe(digit)
           }
         } else {

@@ -509,21 +509,98 @@ test('decodeSettleCalldata refuses a zero address or a nonzero upper byte in any
   assert.ok(fields > 0, 'the envelope holds no address');
 });
 
-// verifyctl's Stages 1 and 2 accept this bundle, and the wire reader refuses it: the refusal comes
-// before the first request.
-test("a bundle whose winning quote's requiredFieldCount is a string: settle refuses with WireError, and no request of any kind is sent", async () => {
+// verifyctl's Stages 1 and 2 accept a time given as a JSON number, and the wire reader takes it only as
+// a decimal string: the wire reader's refusal comes before the first request.
+test("a bundle whose winning quote's quotedAt is a JSON number: settle refuses with WireError, and no request of any kind is sent", async () => {
   const bad = structuredClone(bundle) as WireAuditBundle;
   const message = bad.records[winningQuoteOf(bundle).name].message as unknown as Record<string, unknown>;
-  message.requiredFieldCount = String(message.requiredFieldCount);
+  message.quotedAt = Number(message.quotedAt);
   const n = await settlingNode();
   const signer = stubbornSigner(0);
   try {
     await requireLocalStages(manifest, bad);
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
-      (err: unknown) => err instanceof WireError && err.message === 'QuoteEnvelope.requiredFieldCount: not a uint8',
+      (err: unknown) => err instanceof WireError && err.message === 'QuoteEnvelope.quotedAt: not a decimal string',
     );
     assert.deepEqual(n.calls.map((c) => c.method), [], 'a request was sent');
+    assert.deepEqual(signer.entries, [], 'the signer was entered');
+  } finally {
+    n.server.close();
+  }
+});
+
+// The settlement envelope holds only the winning quote; the verifier's parser, which settle runs
+// first, reads both, so the losing quote is refused as well.
+test("a bundle whose losing or winning quote's requiredFieldCount is text: settle refuses it in the verifier's parser, and no request of any kind is sent", async () => {
+  const winner = winningQuoteOf(bundle).name;
+  for (const name of [winner === 'alpha' ? 'beta' : 'alpha', winner] as const) {
+    const bad = structuredClone(bundle) as WireAuditBundle;
+    const message = bad.records[name].message as unknown as Record<string, unknown>;
+    message.requiredFieldCount = String(message.requiredFieldCount);
+    const n = await settlingNode();
+    const signer = stubbornSigner(0);
+    try {
+      await assert.rejects(
+        settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+        (err: unknown) => err instanceof Error && err.message === `${name}.requiredFieldCount: expected number, not text`,
+        name === winner ? 'the winning quote' : 'the losing quote',
+      );
+      assert.deepEqual(n.calls.map((c) => c.method), [], `a request was sent for ${name}`);
+      assert.deepEqual(signer.entries, [], `the signer was entered for ${name}`);
+    } finally {
+      n.server.close();
+    }
+  }
+});
+
+// Every numeric field of the losing quote, in text its type does not take. The verifier's parser, which
+// settle runs first, refuses each one.
+test('a losing quote with any numeric field in text its type does not take: settle refuses it, and no request of any kind is sent', async () => {
+  const losing = winningQuoteOf(bundle).name === 'alpha' ? 'beta' : 'alpha';
+  const n = await settlingNode();
+  const signer = stubbornSigner(0);
+  try {
+    for (const field of ['fee', 'quotedAt', 'quoteExpiry', 'requiredFieldCount']) {
+      for (const value of ['two', '0x10', '1.5', ' 5', '05', '', ...(field === 'requiredFieldCount' ? ['2', '9'] : [])]) {
+        const bad = structuredClone(bundle) as WireAuditBundle;
+        (bad.records[losing].message as unknown as Record<string, unknown>)[field] = value;
+        const where = `${losing}.${field} as ${JSON.stringify(value)}`;
+        await assert.rejects(
+          settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+          (err: unknown) => err instanceof Error && err.message.startsWith(`${losing}.${field}: expected `),
+          where,
+        );
+        assert.deepEqual(n.calls.map((c) => c.method), [], `a request was sent for ${where}`);
+      }
+    }
+    assert.deepEqual(signer.entries, [], 'the signer was entered');
+  } finally {
+    n.server.close();
+  }
+});
+
+// The verifier accepts these three as JSON numbers, and the record reader takes only decimal strings.
+// settle reads both quotes with the record reader, so the losing quote is refused as the winning one is.
+test('a losing quote with its fee, quotedAt or quoteExpiry as a JSON number: settle and winningQuoteOf refuse it with the record reader, and no request of any kind is sent', async () => {
+  const losing = winningQuoteOf(bundle).name === 'alpha' ? 'beta' : 'alpha';
+  const n = await settlingNode();
+  const signer = stubbornSigner(0);
+  try {
+    for (const field of ['fee', 'quotedAt', 'quoteExpiry']) {
+      const bad = structuredClone(bundle) as WireAuditBundle;
+      const message = bad.records[losing].message as unknown as Record<string, unknown>;
+      message[field] = Number(message[field]);
+      const refused = (err: unknown) => err instanceof WireError && err.message === `QuoteEnvelope.${field}: not a decimal string`;
+      await requireLocalStages(manifest, bad);
+      assert.throws(() => winningQuoteOf(bad), refused, field);
+      await assert.rejects(
+        settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+        refused,
+        field,
+      );
+      assert.deepEqual(n.calls.map((c) => c.method), [], `a request was sent for ${field}`);
+    }
     assert.deepEqual(signer.entries, [], 'the signer was entered');
   } finally {
     n.server.close();

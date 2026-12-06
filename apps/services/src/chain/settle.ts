@@ -59,11 +59,12 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
   };
 }
 
+/** The quote the acceptance selects. Both quotes are read by the record reader first, so a malformed losing quote is refused too. */
 export function winningQuoteOf(bundle: WireAuditBundle) {
   const domain = bundleDomain(bundle);
   const acceptance = parseSigned('OrderAcceptance', bundle.records.acceptance);
-  for (const name of ['alpha', 'beta'] as const) {
-    const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
+  const quotes = (['alpha', 'beta'] as const).map((name) => ({ name, quote: parseSigned('QuoteEnvelope', bundle.records[name]) }));
+  for (const { name, quote } of quotes) {
     if (digestOf(domain, 'QuoteEnvelope', quote.message) === acceptance.message.selectedQuoteHash) return { name, quote };
   }
   throw new Error('the acceptance selects neither quote in the bundle');
