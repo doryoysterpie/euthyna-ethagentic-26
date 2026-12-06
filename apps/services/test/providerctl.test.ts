@@ -77,7 +77,7 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
   for (const args of [[], ['nope']]) {
     const r = run(args);
     assert.equal(r.status, 2);
-    assert.equal(r.stderr.trim(), 'usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>');
+    assert.equal(r.stderr.trim(), 'usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId> | resign-tamper < bundle.json');
   }
 });
 
@@ -103,4 +103,13 @@ test('deliveries returns the requested order fields and counts only its stored r
   const r = run(['deliveries', id]);
   assert.equal(r.status, 0);
   assert.ok(r.stdout.trim() === JSON.stringify({ deliveries: [['vendor_id']], results: 1 }), 'order delivery summary');
+});
+
+test('refusing a bundle command prints a fixed message and leaves the store unopened', () => {
+  const { dataRoot, run } = setup('provider-beta');
+  const r = run(['resign-tamper'], 'private-marker');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(existsSync(storePath(dataRoot, 'provider-beta')), false, 'bundle refusal created a store');
+  assert.equal(r.stderr.trim(), 'providerctl: bundle refused');
 });
