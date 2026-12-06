@@ -135,6 +135,8 @@ test('the counting RPC endpoint counts what a child sends: deploy-local into an 
   const rpc = await countingRpc();
   try {
     const r = await deployRunAsync(rpc.url, outRoot);
+    // The endpoint is closed, and every request it received recorded, before the record is read.
+    await rpc.close();
     assert.equal(r.status, 1, r.stdout);
     assert.ok(rpc.count() >= 1, 'the chain reads before the directory step were not counted');
   } finally {
@@ -260,12 +262,26 @@ const ABI_FAULTS = [
     c.inputs[2]!.name = 'asset';
   }],
   ['no constructor', 'SettlementVault', 'its constructor', without('constructor')],
+  ["an error sharing the settledOrders(bytes32) getter's name", 'SettlementVault', 'settledOrders(bytes32)', (c: { abi: unknown[] }) => {
+    c.abi.push({ type: 'error', name: 'settledOrders', inputs: [{ name: 'orderId', type: 'bytes32' }] });
+  }],
+  ['a null entry', 'MockUSDC', 'a null entry', (c: { abi: unknown[] }) => {
+    c.abi.push(null);
+  }],
   ['a constructor taking (address,address,bytes20)', 'SettlementVault', 'its constructor', retyped('constructor', undefined, ['address', 'address', 'bytes20'])],
 ] as const;
 for (const [what, name, entry, edit] of ABI_FAULTS) {
-  test(`deployLocal with ${what} in the ${name} ABI: InvalidArtifact naming the entry, and the deployer nonce is unchanged`, async () => {
+  test(`deployLocal with ${what} in the ${name} ABI: InvalidArtifact with the fixed message, no RPC request, and the deployer nonce is unchanged`, async () => {
     const before = await nonce();
-    await assert.rejects(deployLocal(rpcUrl, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message === `${name}: the ABI cannot encode ${entry}`);
+    // The artifacts are compared with the pinned ABIs before the chain is read: a counting endpoint,
+    // closed before its count is read, receives nothing.
+    const rpc = await countingRpc();
+    try {
+      await assert.rejects(deployLocal(rpc.url, outWith(edit as never, name), roles()), (err: unknown) => err instanceof InvalidArtifact && err.message === `${name}: the artifact ABI differs from the pinned ABI`);
+    } finally {
+      await rpc.close();
+    }
+    assert.equal(rpc.count(), 0, 'an RPC request was sent');
     assert.equal(await nonce(), before, 'a transaction was sent');
   });
   test(`deploy-local with ${what} in the ${name} ABI: exit 1 naming the artifact step, nothing under --out-root, and the deployer nonce is unchanged`, async () => {

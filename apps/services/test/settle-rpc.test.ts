@@ -474,7 +474,7 @@ test('a vault ABI without anchoredEvidence(bytes32): settle refuses with Invalid
     assert.ok(abi.length < vaultAbi.length, 'the ABI has no anchoredEvidence');
     await assert.rejects(
       settle({ rpcUrl: n.url, manifest, vaultAbi: abi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
-      (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the ABI cannot encode anchoredEvidence(bytes32)',
+      (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the artifact ABI differs from the pinned ABI',
     );
     assert.deepEqual(signer.entries, [], 'the signer was entered');
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);

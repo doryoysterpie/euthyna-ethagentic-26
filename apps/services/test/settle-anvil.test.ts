@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -20,6 +21,7 @@ import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { openStore } from '../src/store.ts';
 import { parseInvoice, readOrder } from '../src/vault/orders.ts';
+import { ADDRESS_FORMS, ADDRESS_MARKER, MANIFEST_SLOTS } from './address-forms.ts';
 import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
@@ -173,7 +175,7 @@ test('an OrderSettled ABI whose orderId is not indexed: settle refuses with Inva
   const unindexed = (JSON.parse(JSON.stringify(vaultAbi)) as { type: string; name?: string; inputs?: { name: string; indexed?: boolean }[] }[]).map((e) =>
     e.type === 'event' && e.name === 'OrderSettled' ? { ...e, inputs: e.inputs!.map((i) => (i.name === 'orderId' ? { ...i, indexed: false } : i)) } : e,
   ) as unknown as typeof vaultAbi;
-  const refused = (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the ABI cannot encode OrderSettled(bytes32,bytes32,address,uint256)';
+  const refused = (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the artifact ABI differs from the pinned ABI';
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const relayer = localDevAccount(31337).address;
   await alignBlockTime();
@@ -182,6 +184,27 @@ test('an OrderSettled ABI whose orderId is not indexed: settle refuses with Inva
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
   const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
   await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: unindexed, bundle, txHash: s.txHash }), refused);
+});
+
+// The delta audit's case: an artifact holding a custom error that shares the settledOrders(bytes32)
+// getter's name and argument type. When artifact errors were appended to the lookup ABI, settle
+// accepted it and the getter call after the broadcast failed (AbiFunctionNotFoundError) on a
+// successful receipt. The artifact must now equal the pinned ABI, so settle refuses it before any
+// request, and readBack refuses it on the same successful receipt before any lookup.
+test("an artifact with an error named like the settledOrders(bytes32) getter: settle refuses with InvalidArtifact before any request and the relayer nonce is unchanged; readBack refuses it on a successful receipt", async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const shadowed = [...(JSON.parse(JSON.stringify(vaultAbi)) as unknown[]), { type: 'error', name: 'settledOrders', inputs: [{ name: 'orderId', type: 'bytes32' }] }] as unknown as typeof vaultAbi;
+  const refused = (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the artifact ABI differs from the pinned ABI';
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337).address;
+  await alignBlockTime();
+  const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
+  await assert.rejects(settle({ rpcUrl, manifest, vaultAbi: shadowed, relayerKey: localDevKey(31337), bundle }), refused);
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
+  const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
+  await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: shadowed, bundle, txHash: s.txHash }), refused);
 });
 
 // settle checks its other inputs before the first request: a malformed RPC URL, relayer key or
@@ -206,6 +229,66 @@ test('settle with a malformed RPC URL, relayer key or manifest: InvalidSettleInp
   ];
   for (const [what, args, message] of cases) {
     await assert.rejects(settle(args), (err: unknown) => err instanceof InvalidSettleInput && err.message === message && !err.message.includes(marker), what);
+  }
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
+});
+
+// Every manifest address slot, in every malformed form, is refused by the one strict reader before
+// settle makes any request: the RPC URL is a recording endpoint, closed before its record is read,
+// and the relayer's pending nonce on the chain is unchanged.
+test('settle with any manifest address slot malformed (0x1, short, long, bad checksum, marker, zero): InvalidSettleInput, no RPC request, and the relayer nonce is unchanged', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337).address;
+  const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
+  const methods: string[] = [];
+  const server = createHttpServer((req, res) => {
+    methods.push(String(req.method));
+    req.resume();
+    res.writeHead(500).end();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const recorder = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  let cases = 0;
+  try {
+    for (const [slot, edit] of MANIFEST_SLOTS) {
+      for (const [form, value] of ADDRESS_FORMS) {
+        const m = structuredClone(manifest) as Record<string, any>;
+        edit(m, value);
+        await assert.rejects(
+          settle({ rpcUrl: recorder, manifest: m as Manifest, vaultAbi, relayerKey: localDevKey(31337), bundle }),
+          (err: unknown) => err instanceof InvalidSettleInput && err.message === 'settle: the manifest is not a valid manifest' && !err.message.includes(ADDRESS_MARKER),
+          `${slot} as ${form}`,
+        );
+        cases += 1;
+      }
+    }
+  } finally {
+    await new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); });
+  }
+  assert.equal(cases, 54);
+  assert.deepEqual(methods, [], 'a request reached the RPC endpoint');
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
+});
+
+// The callbacks are type-checked with the other inputs, before the first request.
+test('settle with onSigned, onDeadlineStart or signDigest that is not a function: InvalidSettleInput naming it, and the relayer nonce is unchanged', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337).address;
+  const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
+  for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
+    for (const value of ['not a function', 1, {}]) {
+      await assert.rejects(
+        settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle, [name]: value } as never),
+        (err: unknown) => err instanceof InvalidSettleInput && err.message === `settle: ${name} is not a function`,
+        `${name} as ${typeof value}`,
+      );
+    }
   }
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
 });

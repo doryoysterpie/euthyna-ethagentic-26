@@ -26,6 +26,7 @@ import { PINNED } from '../src/chain/pinned-abi.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
+import { ADDRESS_FORMS, ADDRESS_MARKER, MANIFEST_SLOTS } from './address-forms.ts';
 import { ALLOWED, scenarioInvoice, startWorld } from './world.ts';
 
 const script = resolve(import.meta.dirname, '..', 'scripts', 'run-order.ts');
@@ -131,8 +132,14 @@ function run(mode: string, options: { buyer?: { orderId: string; answer: unknown
  * the record is read only after that. (A synchronous spawn would block this event loop, so a request
  * could not be recorded until after the assertion.)
  */
-async function runAsync(mode: string, options: { out?: (dir: string) => string; rpc: string; contractsOut?: string }) {
+async function runAsync(mode: string, options: { out?: (dir: string) => string; rpc: string; contractsOut?: string; editManifest?: (m: Record<string, any>) => void }) {
   const s = setUp(alphaWins);
+  if (options.editManifest !== undefined) {
+    const path = join(s.deployment, 'manifest.json');
+    const m = JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>;
+    options.editManifest(m);
+    writeFileSync(path, JSON.stringify(m));
+  }
   const out = options.out?.(s.dir) ?? s.runs;
   const child = spawn(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', options.contractsOut ?? contractsOut, '--out', out, '--rpc', options.rpc], {
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
@@ -175,6 +182,8 @@ test('the recording endpoint records what the child asks: a run that reaches set
   const rpc = await recordingRpc();
   try {
     const r = await runAsync('ok', { rpc: rpc.url });
+    // The endpoint is closed, and every request it received recorded, before the record is read.
+    await rpc.close();
     assert.notEqual(r.status, 0);
     assert.ok(rpc.methods.includes('eth_chainId'), `recorded: ${rpc.methods.join(', ')}`);
   } finally {
@@ -193,6 +202,8 @@ for (const [what, out, ran] of [
     const rpc = await recordingRpc();
     try {
       const r = await runAsync('ok', { out, rpc: rpc.url });
+      // The endpoint is closed, and every request it received recorded, before the record is read.
+      await rpc.close();
       assert.notEqual(r.status, 0);
       assert.equal(r.stdout, '');
       assert.match(r.stderr, /^run-order order4: output directory: /);
@@ -202,6 +213,29 @@ for (const [what, out, ran] of [
       await rpc.close();
     }
   });
+}
+
+// Every manifest address slot, in every malformed form, stops run-order at "manifest", before any
+// container command or chain request: the manifest is read by the verifier's parser, whose addresses
+// go through the one strict reader. The endpoint is closed before its record is read.
+for (const [slot, edit] of MANIFEST_SLOTS) {
+  for (const [form, value] of ADDRESS_FORMS) {
+    test(`a manifest with ${slot} as ${form}: exit 1 at "manifest", no container command and no chain request`, async () => {
+      const rpc = await recordingRpc();
+      let r: Awaited<ReturnType<typeof runAsync>>;
+      try {
+        r = await runAsync('ok', { rpc: rpc.url, editManifest: (m) => edit(m, value) });
+      } finally {
+        await rpc.close();
+      }
+      assert.equal(r.status, 1);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /^run-order order4: manifest: /);
+      assert.ok(!r.stderr.includes(ADDRESS_MARKER), 'the marker was printed');
+      assert.deepEqual(r.commands, [], 'a container command ran');
+      assert.deepEqual(rpc.methods, [], 'a request reached the chain');
+    });
+  }
 }
 
 const ALL = [
@@ -457,6 +491,9 @@ const mandateField = (name: string, f: (p: Param) => void) => onEntry('function'
 });
 for (const [what, edit, signature] of [
   ['no anchoredEvidence function', (abi: Entry[]) => abi.filter((e) => !(e.type === 'function' && e.name === 'anchoredEvidence')), 'anchoredEvidence(bytes32)'],
+  ["an error sharing the settledOrders(bytes32) getter's name and argument type", (abi: Entry[]) => [...abi, { type: 'error', name: 'settledOrders', inputs: [{ name: 'orderId', type: 'bytes32' }] } as unknown as Entry], 'settledOrders(bytes32)'],
+  ['an extra function', (abi: Entry[]) => [...abi, { type: 'function', name: 'extra', inputs: [], outputs: [], stateMutability: 'view' } as unknown as Entry], 'extra()'],
+  ['a null entry', (abi: Entry[]) => [...abi, null as unknown as Entry], 'a null entry'],
   ['anchoredEvidence(uint256) in place of anchoredEvidence(bytes32)', onEntry('function', 'anchoredEvidence', (e) => { e.inputs![0]!.type = 'uint256'; }), 'anchoredEvidence(bytes32)'],
   ['a settledOrders that returns uint256', onEntry('function', 'settledOrders', (e) => { e.outputs![0]!.type = 'uint256'; }), 'settledOrders(bytes32)'],
   ['an anchoredEvidence that returns bytes31', onEntry('function', 'anchoredEvidence', (e) => { e.outputs![0]!.type = 'bytes31'; }), 'anchoredEvidence(bytes32)'],
@@ -468,7 +505,7 @@ for (const [what, edit, signature] of [
   ['a settleOrder whose mandate orderId component is renamed', mandateField('orderId', (p) => { p.name = 'id'; }), SETTLE],
   ['a settleOrder whose mandate issuedAt component is a uint128', mandateField('issuedAt', (p) => { p.type = 'uint128'; }), SETTLE],
 ] as const) {
-  test(`a vault ABI with ${what}: exit 1 at "contracts" naming ${signature}, no container command and no chain request`, async () => {
+  test(`a vault ABI with ${what}: exit 1 at "contracts" (the entry it differs in: ${signature}), no container command and no chain request`, async () => {
     const out = mkdtempSync(join(tmpdir(), 'run-order-abi-'));
     for (const name of ['SettlementVault', 'MockUSDC']) {
       const from = join(contractsOut, `${name}.sol`, `${name}.json`);
@@ -480,9 +517,11 @@ for (const [what, edit, signature] of [
     const rpc = await recordingRpc();
     try {
       const r = await runAsync('ok', { rpc: rpc.url, contractsOut: out });
+      // The endpoint is closed, and every request it received recorded, before the record is read.
+      await rpc.close();
       assert.equal(r.status, 1);
       assert.equal(r.stdout, '');
-      assert.equal(r.stderr, `run-order order4: contracts: SettlementVault: the ABI cannot encode ${signature}\n`);
+      assert.equal(r.stderr, 'run-order order4: contracts: SettlementVault: the artifact ABI differs from the pinned ABI\n');
       assert.deepEqual(r.commands, [], 'a container command ran');
       assert.deepEqual(r.files, [], 'a run file was written');
       assert.deepEqual(rpc.methods, [], 'a request reached the chain');
