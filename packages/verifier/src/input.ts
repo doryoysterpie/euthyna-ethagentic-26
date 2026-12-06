@@ -1,4 +1,4 @@
-import { bytesToHex, getAddress, type Address, type Hex } from 'viem'
+import { bytesToHex, getAddress, isAddress, type Address, type Hex } from 'viem'
 import { invoiceFields, recordTypes, type AuditBundle, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
 import { parseIntegerJson } from './json.js'
 
@@ -43,9 +43,15 @@ export function hash(value: unknown, path: string): Hex {
   if (typeof value !== 'string' || !/^0x[\da-f]{64}$/i.test(value)) throw Error(path + ': expected bytes32')
   return value.toLowerCase() as Hex
 }
+// 0x and 40 hex digits, in one case or with a valid EIP-55 checksum, and never the zero address.
 function address(value: unknown, path: string): Address {
-  if (typeof value !== 'string' || !/^0x[\da-f]{40}$/i.test(value)) throw Error(path + ': expected address')
-  return getAddress(value)
+  const message = path + ': expected address'
+  if (typeof value !== 'string' || !/^0x[\da-fA-F]{40}$/.test(value)) throw Error(message)
+  const digits = value.slice(2)
+  const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase()
+  if (!singleCase && !isAddress(value, { strict: true })) throw Error(message)
+  if (/^0+$/.test(digits)) throw Error(message)
+  return getAddress(`0x${digits.toLowerCase()}`)
 }
 function uint(value: unknown, bits: number, path: string): bigint {
   if (typeof value !== 'bigint' && !(typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))
