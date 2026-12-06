@@ -93,3 +93,26 @@ test('more than three RPC URLs are refused before anything is sent', async () =>
     /one to three RPC URLs/,
   );
 });
+
+for (const entries of [0, 4] as const) {
+  test('the list length is checked before any endpoint for ' + entries + ' entries', async () => {
+    const { bundle } = await buy();
+    const before = sw.view();
+    const rpcUrl = Array<string>(entries).fill('file:invalid');
+    await assert.rejects(
+      settle({ rpcUrl, manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle }),
+      { message: 'supply one to three RPC URLs' },
+    );
+    assert.deepEqual(sw.view(), before);
+  });
+}
+
+test('an invalid second endpoint is refused before the first is contacted', async () => {
+  const { bundle } = await buy();
+  const before = sw.view();
+  await assert.rejects(
+    settle({ rpcUrl: [sw.urls[0]!, 'file:invalid'], manifest: chain.manifest!, vaultAbi, relayerKey: localDevKey(31337), bundle }),
+    { message: 'settle: the RPC URL is not an http or https URL' },
+  );
+  assert.deepEqual(sw.view(), before);
+});
