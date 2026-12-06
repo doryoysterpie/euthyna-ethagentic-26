@@ -92,6 +92,7 @@ test('the control server reports both states, changes the requested endpoint and
   }));
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
+  assert.ok(address.address === '127.0.0.1', 'the control listener must bind to IPv4 loopback');
   const control = 'http://127.0.0.1:' + address.port;
   const initial = sw.urls.map(url => ({ url, state: 'up', received: 0, forwarded: 0 }));
   const changed = initial.map((endpoint, i) => i === 1 ? { ...endpoint, state: 'down' } : endpoint);
@@ -217,4 +218,22 @@ test('serve reports the control setting and both listening endpoints', async () 
     child.kill();
     await closed;
   }
+});
+
+
+test('serve reports an occupied endpoint through its command error handler', async t => {
+  const occupied = createServer();
+  occupied.listen(0, '127.0.0.1');
+  await once(occupied, 'listening');
+  t.after(() => new Promise<void>(resolve => occupied.close(() => resolve())));
+  const address = occupied.address();
+  assert.ok(address && typeof address !== 'string');
+  const script = fileURLToPath(new URL('../scripts/rpc-switch.ts', import.meta.url));
+  const result = await new Promise<{ code: number | string; stdout: string; stderr: string }>(resolve => {
+    execFile(process.execPath, [script, 'serve', '--upstream', 'http://127.0.0.1:1', '--ports', String(address.port), '--control', '0'],
+      { timeout: 10000 }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+  });
+  assert.ok(result.code === 2, 'a bind failure must exit through the command error handler');
+  assert.ok(result.stdout === '', 'a refused listener must not print a startup record');
+  assert.ok(result.stderr.includes('EADDRINUSE'), 'the command must report the bind failure');
 });
