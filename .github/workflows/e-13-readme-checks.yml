@@ -1,0 +1,48 @@
+name: E-13 README checks
+
+on:
+  push:
+    branches: [e-13-readme-checks]
+
+permissions:
+  contents: read
+
+env:
+  TESTED_SHA: 77bb959f18e876de3fff3af91b21755ec3868b11
+
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          git rev-parse HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+      - name: Install and build
+        run: |
+          test "$(pnpm --version)" = 11.10.0
+          pnpm install --frozen-lockfile
+          pnpm --filter @euthyna/shared build
+          (cd contracts && forge soldeer install && forge build)
+          node apps/services/scripts/build-verifier.ts
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Full services suite
+        run: pnpm --filter @euthyna/services test
