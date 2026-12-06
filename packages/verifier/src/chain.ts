@@ -1,7 +1,8 @@
 import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
-  type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
+  type Address, type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
 } from 'viem'
+import { strictAddress } from '../.build/shared/index.js'
 import { hash } from './input.js'
 import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
@@ -22,6 +23,35 @@ export interface ReceiptCache {
 }
 type ChainResult = { stage: Stage, cache?: ReceiptCache }
 const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
+/** The address `value` names, read by the one strict reader, or undefined when it refuses it. */
+function addressOf(value: unknown): Address | undefined {
+  try { return strictAddress(value, 'address') } catch { return undefined }
+}
+/** True when both values are addresses the strict reader accepts and they name the same address. */
+const sameAddress = (a: unknown, b: unknown) => { const x = addressOf(a); return x !== undefined && x === addressOf(b) }
+
+/**
+ * A receipt cache as replay reads it: every address in it (the vault and token it names, the receipt's
+ * to, unless it is null, and from, and each log's address) goes through the one strict reader, which refuses a bad
+ * mixed-case checksum, zero and anything that is not an address; the cache returned holds the
+ * checksummed forms. A refusal makes the whole cache invalid.
+ */
+function cacheAddresses(cache: ReceiptCache): ReceiptCache {
+  const at = (value: unknown, path: string) => strictAddress(value, 'receipt cache ' + path + ': expected address')
+  const { receipt } = cache
+  return {
+    ...cache,
+    settlementVault: at(cache.settlementVault, 'settlementVault'),
+    mockUSDC: at(cache.mockUSDC, 'mockUSDC'),
+    receipt: {
+      ...receipt,
+      // A receipt with no recipient (a contract creation) keeps its null: replay reports it as WRONG_VAULT.
+      to: receipt.to === null ? null : at(receipt.to, 'receipt.to'),
+      from: at(receipt.from, 'receipt.from'),
+      logs: receipt.logs.map((log, i) => ({ ...log, address: at(log.address, `receipt.logs[${i}].address`) })),
+    },
+  }
+}
 
 export function requireHttpRpcUrl(url: string): void {
   if (!URL.canParse(url) || !['http:', 'https:'].includes(new URL(url).protocol)) {
@@ -40,7 +70,7 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
   const failures: Failure[] = []
   const fee = r.acceptance.message.agreedFee, payout = winner && m.providers[winner].payoutRecipient
   if (cache.chainId !== m.chainId && BigInt(m.chainId) !== cache.chainId) failures.push({ code: 'WRONG_CHAIN', subject: 'chainId' })
-  if (!same(receipt.to, m.settlementVault) || !same(cache.settlementVault, m.settlementVault))
+  if (!sameAddress(receipt.to, m.settlementVault) || !sameAddress(cache.settlementVault, m.settlementVault))
     failures.push({ code: 'WRONG_VAULT', subject: 'receipt.to' })
   if (receipt.status !== '0x1' || !same(receipt.transactionHash, tx))
     failures.push({ code: 'TX_FAILED', subject: 'receipt' })
@@ -53,12 +83,12 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
       const event = decodeEventLog({ abi: receiptAbi, data: log.data, topics: [...log.topics] })
       if (event.eventName === 'OrderSettled') {
         const { args } = event
-        hasAnchor ||= same(log.address, m.settlementVault) && same(args.orderId, id) &&
-          same(args.evidenceBundleHash, evidence) && same(args.payoutRecipient, payout) && args.agreedFee === fee
+        hasAnchor ||= sameAddress(log.address, m.settlementVault) && same(args.orderId, id) &&
+          same(args.evidenceBundleHash, evidence) && sameAddress(args.payoutRecipient, payout) && args.agreedFee === fee
       } else if (event.eventName === 'Transfer') {
         const { args } = event
-        hasTransfer ||= same(log.address, m.mockUSDC) && same(args.from, m.settlementVault) &&
-          same(args.to, payout) && args.value === fee
+        hasTransfer ||= sameAddress(log.address, m.mockUSDC) && sameAddress(args.from, m.settlementVault) &&
+          sameAddress(args.to, payout) && args.value === fee
       }
     } catch { /* Skip logs outside the two settlement event formats. */ }
   }
@@ -79,8 +109,8 @@ function inspect(cache: ReceiptCache, order: Order, tx: Hex, playback: boolean):
     } else if (key === 'settledOrders') {
       if (!same(cache.orderId, id) || value !== true) failures.push({ code: 'NOT_SETTLED', subject: key })
     } else {
-      const valid = key === 'decimals' ? same(cache.mockUSDC, m.mockUSDC) && value === m.paymentTokenDecimals :
-        same(value, key === 'paymentToken' ? m.mockUSDC : m[key])
+      const valid = key === 'decimals' ? sameAddress(cache.mockUSDC, m.mockUSDC) && value === m.paymentTokenDecimals :
+        sameAddress(value, key === 'paymentToken' ? m.mockUSDC : m[key])
       if (!valid) failures.push({ code: 'GETTER_MISMATCH', subject: key })
     }
   }
@@ -128,7 +158,7 @@ export async function chainStage(order: Order, input: ChainInput): Promise<Chain
   if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
   if (input.mode === 'cache') {
     try {
-      const cache = typeof input.cache === 'string' ? parseIntegerJson(input.cache) as ReceiptCache : input.cache
+      const cache = cacheAddresses(typeof input.cache === 'string' ? parseIntegerJson(input.cache) as ReceiptCache : input.cache)
       return inspect(cache, order, input.tx, true)
     }
     catch { return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' } } }

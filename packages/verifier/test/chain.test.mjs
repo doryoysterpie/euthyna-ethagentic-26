@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { decodeAbiParameters, encodeAbiParameters, parseAbiParameters } from 'viem'
+import { decodeAbiParameters, encodeAbiParameters, getAddress, parseAbiParameters } from 'viem'
 import { stringify } from 'lossless-json'
 import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
@@ -176,6 +176,57 @@ test.each([
   const r = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
   expect(codes(r.stage3)).toEqual([failure])
   expect(r.stage3.status).toBe('FAIL')
+})
+
+// Every address in a receipt cache is read by the one strict reader before the replay: the vault and
+// token the cache names, the receipt's to and from, and each log's address. A bad mixed-case checksum,
+// the zero address or a value that is not an address makes the cache invalid (Stage 3 UNCONFIRMED),
+// through verify and through the CLI; the same address written all upper case replays as CACHED.
+const ZERO_ADDRESS = '0x' + '0'.repeat(40)
+const CACHE_MARKER = 'CACHE-ADDRESS-MARKER-5e1'
+function badChecksum(address) {
+  const c = getAddress(address)
+  const i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch))
+  return c.slice(0, i) + (c[i] === c[i].toLowerCase() ? c[i].toUpperCase() : c[i].toLowerCase()) + c.slice(i + 1)
+}
+const upper = address => '0x' + address.slice(2).toUpperCase()
+function cacheSlots() {
+  return [
+    ['settlementVault', c => c.settlementVault, (c, v) => { c.settlementVault = v }],
+    ['mockUSDC', c => c.mockUSDC, (c, v) => { c.mockUSDC = v }],
+    ['receipt.to', c => c.receipt.to, (c, v) => { c.receipt.to = v }],
+    ['receipt.from', c => c.receipt.from, (c, v) => { c.receipt.from = v }],
+    ...cached.receipt.logs.map((_, i) => ['receipt.logs[' + i + '].address', c => c.receipt.logs[i].address, (c, v) => { c.receipt.logs[i].address = v }]),
+  ]
+}
+const invalidCache = { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' }
+test('a receipt cache with any address slot malformed (bad checksum, zero, not an address) is invalid, through verify and the CLI', async () => {
+  const slots = cacheSlots()
+  expect(cached.receipt.logs.length).toBeGreaterThanOrEqual(2)
+  let cases = 0
+  for (const [slot, get, set] of slots) {
+    for (const [form, value] of [['bad checksum', c => badChecksum(get(c))], ['zero', () => ZERO_ADDRESS], ['marker', () => CACHE_MARKER]]) {
+      const cache = structuredClone(cached)
+      set(cache, value(cache))
+      const r = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
+      expect(r.stage3, slot + ' as ' + form).toEqual(invalidCache)
+      const path = dir + '/bad-cache.json'
+      writeFileSync(path, JSON.stringify(cache))
+      const { status, output } = await cli(...args(), '--cache', path)
+      expect(output.stage3, 'CLI: ' + slot + ' as ' + form).toEqual(invalidCache)
+      expect(status).toBe(1)
+      cases += 1
+    }
+  }
+  expect(cases).toBe(slots.length * 3)
+})
+test('a receipt cache with each address slot written all upper case replays as CACHED', async () => {
+  for (const [slot, get, set] of cacheSlots()) {
+    const cache = structuredClone(cached)
+    set(cache, upper(get(cache)))
+    const r = await verify(manifest, bundle(), { mode: 'cache', tx: node.tx, cache })
+    expect(r.stage3.status, slot).toBe('CACHED')
+  }
 })
 
 test('CLI validates every RPC scheme before loading evidence', () => {
