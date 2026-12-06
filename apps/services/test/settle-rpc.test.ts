@@ -117,6 +117,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
   const held = new Promise<void>((ok) => { release = ok; });
   let answered = false;
   let firstBlock = 0;
+  let deadlineStart: number | undefined;
   const written = Promise.withResolvers<void>();
   const n = await node(() => undefined);
   n.server.removeAllListeners('request');
@@ -140,14 +141,19 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
   });
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 } }),
+      settle({
+        rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 },
+        onDeadlineStart: (startMs) => { deadlineStart = startMs; },
+      }),
       (err: unknown) => err instanceof ChainBehindResult && /^no block at or after the result's completedAt was seen within 1000 ms$/.test(err.message),
     );
-    // The stopwatch starts at the first block read, which settle starts just after its deadline starts,
-    // so it runs at most a few milliseconds behind the deadline; 50 ms covers that.
-    const elapsed = monotonicMs() - firstBlock;
+    // The stopwatch is settle's own deadline start, so the full 1,000 ms is required.
+    const gaveUp = monotonicMs();
+    assert.notEqual(deadlineStart, undefined, 'settle did not report its deadline start');
     assert.notEqual(firstBlock, 0, 'no block was read');
-    assert.ok(elapsed >= 950, `settle gave up ${elapsed} ms after its first block read, before the 1,000 ms deadline`);
+    assert.ok(firstBlock >= deadlineStart!, 'the block read started before the deadline was set');
+    const elapsed = gaveUp - deadlineStart!;
+    assert.ok(elapsed >= 1_000, `settle gave up ${elapsed} ms after its deadline started, before the 1,000 ms deadline`);
     // The read is held until release() below, so settle returned without its answer.
     assert.equal(answered, false, 'the block read was answered before the deadline');
     assert.equal(n.calls.filter((c) => c.method === 'eth_getBlockByNumber').length, 1);
@@ -292,18 +298,27 @@ test('a wall clock that steps 800 ms backward while the hash callback holds the 
   const n = await settlingNode();
   const realNow = Date.now;
   t.after(() => { Date.now = realNow; });
+  let callbacks = 0;
+  let step: number | undefined;
   try {
     await assert.rejects(
       settle({
         rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 },
         onSigned: () => {
+          callbacks++;
+          const before = Date.now();
           Date.now = () => realNow() - 800;
+          step = before - Date.now();
           hold(1_100);
         },
       }),
       (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
     );
     Date.now = realNow;
+    assert.equal(callbacks, 1, 'the hash callback did not run once');
+    // The wall clock read just after the replacement is 800 ms behind the read just before it, less
+    // the few milliseconds between the two reads.
+    assert.ok(step !== undefined && step > 750 && step <= 800, `the wall clock stepped back ${step} ms, not 800 ms`);
     await new Promise((ok) => setTimeout(ok, 500));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {

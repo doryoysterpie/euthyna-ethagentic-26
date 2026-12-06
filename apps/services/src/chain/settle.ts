@@ -200,6 +200,11 @@ export async function settle(args: {
    * so the caller can report it whatever follows; a hash reported this way may never be broadcast.
    */
   onSigned?: (txHash: Hex) => void;
+  /**
+   * Called once with the monotonicMs() reading the deadline is counted from, as the deadline is set,
+   * so a caller can measure any exit against the deadline's own start.
+   */
+  onDeadlineStart?: (startMs: number) => void;
   /** Signs the transaction digest; by default keySigner(relayerKey). Tests supply a stand-in. */
   signDigest?: DigestSigner;
 }): Promise<Settlement> {
@@ -225,7 +230,9 @@ export async function settle(args: {
   // is signed, with nothing awaited between them. The hash is then reported, and the final deadline
   // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
   const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
-  const deadline = monotonicMs() + timeoutMs;
+  const deadlineStart = monotonicMs();
+  const deadline = deadlineStart + timeoutMs;
+  args.onDeadlineStart?.(deadlineStart);
   const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
   const stop = new AbortController();
   let serializedTransaction: Hex;
