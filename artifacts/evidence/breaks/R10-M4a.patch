@@ -1,12 +1,12 @@
-diff --git a/apps/services/src/chain/manifest.ts b/apps/services/src/chain/manifest.ts
-index 6f95f81..4c5b266 100644
---- a/apps/services/src/chain/manifest.ts
-+++ b/apps/services/src/chain/manifest.ts
-@@ -44,7 +44,6 @@ export function pinsOf(pinned: { providers: Readonly<Record<ProviderName, { sign
-  * deploy-local's read-back) comes through here.
+diff --git a/apps/services/src/chain/verifier.ts b/apps/services/src/chain/verifier.ts
+index 8675a52..4f690fb 100644
+--- a/apps/services/src/chain/verifier.ts
++++ b/apps/services/src/chain/verifier.ts
+@@ -34,7 +34,6 @@ export function verifierManifest(value: unknown): Manifest {
+  * every address goes through the one strict reader. src/chain/manifest.ts's parseManifest is this.
   */
- export function parseManifest(raw: unknown): Manifest {
--  if (typeof raw === 'string') parseStrictJson(raw);
-   return verifierManifest(raw);
+ export function strictManifest(value: unknown): Manifest {
+-  if (typeof value === 'string') parseStrictJson(value);
+   return verifierManifest(value);
  }
  

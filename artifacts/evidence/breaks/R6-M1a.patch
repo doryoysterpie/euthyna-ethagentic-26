@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index 47748ea..f61af68 100644
+index 0ea90df..a789057 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
 @@ -29,7 +29,7 @@ const DECIMAL = /^(0|[1-9][0-9]*)$/;
@@ -11,7 +11,7 @@ index 47748ea..f61af68 100644
  }
  
  /** Throws IntegerRangeError unless every integer field of `message` lies in its type's interval. */
-@@ -60,7 +60,7 @@ function parseField(record: string, field: Field, value: unknown): unknown {
+@@ -64,7 +64,7 @@ function parseField(record: string, field: Field, value: unknown): unknown {
      case 'uint256': {
        if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
        const n = BigInt(value);

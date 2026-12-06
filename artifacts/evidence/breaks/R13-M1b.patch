@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/verifier.ts b/apps/services/src/chain/verifier.ts
+index 8675a52..c914212 100644
+--- a/apps/services/src/chain/verifier.ts
++++ b/apps/services/src/chain/verifier.ts
+@@ -64,7 +64,7 @@ export interface LocalStages {
+ 
+ /** verifyctl's Stages 1 and 2 on `bundleText` (the audit bundle's JSON text) and `manifest`. */
+ export async function localStages(manifest: Manifest, bundleText: string): Promise<LocalStages> {
+-  const order = orderContext(requireManifest(manifest, 'localStages'), parseBundle(bundleText));
++  const order = orderContext(manifest, parseBundle(bundleText));
+   return { stage1: await signatures(order), stage2: links(order), winner: order.winner };
+ }
+ 

@@ -1,0 +1,14 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 763dfeb..5b53dee 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -49,7 +49,8 @@ export function hash(value: unknown, path: string): Hex {
+ // (packages/shared/src/address.ts): single case or a valid EIP-55 checksum, and never zero. The
+ // message names the path only.
+ function address(value: unknown, path: string): Address {
+-  return strictAddress(value, path + ': expected address')
++  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw Error(path + ': expected address')
++  return ('0x' + value.slice(2).toLowerCase()) as Address
+ }
+ function integer(value: unknown, path: string): bigint {
+   if (typeof value !== 'bigint' && !(typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))

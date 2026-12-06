@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index cce6be6..9abf9e6 100644
+index 0a4a85b..564d385 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -185,7 +185,7 @@ export async function waitForChainTime(

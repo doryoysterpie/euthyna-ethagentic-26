@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index 47748ea..24b728c 100644
+index 0ea90df..91ee55a 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
-@@ -60,7 +60,7 @@ function parseField(record: string, field: Field, value: unknown): unknown {
+@@ -64,7 +64,7 @@ function parseField(record: string, field: Field, value: unknown): unknown {
      case 'uint256': {
        if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
        const n = BigInt(value);

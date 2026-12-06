@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 0a4a85b..b561f1d 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -70,7 +70,7 @@ export class LocalChecksFailed extends Error {}
+ 
+ /** Runs verifyctl's Stages 1 and 2 on the bundle and the manifest, and throws LocalChecksFailed unless both pass. */
+ export async function requireLocalStages(manifest: Manifest, bundle: WireAuditBundle): Promise<LocalStages> {
+-  const stages = await localStages(requireManifest(manifest, 'requireLocalStages'), JSON.stringify(bundle));
++  const stages = await localStages(manifest, JSON.stringify(bundle));
+   if (!passed(stages)) {
+     const [label, stage] = stages.stage1.status === 'PASS' ? ['Stage 2', stages.stage2] : ['Stage 1', stages.stage1];
+     throw new LocalChecksFailed(`verifyctl ${label} fails: ${stage.failures.map((f) => `${f.code} ${f.subject}`).join(', ')}`);

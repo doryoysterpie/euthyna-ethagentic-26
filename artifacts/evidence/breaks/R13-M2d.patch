@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 0a4a85b..8a1e179 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -51,7 +51,7 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
+     version: '1',
+     chainId: bundle.domain.chainId,
+     // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+-    verifyingContract: strictAddress(bundle.domain.verifyingContract, 'bundle.domain.verifyingContract: expected address'),
++    verifyingContract: (/^0x[0-9a-fA-F]{40}$/.test(bundle.domain.verifyingContract) ? `0x${bundle.domain.verifyingContract.slice(2).toLowerCase()}` : (() => { throw new Error('bundle.domain.verifyingContract: expected address'); })()) as Address,
+   };
+ }
+ 

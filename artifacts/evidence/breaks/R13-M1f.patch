@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 0a4a85b..fa58d54 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -416,7 +416,7 @@ export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): Sett
+ 
+ /** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */
+ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
+-  const m = requireManifest(manifest, 'settlementChecks');
++  const m = manifest;
+   return {
+     settled: facts.settled,
+     anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,

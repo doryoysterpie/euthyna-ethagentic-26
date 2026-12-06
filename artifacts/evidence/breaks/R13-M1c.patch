@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/verifier.ts b/apps/services/src/chain/verifier.ts
+index 8675a52..fc3f8a6 100644
+--- a/apps/services/src/chain/verifier.ts
++++ b/apps/services/src/chain/verifier.ts
+@@ -75,6 +75,6 @@ export function passed(s: LocalStages): boolean {
+ 
+ /** verifyctl's Stage 3 on the settlement transaction `tx`, read through `rpcUrl`, for `bundleText` and `manifest`. */
+ export async function chainStage3(manifest: Manifest, bundleText: string, rpcUrl: string, tx: `0x${string}`): Promise<Stage> {
+-  const order = orderContext(requireManifest(manifest, 'chainStage3'), parseBundle(bundleText));
++  const order = orderContext(manifest, parseBundle(bundleText));
+   return (await chainStage(order, { mode: 'rpc', tx, urls: [rpcUrl] })).stage;
+ }

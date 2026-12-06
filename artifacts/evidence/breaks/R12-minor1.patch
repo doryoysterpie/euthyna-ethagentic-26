@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 21c6b13..c0f0619 100644
+index a903715..1c5e4e7 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
 @@ -233,12 +233,12 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe

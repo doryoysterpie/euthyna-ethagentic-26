@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/outcome.ts b/apps/services/src/buyer/outcome.ts
+index e1fef40..90c983b 100644
+--- a/apps/services/src/buyer/outcome.ts
++++ b/apps/services/src/buyer/outcome.ts
+@@ -88,7 +88,7 @@ export function parseBuyerOutcome(value: unknown): BuyerOutcome {
+   if (d.name !== 'SettlementVault' || d.version !== '1' || typeof d.chainId !== 'number' || !Number.isSafeInteger(d.chainId) || d.chainId <= 0) fail('bundle.domain');
+   // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+   try {
+-    strictAddress(d.verifyingContract, 'bundle.domain.verifyingContract');
++    if (typeof d.verifyingContract !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(d.verifyingContract)) throw new Error();
+   } catch {
+     fail('bundle.domain.verifyingContract');
+   }

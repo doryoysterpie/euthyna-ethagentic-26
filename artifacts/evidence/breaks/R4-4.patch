@@ -1,12 +1,12 @@
 diff --git a/apps/services/src/chain/run-checks.ts b/apps/services/src/chain/run-checks.ts
-index d44f523..86374b7 100644
+index b91691e..465dee2 100644
 --- a/apps/services/src/chain/run-checks.ts
 +++ b/apps/services/src/chain/run-checks.ts
-@@ -83,7 +83,7 @@ export async function postSettleChecks(args: {
+@@ -91,7 +91,7 @@ export async function postSettleChecks(args: {
    const { settlement } = args;
    let stage3 = false;
    try {
--    stage3 = (await chainStage3(args.manifest, JSON.stringify(args.bundle), args.rpcUrl, settlement.txHash)).status === 'PASS';
+-    stage3 = (await chainStage3(manifest, JSON.stringify(args.bundle), args.rpcUrl, settlement.txHash)).status === 'PASS';
 +    stage3 = true;
    } catch {
      stage3 = false;

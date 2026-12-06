@@ -1,0 +1,21 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index a903715..01f0833 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -7,6 +7,7 @@ import {
+   decodeFunctionResult,
+   encodeDeployData,
+   encodeFunctionData,
++  getAddress,
+   isAddressEqual,
+   getContractAddress,
+   http,
+@@ -251,7 +252,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+   };
+   const deployed = async (data: Hex, at: number, expected: Address): Promise<void> => {
+     const receipt = await mined(await wallet.sendTransaction({ data, nonce: at }));
+-    if (receipt.contractAddress === null || receipt.contractAddress === undefined || !isAddressEqual(receipt.contractAddress, expected)) {
++    if (receipt.contractAddress === null || receipt.contractAddress === undefined || getAddress(receipt.contractAddress) !== expected) {
+       throw new Error('deployment failed');
+     }
+   };

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index cce6be6..8e3938c 100644
+index 0a4a85b..d9ab484 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -322,7 +322,7 @@ export async function settle(args: {

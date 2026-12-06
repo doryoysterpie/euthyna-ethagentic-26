@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
+index 0ea90df..946d572 100644
+--- a/apps/services/src/records/wire.ts
++++ b/apps/services/src/records/wire.ts
+@@ -53,7 +53,8 @@ function parseField(record: string, field: Field, value: unknown): unknown {
+     case 'address':
+       // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+       try {
+-        return strictAddress(value, `${where}: not an address`);
++        if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error();
++        return `0x${value.slice(2).toLowerCase()}` as Address;
+       } catch {
+         throw new WireError(`${where}: not an address`);
+       }
