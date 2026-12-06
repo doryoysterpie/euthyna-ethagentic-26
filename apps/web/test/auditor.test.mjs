@@ -80,8 +80,14 @@ test('independent Anvils use distinct ports and rpc.json serves this run', async
   }
 })
 
-test('a rate-limited receipt stays Checking until its retry passes', async () => {
-  const page = await context.newPage()
+test('three rate-limited receipts stay Checking until the fourth read passes', async () => {
+  const retryContext = await browser.newContext({ serviceWorkers: 'block' })
+  logRequests(retryContext, requests)
+  const page = await retryContext.newPage()
+  const receipts = Array.from({ length: 4 }, () => Promise.withResolvers())
+  const start = new Date('2026-01-01T00:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
   const resume = Promise.withResolvers()
   let attempts = 0
   try {
@@ -89,19 +95,29 @@ test('a rate-limited receipt stays Checking until its retry passes', async () =>
       const call = route.request().postDataJSON()
       if (call.method === 'eth_getTransactionReceipt' && call.params[0] === settlements['order1.json']) {
         attempts++
-        if (attempts === 1) return route.fulfill({ status: 429, body: 'Too many requests' })
+        if (attempts <= 3) {
+          await route.fulfill({ status: 429, body: 'Too many requests' })
+          receipts[attempts - 1].resolve()
+          return
+        }
+        receipts[3].resolve()
         await resume.promise
       }
       return route.continue()
     })
     await page.goto(origin + prefix + '/auditor/')
-    await expect.poll(() => attempts, { message: 'the rate-limited receipt must be requested again', timeout: 10000 }).toBeGreaterThan(1)
+    for (const [index, delay] of [1000, 2000, 4000].entries()) {
+      await receipts[index].promise
+      await page.clock.fastForward(delay)
+    }
+    await receipts[3].promise
+    expect(attempts, 'the fourth receipt read must follow three rate limits').toBe(4)
     await expect(page.locator('[data-panel="order1"] [data-stage="3"] .status')).toHaveText('Checking')
     resume.resolve()
     await expect.poll(async () => states(await ready(page, 'order1', 'order1.json'))).toEqual(['PASS', 'PASS', 'PASS'])
   } finally {
     resume.resolve()
-    await page.close()
+    await retryContext.close()
   }
 })
 
