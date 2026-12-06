@@ -8,11 +8,13 @@ import { formatUnits, getAddress, toHex } from 'viem'
 import fc from 'fast-check'
 import { parseManifest, parseBundle, statusLines, verify } from '../dist/src/index.js'
 import { parseIntegerJson } from '../dist/src/json.js'
+import { types } from '../dist/src/input.js'
+import { recordTypes } from '../dist/.build/shared/index.js'
 import { runCli } from '../dist/src/cli.js'
 import { chainStage, rpcClient } from '../dist/src/chain.js'
 import { orderContext, feeReport, links, signatures } from '../dist/src/local.js'
 import { checked } from '../dist/src/report.js'
-import { bundle, codes, manifest, zero } from './fixture.mjs'
+import { bundle, codes, manifest, wire, zero } from './fixture.mjs'
 
 const cached = JSON.parse(readFileSync(new URL('./fixtures/receipt.json', import.meta.url)))
 const order = () => orderContext(manifest, bundle())
@@ -174,6 +176,79 @@ test("every numeric field of a losing quote refuses text its type does not take,
     for (const value of ['two', '0x10', '1.5', ' 5', '05', '', '2', '9']) refuses('requiredFieldCount', value, 'number, not text')
   }
 })
+
+// The bundle's number rule: every integer wider than 32 bits is a canonical decimal string in JSON, since
+// a JSON number loses precision above 2^53, and every uint8 is a JSON number.
+const WIDE = [
+  'mandate.maxFee',
+  'mandate.issuedAt',
+  'mandate.expiry',
+  'alpha.fee',
+  'alpha.quotedAt',
+  'alpha.quoteExpiry',
+  'beta.fee',
+  'beta.quotedAt',
+  'beta.quoteExpiry',
+  'acceptance.agreedFee',
+  'acceptance.acceptedAt',
+  'releaseRequest.requestedAt',
+  'deliveryAck.ackedAt',
+  'releaseReceipt.authorizedAt',
+  'releaseReceipt.releasedAt',
+  'result.invoicedFee',
+  'result.completedAt',
+]
+const WIDE_FIELDS = Object.entries(types).flatMap(([record, type]) =>
+  recordTypes[type].filter(f => f.type === 'uint64' || f.type === 'uint256').map(f => [record, f.name]))
+test('every uint64 and uint256 of the eight signed records is refused as a JSON number, by record, field and reason, and read as a decimal string', () => {
+  expect(WIDE_FIELDS.map(f => f.join('.'))).toEqual(WIDE)
+  for (const [record, field] of WIDE_FIELDS) {
+    const path = record + '.' + field, input = bundle(), message = input.records[record].message, value = message[field]
+    expect(parseBundle(wire(input)).records[record].message[field], path + ' as a decimal string').toBe(value)
+    expect(parseBundle(input).records[record].message[field], path + ' as a bigint in an object').toBe(value)
+    message[field] = 'TOKEN'
+    const source = wire(input)
+    for (const token of [String(value), '0', '-1', '1.5', '1e3', '1e78', '9007199254740993'])
+      expect(() => parseBundle(source.replace('"TOKEN"', token)), path + ' as ' + token).toThrow(path + ': expected decimal string, not a JSON number')
+    for (const text of ['+1', '-1', '01', ' 1', '1 ', '1.0', '1e3', '0x1', ''])
+      expect(() => parseBundle(source.replace('TOKEN', text)), path + ' as text ' + text).toThrow(path + ': expected bigint or decimal string')
+    message[field] = Number(value)
+    expect(() => parseBundle(input), path + ' as a JavaScript number').toThrow(path + ': expected bigint or decimal string')
+  }
+})
+
+test('verdictCode is refused as text, by field and reason, and read as a JSON number', () => {
+  const input = bundle(), result = input.openings.result, code = result.verdictCode
+  expect(parseBundle(wire(input)).openings.result.verdictCode).toBe(code)
+  for (const text of [String(code), '0', '01', '']) {
+    result.verdictCode = text
+    for (const form of [input, wire(input)]) expect(() => parseBundle(form), JSON.stringify(text)).toThrow('verdictCode: expected number, not text')
+  }
+  result.verdictCode = 'TOKEN'
+  const source = wire(input)
+  for (const token of ['1.5', '1e78']) expect(() => parseBundle(source.replace('"TOKEN"', token)), token).toThrow('verdictCode: expected integer number')
+  expect(() => parseBundle(source.replace('"TOKEN"', '256'))).toThrow('verdictCode: integer out of range')
+})
+
+test('verifyctl exits 2 and names the field and the reason for a wide field as a JSON number and for verdictCode as text', () => {
+  const file = path => fileURLToPath(new URL(path, import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), 'verifyctl-')), path = join(dir, 'bundle.json')
+  const source = readFileSync(file('./fixtures/sepolia/order1.json'), 'utf8')
+  const refuses = (change, refusal) => {
+    const changed = JSON.parse(source)
+    change(changed)
+    writeFileSync(path, JSON.stringify(changed))
+    const p = spawnSync(process.execPath, [file('../bin/verifyctl.js'), 'verify', '--manifest', file('./fixtures/sepolia/manifest.json'), '--bundle', path, '--offline'], { encoding: 'utf8' })
+    expect([p.status, p.stdout, p.stderr]).toEqual([2, '', refusal + '\n'])
+  }
+  try {
+    for (const [record, field] of [['mandate', 'maxFee'], ['alpha', 'fee'], ['beta', 'quotedAt'], ['deliveryAck', WIDE_FIELDS.find(f => f[0] === 'deliveryAck')[1]]])
+      refuses(b => { b.records[record].message[field] = Number(b.records[record].message[field]) }, record + '.' + field + ': expected decimal string, not a JSON number')
+    refuses(b => { b.openings.result.verdictCode = String(b.openings.result.verdictCode) }, 'verdictCode: expected number, not text')
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}, 60000)
 
 test('CLI rejects ambiguous modes and missing arguments before reading evidence', async () => {
   const inputs = ['verify', '--manifest', 'm', '--bundle', 'b']

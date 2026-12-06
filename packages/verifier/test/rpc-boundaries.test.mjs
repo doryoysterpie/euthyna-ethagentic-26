@@ -1,13 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { stringify } from 'lossless-json'
 import { decodeFunctionData, toHex } from 'viem'
 import { parseBundle, parseManifest, verify } from '../dist/src/index.js'
 import { vaultAbi } from '../dist/src/abi.js'
 import { rpcClient } from '../dist/src/chain.js'
 import { runCli } from '../dist/src/cli.js'
-import { bundle, codes, manifest, zero } from './fixture.mjs'
+import { bundle, codes, manifest, wire, zero } from './fixture.mjs'
 
 const cache = JSON.parse(readFileSync(new URL('./fixtures/receipt.json', import.meta.url)))
 const tx = cache.receipt.transactionHash
@@ -86,7 +85,7 @@ test('CLI saves the exact live receipt or explains why no cache was written', as
   const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
   try {
     writeFileSync(dir + '/manifest', JSON.stringify(manifest))
-    writeFileSync(dir + '/bundle', stringify(bundle()))
+    writeFileSync(dir + '/bundle', wire(bundle()))
     const args = [
       'verify',
       '--manifest',

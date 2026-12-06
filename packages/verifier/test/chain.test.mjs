@@ -3,12 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { decodeAbiParameters, encodeAbiParameters, getAddress, parseAbiParameters } from 'viem'
-import { stringify } from 'lossless-json'
 import { parseBundle, verify } from '../dist/src/index.js'
 import { hashRecord, outcomeCommit, recordTypes } from '../dist/.build/shared/index.js'
 import { settleFixture, startEmptyAnvil } from './anvil.mjs'
 import { runCli } from '../dist/src/cli.js'
-import { manifest, bundle, fixture, account, codes, zero } from './fixture.mjs'
+import { manifest, bundle, fixture, account, codes, wire, zero } from './fixture.mjs'
 
 let node, dir, cached
 const down = 'http://127.0.0.1:1'
@@ -30,7 +29,7 @@ beforeAll(async () => {
   mkdirSync('.build', { recursive: true })
   dir = mkdtempSync(resolve('.build/chain-'))
   writeFileSync(dir+'/manifest.json', JSON.stringify(manifest))
-  writeFileSync(dir+'/bundle.json', stringify(bundle()))
+  writeFileSync(dir+'/bundle.json', wire(bundle()))
   if (process.env.SETTLEMENT_MUTATION_CACHE) {
     writeFileSync(dir+'/cache.json', readFileSync(process.env.SETTLEMENT_MUTATION_CACHE))
   } else {
@@ -128,9 +127,9 @@ test('preserves a fee above 2^53 through parsing, digest and report', async () =
   acceptance.message.acceptedAt = 9007199254740995n
   const expectedDigest = '0x17f76f35ca4b0ef60879b56ad7ee6ce82fff7f9f192b470c978bc3cb771c5c87'
   acceptance.signature = await account(2).sign({ hash: expectedDigest })
-  const source = stringify(b)
-  expect(source).toContain('"agreedFee":9007199254740993')
-  expect(source).toContain('"acceptedAt":9007199254740995')
+  const source = wire(b)
+  expect(source).toContain('"agreedFee":"9007199254740993"')
+  expect(source).toContain('"acceptedAt":"9007199254740995"')
   const path = dir + '/large-fee.json'
   writeFileSync(path, source)
   const { output } = await cli('verify', '--manifest', dir + '/manifest.json', '--bundle', path, '--offline')

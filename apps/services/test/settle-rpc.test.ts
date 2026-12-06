@@ -509,12 +509,12 @@ test('decodeSettleCalldata refuses a zero address or a nonzero upper byte in any
   assert.ok(fields > 0, 'the envelope holds no address');
 });
 
-// verifyctl's Stages 1 and 2 accept a time given as a JSON number, and the wire reader takes it only as
-// a decimal string: the wire reader's refusal comes before the first request.
-test("a bundle whose winning quote's quotedAt is a JSON number: settle refuses with WireError, and no request of any kind is sent", async () => {
+// A String object is written to JSON as plain text, so verifyctl's Stages 1 and 2 pass, and the wire
+// reader takes only a primitive string: the wire reader's own refusal comes before the first request.
+test("a bundle whose winning quote's quotedAt is a String object: settle refuses with WireError, and no request of any kind is sent", async () => {
   const bad = structuredClone(bundle) as WireAuditBundle;
   const message = bad.records[winningQuoteOf(bundle).name].message as unknown as Record<string, unknown>;
-  message.quotedAt = Number(message.quotedAt);
+  message.quotedAt = new String(message.quotedAt);
   const n = await settlingNode();
   const signer = stubbornSigner(0);
   try {
@@ -580,9 +580,9 @@ test('a losing quote with any numeric field in text its type does not take: sett
   }
 });
 
-// The verifier accepts these three as JSON numbers, and the record reader takes only decimal strings.
-// settle reads both quotes with the record reader, so the losing quote is refused as the winning one is.
-test('a losing quote with its fee, quotedAt or quoteExpiry as a JSON number: settle and winningQuoteOf refuse it with the record reader, and no request of any kind is sent', async () => {
+// Both readers take these three only as decimal strings. settle runs the verifier's parser first, and
+// winningQuoteOf reads both quotes with the record reader, so each refuses the losing quote itself.
+test("a losing quote with its fee, quotedAt or quoteExpiry as a JSON number: settle refuses it in the verifier's parser and winningQuoteOf in the record reader, and no request of any kind is sent", async () => {
   const losing = winningQuoteOf(bundle).name === 'alpha' ? 'beta' : 'alpha';
   const n = await settlingNode();
   const signer = stubbornSigner(0);
@@ -591,12 +591,14 @@ test('a losing quote with its fee, quotedAt or quoteExpiry as a JSON number: set
       const bad = structuredClone(bundle) as WireAuditBundle;
       const message = bad.records[losing].message as unknown as Record<string, unknown>;
       message[field] = Number(message[field]);
-      const refused = (err: unknown) => err instanceof WireError && err.message === `QuoteEnvelope.${field}: not a decimal string`;
-      await requireLocalStages(manifest, bad);
-      assert.throws(() => winningQuoteOf(bad), refused, field);
+      assert.throws(
+        () => winningQuoteOf(bad),
+        (err: unknown) => err instanceof WireError && err.message === `QuoteEnvelope.${field}: not a decimal string`,
+        field,
+      );
       await assert.rejects(
         settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle: bad, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
-        refused,
+        (err: unknown) => err instanceof Error && err.message === `${losing}.${field}: expected decimal string, not a JSON number`,
         field,
       );
       assert.deepEqual(n.calls.map((c) => c.method), [], `a request was sent for ${field}`);

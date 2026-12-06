@@ -5,7 +5,6 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { stringify } from 'lossless-json'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { decodeFunctionData } from 'viem'
@@ -14,6 +13,7 @@ import { parseIntegerJson } from '../dist/src/json.js'
 import { orderContext } from '../dist/src/local.js'
 import { settlementAbi, vaultAbi } from '../dist/src/abi.js'
 import { assertDecoded } from '../scripts/sepolia-check.mjs'
+import { wire } from './fixture.mjs'
 
 const run = promisify(execFile)
 const fixtures = new URL('./fixtures/sepolia/', import.meta.url)
@@ -136,7 +136,7 @@ test('requires the pinned authority failure in the rogue case', () => withEviden
   })
   const bundle = parseBundle(tamper)
   bundle.records.mandate.signature = '0x'
-  await writeFile(target, stringify(bundle))
+  await writeFile(target, wire(bundle))
   await expect(check(dir)).rejects.toMatchObject({
     code: 1, stderr: 'rogue-authority-bundle: expected UNTRUSTED_AUTHORITY, got FAIL/PASS/FAIL\n',
   })
@@ -146,7 +146,7 @@ test('requires both local stages to pass in the tamper case', () => withEvidence
   const sample = 'order1-beta-resigned-tamper.json'
   const bundle = parseBundle(await raw(sample))
   bundle.records.mandate.signature = '0x'
-  await writeFile(join(dir, sample), stringify(bundle))
+  await writeFile(join(dir, sample), wire(bundle))
   await expect(check(dir)).rejects.toMatchObject({
     code: 1, stderr: 'order1-beta-resigned-tamper: expected ANCHOR_HASH_MISMATCH, got FAIL/PASS/FAIL\n',
   })

@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest'
 import fc from 'fast-check'
-import { stringify } from 'lossless-json'
 import { parseBundle, parseManifest } from '../dist/src/index.js'
 import { types } from '../dist/src/input.js'
 import { hashRecord, recordTypes, UINT_MAX } from '../dist/.build/shared/index.js'
-import { bundle, manifest } from './fixture.mjs'
+import { bundle, manifest, wire } from './fixture.mjs'
 
 const schemas = [
   { make: bundle, parse: parseBundle },
@@ -20,8 +19,10 @@ const at = (input, path) => path.reduce((parent, key) => parent[key], input)
 // One more than the largest value a field of `type` may hold: the shared bounds table for a signed
 // record's field (a uint64 is a time, 0..2^63 - 1), the full width for any other unsigned field.
 const bound = (type, bits) => (type in UINT_MAX ? UINT_MAX[type] : (1n << BigInt(bits)) - 1n) + 1n
-// A signed record's uint8 is read only as a number, as the services' record reader reads it.
-const refusesText = (path, type) => type === 'uint8' && path[0] === 'records'
+// The bundle's number rule: a uint8 is read only as a number, and a signed record's uint64 or uint256
+// only as a decimal string in JSON text. The manifest's integers take either form.
+const refusesText = (path, type) => type === 'uint8' && ['records', 'openings'].includes(path[0])
+const refusesJsonNumber = (path, type) => ['uint64', 'uint256'].includes(type) && path[0] === 'records'
 function fieldType(path, value) {
   const key = path.at(-1)
   if (path.length === 4 && path[0] === 'records' && path[2] === 'message')
@@ -125,9 +126,9 @@ test('wire inputs round-trip with all eight digests unchanged', () => {
       const input = bundle()
       input.records.alpha.message.fee = fee
       input.decisionRationale = rationale
-      const result = parseBundle(stringify(input))
+      const result = parseBundle(wire(input))
       expect(result).toEqual(input)
-      expect(parseManifest(stringify(manifest))).toEqual(manifest)
+      expect(parseManifest(wire(manifest))).toEqual(manifest)
       for (const [key, type] of Object.entries(types)) {
         expect(hashRecord(result.domain, type, result.records[key].message)).toBe(
           hashRecord(input.domain, type, input.records[key].message),
@@ -168,13 +169,10 @@ test('parser errors name the object, key or scalar that violates the schema', ()
         if (path[0] === 'records') scalar = path[1] + '.' + key
         if (path[0] === 'openings') scalar = ['alpha', 'beta'].includes(path[1]) ? path.join('.') : key
         obj[key] = null
-        invalid(
-          parse,
-          input,
-          scalar +
-            ': expected ' +
-            (type.startsWith('uint') ? 'bigint or decimal string, or pass the original JSON text' : type),
-        )
+        const integer = refusesText(path, type)
+          ? 'integer number'
+          : 'bigint or decimal string, or pass the original JSON text'
+        invalid(parse, input, scalar + ': expected ' + (type.startsWith('uint') ? integer : type))
         if (type.startsWith('uint')) {
           obj[key] = -1n
           invalid(parse, input, scalar + ': integer out of range')
@@ -212,13 +210,13 @@ test('unsigned tokens reject signs, padding, radix prefixes and fractional wire 
         const bits = Number(type.slice(4)),
           limit = bound(type, bits)
         obj[key] = 'UNSIGNED_TOKEN'
-        const wire = stringify(item)
-        for (const token of ['-1', '0.125', String(limit)]) {
-          expect(() => parse(wire.replace('"UNSIGNED_TOKEN"', token))).toThrow()
-        }
-        expect(BigInt(at(parse(wire.replace('"UNSIGNED_TOKEN"', String(limit - 1n))), path)[key])).toBe(
-          limit - 1n,
-        )
+        const source = wire(item),
+          max = String(limit - 1n),
+          text = refusesJsonNumber(path, type)
+        const read = (token) => parse(source.replace('"UNSIGNED_TOKEN"', token))
+        for (const token of ['-1', '0.125', String(limit)]) expect(() => read(token)).toThrow()
+        if (text) expect(() => read(max)).toThrow('expected decimal string, not a JSON number')
+        expect(BigInt(at(read(text ? '"' + max + '"' : max), path)[key])).toBe(limit - 1n)
         obj[key] = value
       }
   }

@@ -71,6 +71,8 @@ Each stage prints its number, status and any failing subjects. `PASS` means its 
 
 Verify exits 0 when all three stages pass, 1 for any other report and 2 on input or execution errors. Fee base units are exact decimal strings.
 
+In a bundle's JSON, every fee and time (`uint256` and `uint64`) is a decimal string with no sign, space or leading zero, because a JSON number loses precision above 2^53. `requiredFieldCount` and `verdictCode` (`uint8`) are JSON numbers. The other form is refused with exit code 2, and the error names the field and the reason.
+
 | Failure code | Meaning |
 | --- | --- |
 | WRONG_DOMAIN | The chain ID or verifying contract differs from the manifest. |
