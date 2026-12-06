@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TESTED_SHA: 69ff7121d5f398b5b87544cfef40ac3fdf013b69
+  TESTED_SHA: f997983d13378d882cac385a02d61afadc936ed1
   SHARDS: "20"
   # apply-breaks.ts reads vitest's summary line, which vitest colours on a runner unless this is set.
   NO_COLOR: "1"
@@ -158,7 +158,6 @@ jobs:
           test -z "$(docker volume ls -q --filter label=com.docker.compose.project=euthyna)"
 
   breaks:
-    if: false # this run is the suites and docker only
     name: breaks (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -254,7 +253,7 @@ jobs:
 
   totals:
     needs: breaks
-    if: false # this run is the suites and docker only
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
