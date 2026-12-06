@@ -1,4 +1,4 @@
-import { checkEvidencePrivacy, LocalIdentifierError, scrubOutput } from './evidence-privacy.ts';
+import { checkArtifactPrivacy, checkEvidencePrivacy, LocalIdentifierError, scrubOutput } from './evidence-privacy.ts';
 import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
 // Freezes the evidence directory from a finished acceptance run on a local Anvil chain:
 //
@@ -11,9 +11,10 @@ import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledName
 // optional file absent from a local run is listed under `missing` with the reason. A later run on
 // another network refills the same names and writes its own network into INDEX.json.
 
+import { checkReplayArchive } from './replay-archive.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, statSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, statSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { recordTypes, type RecordName } from '@euthyna/shared';
@@ -180,6 +181,14 @@ function publish(): void {
     const lock = to + '.publish-lock';
     mkdirSync(lock);
     try {
+      const replay = join(to, 'breaks');
+      if (to === join(repoRoot, 'artifacts', 'evidence') || lstatSync(replay, { throwIfNoEntry: false })) {
+        checkReplayArchive(replay);
+        const copy = join(staged, 'breaks');
+        cpSync(replay, copy, { recursive: true });
+        checkReplayArchive(copy);
+        checkArtifactPrivacy(copy);
+      }
       if (existsSync(to)) renameSync(to, previous);
       try {
         renameSync(staged, to);

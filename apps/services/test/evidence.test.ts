@@ -1,4 +1,5 @@
-import { checkEvidencePrivacy } from '../scripts/evidence-privacy.ts';
+import { checkReplayArchive } from '../scripts/replay-archive.ts';
+import { checkArtifactPrivacy, checkEvidencePrivacy } from '../scripts/evidence-privacy.ts';
 // Rechecks the frozen evidence in artifacts/evidence/ against its INDEX.json: every listed file
 // exists and has the listed SHA-256, every file in the directory is listed once, every entry names
 // the index's network and chain, and no file listed as missing is present.
@@ -34,7 +35,7 @@ test('every file listed in INDEX.json exists and has its listed SHA-256', () => 
 test('every file in the evidence directory is listed once, and no file listed as missing is present', () => {
   const listed = index.files.map((e) => e.file);
   assert.equal(new Set(listed).size, listed.length, 'a file is listed twice');
-  const present = readdirSync(DIR).filter((f) => f !== 'INDEX.json').sort();
+  const present = readdirSync(DIR).filter((f) => f !== 'INDEX.json' && f !== 'breaks').sort();
   assert.deepEqual(present, [...listed].sort());
   for (const m of index.missing) {
     assert.ok(!existsSync(join(DIR, m.file)), `${m.file} is listed as missing but present`);
@@ -62,5 +63,8 @@ test('the index contains all required files and only the allowed missing entries
 });
 
 test('frozen payloads and indexes contain no local identifiers', () => {
+  const artifacts = join(import.meta.dirname, '../../..', 'artifacts');
+  checkReplayArchive(join(artifacts, 'evidence', 'breaks'));
+  checkArtifactPrivacy(artifacts);
   checkEvidencePrivacy(DIR);
 });

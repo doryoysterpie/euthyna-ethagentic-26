@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, hostname as machineHostname, userInfo } from 'node:os';
 import { join } from 'node:path';
+import { checkReplayArchive } from './replay-archive.ts';
 
 const rules: Record<'home' | 'email' | 'hostname' | 'refusal', string> = JSON.parse(
   readFileSync(new URL('../../../scripts/privacy-rules.json', import.meta.url), 'utf8'),
@@ -39,14 +40,22 @@ export function scrubOutput(text: string, repository: string): string {
   return text;
 }
 
+export function checkArtifactPrivacy(directory: string): void {
+  inspectPrivacy(directory, false);
+}
+
 export function checkEvidencePrivacy(directory: string): void {
+  inspectPrivacy(directory, true);
+}
+
+function inspectPrivacy(directory: string, frozen: boolean): void {
   const username = userInfo().username;
   const host = machineHostname().toLowerCase();
   const check = (text: string) => {
     const plain = normalized(text);
     const tokens = plain.toLowerCase().split(/[^a-z0-9_.-]+/);
     const localPath = /(?:^|[\s"'=(,:])(?:[a-z]:\/+|\/(?!\/)[^\s"'/?#]+\/[^\s"'?#]+)/im;
-    if (localPath.test(plain) || tokens.includes(host) || home.test(plain) || plain.includes(username) || (plain.toLowerCase().includes('.local') && hostname.test(plain)) ||
+    if ((frozen && localPath.test(plain)) || tokens.includes(host) || home.test(plain) || plain.includes(username) || (plain.toLowerCase().includes('.local') && hostname.test(plain)) ||
         (plain.includes('@') && Array.from(plain.matchAll(email)).some(([address]) => !refusal.test(address.replace(/^['`]+/, ''))))) {
       throw new LocalIdentifierError();
     }
@@ -58,7 +67,13 @@ export function checkEvidencePrivacy(directory: string): void {
     } else if (stat.isDirectory()) {
       for (const name of readdirSync(path)) {
         check(name);
-        visit(join(path, name));
+        const entry = join(path, name);
+        if (frozen && path === directory && name === 'breaks') {
+          checkReplayArchive(entry);
+          checkArtifactPrivacy(entry);
+        } else {
+          visit(entry);
+        }
       }
     } else {
       throw new Error('unexpected file type in frozen evidence');
