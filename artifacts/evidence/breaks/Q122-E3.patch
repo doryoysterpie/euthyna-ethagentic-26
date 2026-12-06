@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 6e0b2808..3cb0433f 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -75,7 +75,7 @@ export function smallUint(value: unknown, type: 'uint8' | 'chainId', path: strin
+ // since JSON numbers lose precision above 2^53, and a uint8 is a JSON number; each refuses the other
+ // form. An object built in memory is not JSON: its wide integers may be bigints.
+ function wideUint(value: unknown, type: 'uint64' | 'uint256', path: string, fromJson: boolean): bigint {
+-  if (fromJson && (typeof value === 'bigint' || typeof value === 'number'))
++  if (fromJson && typeof value === 'number')
+     throw Error(path + ': expected decimal string, not a JSON number')
+   return uint(value, type, path)
+ }

@@ -1,9 +1,9 @@
 diff --git a/packages/verifier/src/json.ts b/packages/verifier/src/json.ts
-index ceb98165..346c6ae7 100644
+index 3f2a2727..c38dc12f 100644
 --- a/packages/verifier/src/json.ts
 +++ b/packages/verifier/src/json.ts
-@@ -23,7 +23,7 @@ export function parseIntegerJson(source: string): unknown {
-     return parse(source, null, { parseNumber: integerToken })
+@@ -40,7 +40,7 @@ function read(source: string, parseNumber: (token: string) => unknown): unknown
+     return parse(source, null, { parseNumber })
    } catch (error) {
      const message = error instanceof Error ? error.message : ''
 -    if (OWN_MESSAGES.has(message)) throw error

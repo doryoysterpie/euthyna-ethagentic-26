@@ -1,14 +1,14 @@
 diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
-index 94cceeb2..b6d2603d 100644
+index 6e0b2808..c101130e 100644
 --- a/packages/verifier/src/input.ts
 +++ b/packages/verifier/src/input.ts
 @@ -1,4 +1,4 @@
 -import { bytesToHex, type Address, type Hex } from 'viem'
 +import { bytesToHex, getAddress, type Address, type Hex } from 'viem'
  import { invoiceFields, recordTypes, strictAddress, withinUint, type AuditBundle, type BoundedUint, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
- import { parseIntegerJson } from './json.js'
+ import { parseBundleJson, parseIntegerJson } from './json.js'
  
-@@ -75,19 +75,23 @@ function names(value: unknown, path: string): FieldName[] {
+@@ -88,19 +88,23 @@ function names(value: unknown, path: string): FieldName[] {
    if (!Array.isArray(value) || !value.every(name => invoiceFields.includes(name))) throw Error(path + ': invalid field names')
    return value
  }
@@ -36,4 +36,4 @@ index 94cceeb2..b6d2603d 100644
 +    buyerAgent: earlierAddress(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
    }
  }
- function parseRecord<K extends RecordKey>(key: K, value: unknown) {
+ function parseRecord<K extends RecordKey>(key: K, value: unknown, fromJson: boolean) {

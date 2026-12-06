@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 6e0b2808..68cce304 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -140,7 +140,7 @@ export function parseBundle(value: unknown): Bundle {
+     openings: {
+       mandate: { allowedNames: names(m.allowedNames, 'allowedNames'), mandatePolicySalt: hash(m.mandatePolicySalt, 'mandatePolicySalt') },
+       alpha: quoteOpening(o.alpha,'openings.alpha'), beta: quoteOpening(o.beta,'openings.beta'),
+-      result: { verdictCode: count(res.verdictCode, 'verdictCode'), resultOutcomeSalt: hash(res.resultOutcomeSalt, 'resultOutcomeSalt') },
++      result: { verdictCode: smallUint(res.verdictCode, 'uint8', 'verdictCode'), resultOutcomeSalt: hash(res.resultOutcomeSalt, 'resultOutcomeSalt') },
+     },
+     decisionRationale: text(b.decisionRationale, 'decisionRationale'),
+   }

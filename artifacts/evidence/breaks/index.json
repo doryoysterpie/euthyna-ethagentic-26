@@ -1,12 +1,12 @@
 {
- "head": "03f39c8b63ad89895f15a37d1844614683b5a135",
+ "head": "62469c69265379bd9a3f284a00ae46e298bb5850",
  "cwd": "apps/services",
  "breaks": [
   {
    "id": "R6-M1a",
    "label": "the record codec bounds uint64 at 2^64 - 1",
    "patch": "R6-M1a.patch",
-   "commit": "e61863e19c9ecd4ecb2d6d7f06cc4733ce55cdcc",
+   "commit": "ac18a19232c57eb7ad7d94217aae0dd14ad77056",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -22,7 +22,7 @@
    "id": "R6-M1d",
    "label": "the record codec bounds uint64 at 2^64 - 1, run against the buyer's end-of-range tests",
    "patch": "R6-M1d.patch",
-   "commit": "4665152a0fb673850a25e21406c45c7e8cd69f96",
+   "commit": "a795e365902e7da2d8e65ef0e6267f85dfedef24",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -37,7 +37,7 @@
    "id": "R6-M1b",
    "label": "the bank does not check the expiry before signing",
    "patch": "R6-M1b.patch",
-   "commit": "0a8ebd466e9f71966d36cf3e6ec8cdbee0402984",
+   "commit": "3f90dfb1ffbc402bff613bc2096878919e7d3a97",
    "files": [
     "apps/services/src/vault/orders.ts"
    ],
@@ -51,7 +51,7 @@
    "id": "R6-M1c",
    "label": "the providers do not check the quote expiry before signing",
    "patch": "R6-M1c.patch",
-   "commit": "498349ebe512c70bb06c4fd39622b3a99d5d1794",
+   "commit": "a52491110c7078aadb3bb9167e164fade2641ad5",
    "files": [
     "apps/services/src/provider/parsers.ts"
    ],
@@ -65,7 +65,7 @@
    "id": "R6-M2a",
    "label": "preparation raced against a deadline 2,000 ms later",
    "patch": "R6-M2a.patch",
-   "commit": "427f2b443450c016bd306386dc803715021a3cdb",
+   "commit": "884002d2122fecc1aa31388a312427371e4b6185",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -81,7 +81,7 @@
    "id": "R6-M5a",
    "label": "the verifier's JSON reader passes the parser's message through",
    "patch": "R6-M5a.patch",
-   "commit": "aa443999d8ad7ca03906b42ef2c1d73531ec4c9d",
+   "commit": "a64bafbc4ed22bbfc3701522e7c429e42ed96a48",
    "files": [
     "packages/verifier/src/json.ts"
    ],
@@ -95,7 +95,7 @@
    "id": "R6-M5b",
    "label": "the record parser names unknown keys",
    "patch": "R6-M5b.patch",
-   "commit": "2f1cb93ae83afcb6f0b4e1e89e4b2d3b07762c5f",
+   "commit": "2785ce7e4689ccb85be4a63e2b475b274304bd4b",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -110,7 +110,7 @@
    "id": "R6-M5c",
    "label": "the invoice parser names unknown keys",
    "patch": "R6-M5c.patch",
-   "commit": "43199d58d8e7f3db743e052bfdcb1d086f5dc09e",
+   "commit": "bfd70c9c7ef435e2abbcd1c169a5a54bd6e677af",
    "files": [
     "apps/services/src/vault/orders.ts"
    ],
@@ -124,7 +124,7 @@
    "id": "R6-M6a",
    "label": "the launcher does not run the deployment check",
    "patch": "R6-M6a.patch",
-   "commit": "430279003da8c0c8f34048204cdbec91fdab0ea3",
+   "commit": "3371e417a3078bf5878721963f57d2b4bb1c9fac",
    "files": [
     "docker/up.sh"
    ],
@@ -138,7 +138,7 @@
    "id": "R6-M6b",
    "label": "the deployment check does not compare chain.env with the manifest",
    "patch": "R6-M6b.patch",
-   "commit": "6c1a730703a8462e3517f09a528d04af1573a56f",
+   "commit": "c900dcd20f7542031c7b6e88dcd0b335f6ddb882",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -152,7 +152,7 @@
    "id": "R6-M6c",
    "label": "the services default the chain ID to 31337",
    "patch": "R6-M6c.patch",
-   "commit": "73526ef0904b3fe2707e22187062aec83f69296a",
+   "commit": "f7d1a55074b6a9919597b3273eaafcf5d9a65bda",
    "files": [
     "apps/services/src/config.ts"
    ],
@@ -166,7 +166,7 @@
    "id": "R6-M6d",
    "label": "Compose loads a fallback domain file and treats chain.env as optional",
    "patch": "R6-M6d.patch",
-   "commit": "68f081f3bfbcda71a64a7fed0813ac051ab84947",
+   "commit": "6da8e0a542df2cb387b04454f9bcc792019a973c",
    "files": [
     "docker-compose.yml"
    ],
@@ -181,7 +181,7 @@
    "id": "R6-minor2a",
    "label": "the wait never starts its block read",
    "patch": "R6-minor2a.patch",
-   "commit": "d720be4f419aa945854bee54f3968f380329f5d1",
+   "commit": "5c12c571e4b442de87fb4d9819d0b881d97b63b4",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -195,7 +195,7 @@
    "id": "R6-minor3a",
    "label": "the buyer signs without checking requestedAt",
    "patch": "R6-minor3a.patch",
-   "commit": "cfce6f0c1b731c51405c1b73631518d946463252",
+   "commit": "9bc93beda0c794688d53a0b632e838db951e9f26",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -209,7 +209,7 @@
    "id": "R6-minor3b",
    "label": "the buyer signs without checking acceptedAt",
    "patch": "R6-minor3b.patch",
-   "commit": "b09504013c53b0806dfad79f4171b61523c47529",
+   "commit": "e0dafa6a3365a6a88ef8e7280cd66efedc011799",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -223,7 +223,7 @@
    "id": "R6-minor4a",
    "label": "a refused reservation is not reported as a decision",
    "patch": "R6-minor4a.patch",
-   "commit": "c6d3e0a6b91740b30bf2fc0d61058917e17d9845",
+   "commit": "87a21a1bbf99196b7b9bce35e45146a8342565d9",
    "files": [
     "apps/services/src/vault/release.ts"
    ],
@@ -237,7 +237,7 @@
    "id": "R6-minor4c",
    "label": "settle calls the node again after the held read is answered",
    "patch": "R6-minor4c.patch",
-   "commit": "8250211a2dbfa325ca045048611ecc836cb5f5d5",
+   "commit": "d121f3a0145e10a6a55bd94d3523c4cf1dc48a62",
    "files": [
     "apps/services/test/settle-rpc.test.ts"
    ],
@@ -252,7 +252,7 @@
    "id": "R6-minor4d",
    "label": "the wait sleeps a whole poll interval",
    "patch": "R6-minor4d.patch",
-   "commit": "e0f36be49e7a527f559c556a42e8e2ee01927491",
+   "commit": "0c6689c1264d0e8774c21bdf3b4a5139aaeeb1ee",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -266,7 +266,7 @@
    "id": "R6-minor4f",
    "label": "the concurrency world keeps a 1 ms exchange timeout",
    "patch": "R6-minor4f.patch",
-   "commit": "54512d639e63e2f04de71be3dd0beee2c8d19efd",
+   "commit": "00b441cb73a478dbee738df72b9d3c3fb6126224",
    "files": [
     "apps/services/test/release-concurrency.test.ts"
    ],
@@ -280,7 +280,7 @@
    "id": "R6-I",
    "label": "the scan runs the image the service tag names",
    "patch": "R6-I.patch",
-   "commit": "3a115f4aaa0322aa7324a0bcbbe01882a8c736d0",
+   "commit": "cd750f7d5ccab70a1d8fbef7e1c76cc8ba8dda30",
    "files": [
     "docker/check-isolation.sh"
    ],
@@ -294,7 +294,7 @@
    "id": "R5-M1b",
    "label": "no read-back of the directory listing",
    "patch": "R5-M1b.patch",
-   "commit": "c71f16ddee80cc9f545f273c0311d0bf55a4da53",
+   "commit": "12f0f4575bec6039b7cc48e5bebbdb51a892eaa6",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -308,7 +308,7 @@
    "id": "R5-M2",
    "label": "no read-back of file text and check",
    "patch": "R5-M2.patch",
-   "commit": "a6d3123d49f75e7d07f41b333446cb35c179e569",
+   "commit": "482d6a7302c9c90032e5fed31bde5f5f6368dbac",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -322,7 +322,7 @@
    "id": "R5-M2b",
    "label": "manifest read back but not compared",
    "patch": "R5-M2b.patch",
-   "commit": "4460401f4b093fc96eda5f2ea3c41481b5254c28",
+   "commit": "4d5fe0c7acabd45f696e0894611013f0288d0868",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -336,7 +336,7 @@
    "id": "R5-C2",
    "label": "Compose reads docker/chain.env for buyer-agent",
    "patch": "R5-C2.patch",
-   "commit": "dfc7442249b0692c205c7bdcc3909e823d8c3e54",
+   "commit": "ede1d6fa0ccd6e943f627df145b17bbe99cac51f",
    "files": [
     "docker-compose.yml"
    ],
@@ -351,7 +351,7 @@
    "id": "R5-S4",
    "label": "the hash is not reported before the broadcast",
    "patch": "R5-S4.patch",
-   "commit": "7ab1628fd51e8ec9eabb497e320a76b95e168a6a",
+   "commit": "9f2432347556d6068c98c2361045e5e899d7a162",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -366,7 +366,7 @@
    "id": "R5-R1",
    "label": "run-order prints no hash at signing",
    "patch": "R5-R1.patch",
-   "commit": "36028721c6c53d4e14121a9d12fdb18824248004",
+   "commit": "be1adea4c3227e4206f6ed04737d64f073a602ea",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -381,7 +381,7 @@
    "id": "R5-R2",
    "label": "run-order keeps a default manifest path",
    "patch": "R5-R2.patch",
-   "commit": "f965b9abaf183d3c8af025e69c9409543f4ee637",
+   "commit": "38f832d2bc72409708720b04f2575fc178670da0",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -396,7 +396,7 @@
    "id": "R5-T3",
    "label": "the acceptance time is not checked before signing",
    "patch": "R5-T3.patch",
-   "commit": "ce35c63c5abd752a65a926fcef330f9d786019fe",
+   "commit": "154376b0e778cd2ce4f67d98175cc7b252b944ac",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -411,7 +411,7 @@
    "id": "R5-T4",
    "label": "the request time is not checked before signing",
    "patch": "R5-T4.patch",
-   "commit": "5a8bf260a2b9990dbcc5a472e2a61ea7631d30f6",
+   "commit": "f98799e4a383e36cfa7b8f97b45bc19b14ed2d72",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -426,7 +426,7 @@
    "id": "R5-J1",
    "label": "the strict pass keeps no member names",
    "patch": "R5-J1.patch",
-   "commit": "9cca6da24e0137f132aea8d9fbcdc78d33637690",
+   "commit": "76fcd791310b025ac4503a4683a9ab297d0e2b0e",
    "files": [
     "apps/services/src/chain/strict-json.ts"
    ],
@@ -441,7 +441,7 @@
    "id": "R5-J3",
    "label": "run-order does not run the strict pass",
    "patch": "R5-J3.patch",
-   "commit": "c00c5aa4d8be22f293d0edaf4428e880e358223e",
+   "commit": "b0aef4567ce1fb237c212b3da4378bc72b9280d7",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -456,7 +456,7 @@
    "id": "R5-B1",
    "label": "bankctl forwards the JSON parser's message for standard input",
    "patch": "R5-B1.patch",
-   "commit": "3c672ad6c4b2d77b63437aed3a53e5ed92add8a3",
+   "commit": "3a2737bce653771b71313e61e7327a4a0adfd384",
    "files": [
     "apps/services/src/vault/bankctl.ts"
    ],
@@ -470,7 +470,7 @@
    "id": "R5-B2",
    "label": "bankctl forwards the JSON parser's message for the policy file",
    "patch": "R5-B2.patch",
-   "commit": "1a629cfa4e41be91b29bd4e3f689a1a631f08181",
+   "commit": "bb5044be6bf0495f96341ff7743ea24aed8ceda9",
    "files": [
     "apps/services/src/vault/bankctl.ts"
    ],
@@ -484,7 +484,7 @@
    "id": "R5-L1",
    "label": "the old offsets, with the child starting 6 s after the test read the time",
    "patch": "R5-L1.patch",
-   "commit": "038cec3ad5507eeeb7581a100df416d993beba0b",
+   "commit": "07c42db77ea126b3555b9ccc0c465df1ba06aeda",
    "files": [
     "apps/services/test/numeric-bounds.test.ts"
    ],
@@ -499,7 +499,7 @@
    "id": "R5-L2a",
    "label": "a provider answering in 400 ms, the later release through the 300 ms client (the old test)",
    "patch": "R5-L2a.patch",
-   "commit": "0dc63958f78e83af95d494c5b1b871fdcffb4a8f",
+   "commit": "ce7dd4565deac7a30f2733380a5bafdcbc977514",
    "files": [
     "apps/services/test/release-exchange-deadline.test.ts"
    ],
@@ -513,7 +513,7 @@
    "id": "R5-L2b",
    "label": "a provider answering in 400 ms, the later release through its own client (control)",
    "patch": "R5-L2b.patch",
-   "commit": "ec02632946cc86729e9201327b3435b379180b43",
+   "commit": "99699da1964ea2460fe06dcc2f2fc3eb23f1b203",
    "files": [
     "apps/services/test/release-exchange-deadline.test.ts"
    ],
@@ -529,7 +529,7 @@
    "id": "R5-D1",
    "label": "the README names docker/chain.env",
    "patch": "R5-D1.patch",
-   "commit": "3e63d8267bcc28220204398b785495df9ebfbb2a",
+   "commit": "f0eba0cd558ceb070fb98bb7401d7b64fdfbfe08",
    "files": [
     "README.md"
    ],
@@ -544,7 +544,7 @@
    "id": "R5-D2",
    "label": "the order runner sentence on the mount line",
    "patch": "R5-D2.patch",
-   "commit": "a3a052c06d1d4768d9bf49a16aca110f85cce879",
+   "commit": "7a378ac2ea9b80a92c4e230b8bfc1bd6044462eb",
    "files": [
     "README.md"
    ],
@@ -559,7 +559,7 @@
    "id": "R5-W1",
    "label": "the wait awaits the block answer without racing the deadline",
    "patch": "R5-W1.patch",
-   "commit": "9bf6081aef9ad9f540541acb59d25225b97760cc",
+   "commit": "c6a6bfeb971bf3889af2caabff00155786e0a4be",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -573,7 +573,7 @@
    "id": "C1a",
    "label": "a file written half and reported whole",
    "patch": "C1a.patch",
-   "commit": "0ad416e809b3f211c2e27c43f70827185cb40063",
+   "commit": "9c19373c222e1892d2527d070383ccf72b9bdc0c",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -587,7 +587,7 @@
    "id": "C1b",
    "label": "a write of 0 bytes counted as progress",
    "patch": "C1b.patch",
-   "commit": "03fa14c8942153af8f3883092a9ebc0fb66278e1",
+   "commit": "7ab7d4b68c451293f86b679a43c35a4ef03e0596",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -601,7 +601,7 @@
    "id": "C4",
    "label": "the publisher never reports its flushed step",
    "patch": "C4.patch",
-   "commit": "c767bb0d692d6edf36eb1cbe3ff97bd5e1b7fced",
+   "commit": "ef2e46f4c51e2dde643a6976d15f767fd835de70",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -615,7 +615,7 @@
    "id": "C5",
    "label": "set-policy writes before it checks the policy",
    "patch": "C5.patch",
-   "commit": "3ae6ab18b64b7267f55c414abec1396bdb44cfc9",
+   "commit": "f78f10eaee830e99ab79eb11bfa67f1d5935b2a4",
    "files": [
     "apps/services/src/vault/bankctl.ts"
    ],
@@ -629,7 +629,7 @@
    "id": "R4-1",
    "label": "container answers not read with verifyctl's reader",
    "patch": "R4-1.patch",
-   "commit": "43d7cfbec3241268125c28fe1a4f417c61241975",
+   "commit": "924317868d2f832f611973e4990e5d34c63ac968",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -643,7 +643,7 @@
    "id": "R4-2",
    "label": "a result completed after the mandate's expiry accepted",
    "patch": "R4-2.patch",
-   "commit": "53f73baac19751f9315d664d6e5d6bd3553e74a5",
+   "commit": "60f20fd5c27f234c1ed9686062f30af0df0237be",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -657,7 +657,7 @@
    "id": "R4-4",
    "label": "the post-settle checks without verifyctl's Stage 3",
    "patch": "R4-4.patch",
-   "commit": "ab6e6bc21236bd369e3bc6f3092f6e815f525b99",
+   "commit": "6d5f3f0996452db9482f7f09ecccbdf9b1a73655",
    "files": [
     "apps/services/src/chain/run-checks.ts"
    ],
@@ -671,7 +671,7 @@
    "id": "R4-6",
    "label": "the relayer does not bound the latest block by the mandate's expiry",
    "patch": "R4-6.patch",
-   "commit": "2669518771266f76cb7e792080cf301e32762f2a",
+   "commit": "e87768c9014d6e86041576d76ca33e52f526d73c",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -685,7 +685,7 @@
    "id": "R4-7",
    "label": "new test, both quotes above the mandate's maximum fee (no SETTLEABLE outcome)",
    "patch": "R4-7.patch",
-   "commit": "2240346d783da588d6c57633cb3d01c993d365fd",
+   "commit": "4224cc0a0f671c4e358391f13a91b9fed3730275",
    "files": [
     "apps/services/test/buyer-flow-checks.test.ts"
    ],
@@ -700,7 +700,7 @@
    "id": "R4-8",
    "label": "line item leaves give no needle (key-label test)",
    "patch": "R4-8.patch",
-   "commit": "8ca5095b64b2ae6c0f384e7b98bce81f43341cd5",
+   "commit": "ab92aa1ed1e8364ea8aa194ad1083bf375c65880",
    "files": [
     "apps/services/src/chain/leak.ts"
    ],
@@ -715,7 +715,7 @@
    "id": "R4-9a",
    "label": "preparation not raced (scaled 2,600 ms test)",
    "patch": "R4-9a.patch",
-   "commit": "11c02be0480a3f4dff32eec9db2dad6f26ba6b3e",
+   "commit": "61d8a4b4dcbd0ef06403a39a8104b1783ff3fb87",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -729,7 +729,7 @@
    "id": "R5-V1",
    "label": "the verifier names an unknown key by its name",
    "patch": "R5-V1.patch",
-   "commit": "f4a6f271216392cc5645b1861ae5523c04d30f13",
+   "commit": "10095960d44a61a1a6c7fd2828d0b376271a6763",
    "files": [
     "packages/verifier/src/input.ts"
    ],
@@ -743,7 +743,7 @@
    "id": "R6-M2b",
    "label": "preparation raced against a deadline 2,000 ms later, and no pre-sign check",
    "patch": "R6-M2b.patch",
-   "commit": "c1161c52e0b494b75246a6c2513db9b296083a98",
+   "commit": "bfbdd95084ea4b4a42ee4b9b663f480d86b067b2",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -758,7 +758,7 @@
    "id": "R6-M2c",
    "label": "no deadline check after signing",
    "patch": "R6-M2c.patch",
-   "commit": "45ade1e393b9a6f58ac4044d33689611b718881d",
+   "commit": "7b902fde22f53ae671069ca4115388cf1de5c881",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -772,7 +772,7 @@
    "id": "R6-M3",
    "label": "the final deadline check runs before the hash callback",
    "patch": "R6-M3.patch",
-   "commit": "d95da5f07595c59b14cd4f1eda34a6cdb03bbebf",
+   "commit": "a4d92efcb340ece55bc03bc2aefa8e76e4a97569",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -786,7 +786,7 @@
    "id": "R6-minor2b",
    "label": "the wait gives up 1 ms after it starts",
    "patch": "R6-minor2b.patch",
-   "commit": "4422900ff24d220120b7d1e3aa160833dc41fa4d",
+   "commit": "df7cda531e872311c9cd4b38cdd6098231d4b9a7",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -800,7 +800,7 @@
    "id": "R6-minor4b",
    "label": "settle's deadline falls 300 ms early",
    "patch": "R6-minor4b.patch",
-   "commit": "445084e8d6cb1f68c9dce2230e8653d121c8c580",
+   "commit": "564ba27e5b8dd58c35db7866cdc8295814b6bcf9",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -815,7 +815,7 @@
    "id": "R6-minor4e",
    "label": "the wait reads once more at its deadline",
    "patch": "R6-minor4e.patch",
-   "commit": "950872a718681837b6cf5010750279a00fceab8a",
+   "commit": "d663e25844bbcc55a627579c9b9853b69d9ea061",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -829,7 +829,7 @@
    "id": "R5-S1",
    "label": "no deadline check before a block read",
    "patch": "R5-S1.patch",
-   "commit": "a54f842f6a6f639901d10143cf615ce944f73d48",
+   "commit": "3ca0c02e25524c73853085ae9f1ec9f1eaee0958",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -844,7 +844,7 @@
    "id": "R5-S5",
    "label": "the held read rejects with an early timer (deadline / 20)",
    "patch": "R5-S5.patch",
-   "commit": "e0a0cb69b7c7863415d3c0fbe1df4f722038d56f",
+   "commit": "ff39aa70281d013a667879cd6e4c850bab8659e8",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -859,7 +859,7 @@
    "id": "R5-S1b",
    "label": "no deadline check before a block read (the wait test)",
    "patch": "R5-S1b.patch",
-   "commit": "07c596eb9cea434a6d83e358c31ed559ec157ed3",
+   "commit": "74efe6b06126b1f518e2e8e482283222cae76850",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -873,7 +873,7 @@
    "id": "R4-3",
    "label": "the node's broadcast answer used as the transaction hash",
    "patch": "R4-3.patch",
-   "commit": "6ded172b3bb98c9227932c1a608755c6d700773d",
+   "commit": "013fd50371bf1b77f42d3e00c15f00c422e1a4a4",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -887,7 +887,7 @@
    "id": "R6-M4",
    "label": "the strict pass reads an integer beyond 2^53 as exact",
    "patch": "R6-M4.patch",
-   "commit": "da226022cff44d8ea990598cdddd8e8def705549",
+   "commit": "57463f40d15b33f1c2ed395a673f0ef723789769",
    "files": [
     "apps/services/src/chain/strict-json.ts"
    ],
@@ -902,7 +902,7 @@
    "id": "R5-J2",
    "label": "the strict pass does not compare number text",
    "patch": "R5-J2.patch",
-   "commit": "24b94b6e6aadd87164fd0920949961ae1bd007ec",
+   "commit": "2c533bf1f07eb12acd3e390b934901a1b616b3ac",
    "files": [
     "apps/services/src/chain/strict-json.ts"
    ],
@@ -917,7 +917,7 @@
    "id": "R6-minor1",
    "label": "a failed publication leaves what it wrote",
    "patch": "R6-minor1.patch",
-   "commit": "bfe21ae3d3e62357893146be79b2a00a69fa1c2b",
+   "commit": "f23837e5efc0b143d4982bfde4f4228e3992f158",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -931,7 +931,7 @@
    "id": "C2b",
    "label": "a failed directory flush reported as flushed",
    "patch": "C2b.patch",
-   "commit": "d54c1ce244c461a3a5bfcfead0f5c294f4b9b841",
+   "commit": "0e8a91d9216ace2b15b148bfab060b5f267ff685",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -945,7 +945,7 @@
    "id": "R5-M1a",
    "label": "mkdir recursive (an existing directory is taken)",
    "patch": "R5-M1a.patch",
-   "commit": "c024da29ad4c6b60283e6575e3e95a99da65f8fb",
+   "commit": "aa88c834eb4153369ee2ea41733eabec031ec091",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -959,7 +959,7 @@
    "id": "R6-M7",
    "label": "deploy-local creates its directory after the deployment",
    "patch": "R6-M7.patch",
-   "commit": "677f40864b471b6916cf3d2f69db70b7ac667b89",
+   "commit": "75d464a45388f32f0041a42f400463bbc01f2135",
    "files": [
     "apps/services/scripts/deploy-local.ts"
    ],
@@ -974,7 +974,7 @@
    "id": "R7-A1",
    "label": "contracts accept an artifact with an empty deployed bytecode",
    "patch": "R7-A1.patch",
-   "commit": "4f84169274c08065232f1f3e8540f327d00e9746",
+   "commit": "aec0affbc593ad356d7a2c61132848cdad6b90d5",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -988,7 +988,7 @@
    "id": "R7-A2",
    "label": "deploy-local checks no artifact before the deployment",
    "patch": "R7-A2.patch",
-   "commit": "8f413cb82df5044afbb978db1b46e622ffe04eb6",
+   "commit": "503a766e3a627fc2f6fb2bafc1997740b3c3aba2",
    "files": [
     "apps/services/scripts/deploy-local.ts"
    ],
@@ -1002,7 +1002,7 @@
    "id": "R7-A3",
    "label": "a file name is recorded as written before its exclusive open succeeds",
    "patch": "R7-A3.patch",
-   "commit": "30ea65f27d9d56f3e76dae8e5a6bb5866fb981b2",
+   "commit": "687d3f517aedabcf263771f34bcc23326e3a4adb",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -1016,7 +1016,7 @@
    "id": "R7-A4",
    "label": "run-order stages --out only after create-order",
    "patch": "R7-A4.patch",
-   "commit": "50b56565d6843febf6976815d1dda89a69320bb6",
+   "commit": "053955ac92dff895f70e9b9c501d0a6b14daa958",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -1031,7 +1031,7 @@
    "id": "R7-B1",
    "label": "the settlement deadlines read the wall clock",
    "patch": "R7-B1.patch",
-   "commit": "94182b65f7299bffc082b6d9dbfb874e8d0277d0",
+   "commit": "00e6db26acb49345438d7764720bf3d097900788",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1047,7 +1047,7 @@
    "id": "R7-B2",
    "label": "settle's deadline falls 300 ms early, with eth_chainId answered 1,200 ms late",
    "patch": "R7-B2.patch",
-   "commit": "686f8a0716402e994f999b09ee08377e46dee746",
+   "commit": "e2ee079dbca22c7c44f6f74cf1e6d832d09ced14",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1062,7 +1062,7 @@
    "id": "R7-C1",
    "label": "the strict pass accepts a number written with an exponent where JavaScript writes it so",
    "patch": "R7-C1.patch",
-   "commit": "c152071038d853aba4e543bd299ea083c1d25aa1",
+   "commit": "dd9659871ef2c26a345527c90fce5b7af4fab012",
    "files": [
     "apps/services/src/chain/strict-json.ts"
    ],
@@ -1077,7 +1077,7 @@
    "id": "R7-C2",
    "label": "the provider serves a stored acknowledgement without parsing it",
    "patch": "R7-C2.patch",
-   "commit": "e8bc340164787fb35c8cfb988a9a046ecccb0594",
+   "commit": "099d71af6666907cef9d0b67e6150b9486b76370",
    "files": [
     "apps/services/src/provider/store.ts"
    ],
@@ -1092,7 +1092,7 @@
    "id": "R7-C3",
    "label": "saveQuote writes a quote without parsing it",
    "patch": "R7-C3.patch",
-   "commit": "dc4a173fe7f8c31c6fdbe0d5e9315df329d649af",
+   "commit": "f7c76bceda89b701376bbe4bf9f07b72742ce411",
    "files": [
     "apps/services/src/provider/store.ts"
    ],
@@ -1107,7 +1107,7 @@
    "id": "R7-C4",
    "label": "the buyer store writes a release body without parsing it",
    "patch": "R7-C4.patch",
-   "commit": "f828829a4430858564624ca56d5987a0b7fb42a2",
+   "commit": "abf50a862810cb7d27b1a332a09d2c191ce42e21",
    "files": [
     "apps/services/src/buyer/release-store.ts"
    ],
@@ -1122,7 +1122,7 @@
    "id": "R7-C5",
    "label": "the vault reads a stored receipt with the wire parser, outside the store's refusal",
    "patch": "R7-C5.patch",
-   "commit": "fa00a0dd0ad24a4cfe6754562f410704c7d05fff",
+   "commit": "5332fe17ccc91135403f495390e9d1c1c6caef24",
    "files": [
     "apps/services/src/vault/reservations.ts"
    ],
@@ -1137,7 +1137,7 @@
    "id": "R7-C6",
    "label": "bankctl opens the vault store before it checks its configuration",
    "patch": "R7-C6.patch",
-   "commit": "d31fe3f0448860332af44927ff3e4b971d12a219",
+   "commit": "1ac6a4261c3a8a3077ed88df0e218dc9740483cf",
    "files": [
     "apps/services/src/vault/bankctl.ts"
    ],
@@ -1152,7 +1152,7 @@
    "id": "R7-C7",
    "label": "the signing domain passes the verifying contract to viem's getAddress, whose message quotes it",
    "patch": "R7-C7.patch",
-   "commit": "ce5485e31418c2802a7bfdb6281360cdd492e27c",
+   "commit": "5bb46eb9d29c6214de3be30809e640fa1b3ae0c6",
    "files": [
     "apps/services/src/config.ts"
    ],
@@ -1168,7 +1168,7 @@
    "id": "R7-C8",
    "label": "the test clock refusal quotes the value",
    "patch": "R7-C8.patch",
-   "commit": "91e1d68e6741e9c7f97fac321b46cc773d1bfe11",
+   "commit": "7a35ad34bfe50016224e405e441f246e2d859542",
    "files": [
     "apps/services/src/clock.ts"
    ],
@@ -1184,7 +1184,7 @@
    "id": "R7-C9",
    "label": "the service opens its store before it checks its keys",
    "patch": "R7-C9.patch",
-   "commit": "5540fed6ac4be5883e94215a9bdba73737bbeb19",
+   "commit": "26d53fc2d5211ef95fc91cc9fdde1949a004b01d",
    "files": [
     "apps/services/src/main.ts"
    ],
@@ -1198,7 +1198,7 @@
    "id": "R7-C10",
    "label": "the buyer command opens its store before it checks its configuration",
    "patch": "R7-C10.patch",
-   "commit": "368ee6883b4bc04beba24adf52d91c86fda64acc",
+   "commit": "29fb0c8b7d0f09655a7cc3259e181cfb152d273f",
    "files": [
     "apps/services/src/buyer/buyer.ts"
    ],
@@ -1213,7 +1213,7 @@
    "id": "R7-C11",
    "label": "providerctl opens its store before it checks its input",
    "patch": "R7-C11.patch",
-   "commit": "7206e2c86a9d833062aa1caeac95f77a30bef832",
+   "commit": "6557e0341bb350e65f6a9ace19c52b058054fb64",
    "files": [
     "apps/services/src/provider/providerctl.ts"
    ],
@@ -1228,7 +1228,7 @@
    "id": "R7-minor1a",
    "label": "every release is serialized: no two overlap",
    "patch": "R7-minor1a.patch",
-   "commit": "6d315b6d3712d0ba862c1ec750cdbac2028fd405",
+   "commit": "16ed57a70dc22c818a158074558dc7a52a040064",
    "files": [
     "apps/services/src/vault/release.ts"
    ],
@@ -1244,7 +1244,7 @@
    "id": "R7-minor1b",
    "label": "no in-flight guard: an overlapping retry does not wait for the attempt in flight",
    "patch": "R7-minor1b.patch",
-   "commit": "71902016f745534b52ff1fc7a838b4faeece654c",
+   "commit": "f2a11e757a04041ef7d31b8cf6c08ab41c0311ee",
    "files": [
     "apps/services/src/vault/release.ts"
    ],
@@ -1259,7 +1259,7 @@
    "id": "R7-minor5a",
    "label": "the isolation clock check passes when the container command fails",
    "patch": "R7-minor5a.patch",
-   "commit": "93334bf29c87a199ab4daa680ecee7e795a9cc69",
+   "commit": "72d5e512371208c8a9ceda7c0932b3ff9ae0c324",
    "files": [
     "docker/check-isolation.sh"
    ],
@@ -1274,7 +1274,7 @@
    "id": "R7-minor5b",
    "label": "the isolation clock check prints the container's answer",
    "patch": "R7-minor5b.patch",
-   "commit": "a3c784a05166acc692d010291b736f98b4094d1a",
+   "commit": "6f20ae4ed3fa0de0231ee00d8b1e627be1d1b69d",
    "files": [
     "docker/check-isolation.sh"
    ],
@@ -1289,7 +1289,7 @@
    "id": "R8-B1",
    "label": "a deadline timer that wakes early fires",
    "patch": "R8-B1.patch",
-   "commit": "0f244055341d9cc678a29e5316ccb33c9daaf18b",
+   "commit": "5f2f9061ddd684ab169f8070892eac03222fc79e",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1304,7 +1304,7 @@
    "id": "R9-M1a",
    "label": "the comparison skips every decimals entry, so a decimals with another output, width or mutability passes",
    "patch": "R9-M1a.patch",
-   "commit": "ed05ac468dcd05620d11b585976203611567da32",
+   "commit": "c5936b77ca38c8b49b255eddbd2b9688d1a3748c",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1319,7 +1319,7 @@
    "id": "R9-M1b",
    "label": "a pinned entry the artifact lacks is not refused, so an ABI with no mint passes",
    "patch": "R9-M1b.patch",
-   "commit": "280cccd9193f9f1786931f79c99c5d65f833429f",
+   "commit": "51940cdf27383a2e80a98d7be03255219c376526",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1334,7 +1334,7 @@
    "id": "R9-M2a",
    "label": "the vault reads a stored receipt without the record parser",
    "patch": "R9-M2a.patch",
-   "commit": "ffe6a64d75a6ec4485ef5986dc3b30dafa025e47",
+   "commit": "fbe3ce3e4db265d6babc999e85b17a199ccf285a",
    "files": [
     "apps/services/src/vault/reservations.ts"
    ],
@@ -1348,7 +1348,7 @@
    "id": "R9-M2b",
    "label": "the vault reads a stored acknowledgement without the record parser",
    "patch": "R9-M2b.patch",
-   "commit": "56976818dfa31af4a989b88eccabbf00b7334b64",
+   "commit": "54344b5f426e8dddb0a893280b65219c7591537b",
    "files": [
     "apps/services/src/vault/reservations.ts"
    ],
@@ -1362,7 +1362,7 @@
    "id": "R9-M3a",
    "label": "the vault routes read the body with c.req.json()",
    "patch": "R9-M3a.patch",
-   "commit": "0f243d40dbd62512a597763366e69abd81e9a958",
+   "commit": "3e672c376902e3aad7199a001b8b94bb7f4b834a",
    "files": [
     "apps/services/src/vault/app.ts"
    ],
@@ -1376,7 +1376,7 @@
    "id": "R9-M3b",
    "label": "bankctl reads standard input with JSON.parse",
    "patch": "R9-M3b.patch",
-   "commit": "ed8f7faa675b089045aaceb930919021295242ba",
+   "commit": "fa81e055ca735f5c42cb2d84bb6e60047d147724",
    "files": [
     "apps/services/src/vault/bankctl.ts"
    ],
@@ -1391,7 +1391,7 @@
    "id": "R9-minor4a",
    "label": "clockFromEnv does not read the clock",
    "patch": "R9-minor4a.patch",
-   "commit": "7f4a082279355cfee281a5cd5b9b5ef1fa892b63",
+   "commit": "e73d32a9cbd531864d84749dbc8bfb0d4e44590c",
    "files": [
     "apps/services/src/clock.ts"
    ],
@@ -1406,7 +1406,7 @@
    "id": "R9-minor4b",
    "label": "the clock message carries the time read",
    "patch": "R9-minor4b.patch",
-   "commit": "38af5c87cf26a0c2dd51f61c84e2fd28d709c175",
+   "commit": "9dc400f95f7c6b5bbb60bc57a9cf3f6e29504b33",
    "files": [
     "apps/services/src/clock.ts"
    ],
@@ -1421,7 +1421,7 @@
    "id": "R9-minor5a",
    "label": "writeQuotePolicy stores the policy it is given",
    "patch": "R9-minor5a.patch",
-   "commit": "5da429498f4742324b507452db8894416aa9d944",
+   "commit": "925cc2adbfb165584ff48a4783dab2a27790d1d0",
    "files": [
     "apps/services/src/provider/store.ts"
    ],
@@ -1435,7 +1435,7 @@
    "id": "R9-minor5b",
    "label": "stored fields are not read through parseFields",
    "patch": "R9-minor5b.patch",
-   "commit": "d7359ef4264ad9b3d35b6128d651a8d5c7342f0e",
+   "commit": "8f045cf0d3d07cbfa2bb7563954e926064ea247a",
    "files": [
     "apps/services/src/provider/store.ts"
    ],
@@ -1449,7 +1449,7 @@
    "id": "R9-minor5c",
    "label": "a result opening may hold other members",
    "patch": "R9-minor5c.patch",
-   "commit": "8345c7549d2f6601995521a40f6b4dda1900fbfd",
+   "commit": "a9d251407be79cb6bcc267de70d88cfc734eb9bd",
    "files": [
     "apps/services/src/provider/store.ts"
    ],
@@ -1463,7 +1463,7 @@
    "id": "R9-minor6a",
    "label": "an all-upper-case address needs a checksum",
    "patch": "R9-minor6a.patch",
-   "commit": "1bde6e7cf3335bc4db970facf123317f12fe8ddd",
+   "commit": "82168b73051dbfe045e32c1bdb1e0ac402ecfa25",
    "files": [
     "packages/shared/src/address.ts"
    ],
@@ -1477,7 +1477,7 @@
    "id": "R9-minor6b",
    "label": "the role message quotes SERVICE_ROLE",
    "patch": "R9-minor6b.patch",
-   "commit": "04e3f9f181ab4ff200af4c7ae9943da206810a66",
+   "commit": "18cf685ad2938ff6e6f8264a658fecc08403687c",
    "files": [
     "apps/services/src/roles.ts"
    ],
@@ -1491,7 +1491,7 @@
    "id": "R9-minor8",
    "label": "apply-breaks runs an empty selection",
    "patch": "R9-minor8.patch",
-   "commit": "ed836443b85256539e2189dbeb8cd77d0e0df002",
+   "commit": "c4ef721a778c2b3f200f16b5176342b8a1791431",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -1505,7 +1505,7 @@
    "id": "R9-M6a",
    "label": "the verifier bounds uint64 at 2^64 - 1",
    "patch": "R9-M6a.patch",
-   "commit": "a1314d039ad7fbdd07f0a34ee882bebec7f56cc4",
+   "commit": "8697921f8dd12b6e4811030e67a94ddba436418e",
    "files": [
     "packages/verifier/src/input.ts"
    ],
@@ -1519,7 +1519,7 @@
    "id": "R9-M6b",
    "label": "the services bound uint64 at 2^64 - 1",
    "patch": "R9-M6b.patch",
-   "commit": "6efe7b5d4fc64d5a775d900cbbbe11cbb749ab9d",
+   "commit": "7f49a98fbad7d5780457341640d6a003cb534e79",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -1533,7 +1533,7 @@
    "id": "R9-minor2",
    "label": "settle gives up 30 ms before its deadline",
    "patch": "R9-minor2.patch",
-   "commit": "40e2e2d02d780432ee965e04360e3462eca9d6bc",
+   "commit": "21f3262d21c38d7207738e85ce3f47aef9ea1817",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1547,7 +1547,7 @@
    "id": "R9-minor3",
    "label": "settle refuses before signing, so the hash callback never runs",
    "patch": "R9-minor3.patch",
-   "commit": "32be07106fd06a51603a8cc35d957eda20685667",
+   "commit": "a3fa0ffe7a90c2d01a4f027f28182cdfcbcad07f",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1561,7 +1561,7 @@
    "id": "R9-minor1a",
    "label": "the outbound client's default transport is the pooled fetch",
    "patch": "R9-minor1a.patch",
-   "commit": "ed6a9cb4e7e85b54cc21748a270e656f8e1a16f8",
+   "commit": "323fcc209638d6c96f08555f5924ffb9e48feae5",
    "files": [
     "apps/services/src/vault/outbound.ts"
    ],
@@ -1575,7 +1575,7 @@
    "id": "R9-minor1b",
    "label": "the transport uses the global agent and asks for no close",
    "patch": "R9-minor1b.patch",
-   "commit": "c54ffdd25bdcdfd8833269dcc7060edba1b4df50",
+   "commit": "ed316370a93cba1b12d8526f6425fc5d6585c1b4",
    "files": [
     "apps/services/src/vault/outbound.ts"
    ],
@@ -1589,7 +1589,7 @@
    "id": "R10-M1a",
    "label": "artifact entries compared by kind and name only, so balanceOf(bytes20) passes",
    "patch": "R10-M1a.patch",
-   "commit": "2f4b52012af4cbc1c7d6c46240c9e2d6d7da5ade",
+   "commit": "1b9cf72e3e18560fd346269fbf70ac6258339545",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1604,7 +1604,7 @@
    "id": "R10-M1b",
    "label": "every zero check on the deploy path removed: the strict reader and checkDeployInputs accept zero",
    "patch": "R10-M1b.patch",
-   "commit": "4fc0ef8215a0f6676c0634ff59e92ea577b3f5df",
+   "commit": "6f343195ab3d7ab4c8a62bb20ff1fce38de372af",
    "files": [
     "apps/services/src/chain/contracts.ts",
     "packages/shared/src/address.ts"
@@ -1620,7 +1620,7 @@
    "id": "R10-M1c",
    "label": "loadPinned casts each pinned address without reading it",
    "patch": "R10-M1c.patch",
-   "commit": "2f1698abf6f29edeb98ef98ab15672d21c3c5050",
+   "commit": "93d24b7d6d43d36c664f0e65cc936601b5762412",
    "files": [
     "apps/services/src/config.ts"
    ],
@@ -1635,7 +1635,7 @@
    "id": "R10-M3a",
    "label": "run-order loads the vault ABI without resolving its entries",
    "patch": "R10-M3a.patch",
-   "commit": "397a0bf39beb1b407fb07c7618388dd20c06e38b",
+   "commit": "1a14a42a17fe1f72cb5a8c33d4b55f13cae22e50",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -1650,7 +1650,7 @@
    "id": "R10-M3b",
    "label": "settle signs before resolving the getters",
    "patch": "R10-M3b.patch",
-   "commit": "7e9dc7009d6902bfa17088bc5fd3c2af03d2de5f",
+   "commit": "97806d2474bfa67dc68abd0b7216d542b1492886",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1665,7 +1665,7 @@
    "id": "R10-M4a",
    "label": "parseManifest reads text with the verifier parser only",
    "patch": "R10-M4a.patch",
-   "commit": "71a38456c17538b9d10ee2318a858668ed775f34",
+   "commit": "2ee8fb172ea4c511dddb70424d6fa176b123977e",
    "files": [
     "apps/services/src/chain/verifier.ts"
    ],
@@ -1679,7 +1679,7 @@
    "id": "R10-M4b",
    "label": "check-isolation reads the addresses file with JSON.parse",
    "patch": "R10-M4b.patch",
-   "commit": "8dece7980c36d17a9d18e9ca6762abc89656dae9",
+   "commit": "8d44d8fbf350ad5b878ba42232d128ba85dd0e08",
    "files": [
     "docker/check-isolation.sh"
    ],
@@ -1694,7 +1694,7 @@
    "id": "R10-M4c",
    "label": "sepolia-check reads rpc.json with JSON.parse",
    "patch": "R10-M4c.patch",
-   "commit": "f177eff0e3778bd073170f0ae6b8e34ab8a6bad9",
+   "commit": "8f85f58f331cd4362bb0859611c78374c0a5ecc6",
    "files": [
     "packages/verifier/scripts/sepolia-check.mjs"
    ],
@@ -1708,7 +1708,7 @@
    "id": "R11-M1a",
    "label": "an entry is accepted on its kind and name alone",
    "patch": "R11-M1a.patch",
-   "commit": "881c9f555af85030cde3f4226efa8b13f63258f7",
+   "commit": "634be5faae38dae2c5a225a82522c7535e568430",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1725,7 +1725,7 @@
    "id": "R11-M1b",
    "label": "the comparison ignores each event input's indexed flag",
    "patch": "R11-M1b.patch",
-   "commit": "c632886f80d3c6bc614c93d1148783235ed16b53",
+   "commit": "c3328b72905ae5ff678bc43d12adcd6510661574",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1741,7 +1741,7 @@
    "id": "R11-M1c",
    "label": "the comparison ignores tuple components",
    "patch": "R11-M1c.patch",
-   "commit": "31be3fe0b9be76bbdb27efda0dae268ed674880d",
+   "commit": "eda631859404f2c98d1a20f477dbcbc8b864ac7c",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1756,7 +1756,7 @@
    "id": "R11-M1d",
    "label": "the comparison ignores state mutability",
    "patch": "R11-M1d.patch",
-   "commit": "fa2c0e96c93e235e092f80b1a4b80749fb2bd254",
+   "commit": "a2104e36d23c230b40241502682122d87f3572e5",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1772,7 +1772,7 @@
    "id": "R11-M1e",
    "label": "the comparison ignores the names of inputs and outputs",
    "patch": "R11-M1e.patch",
-   "commit": "6baa526c9c5479dadefb2def260be6bc12bdcd90",
+   "commit": "ed68b7c0f9a515cc2a14e4e5a360038188db1867",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1788,7 +1788,7 @@
    "id": "R11-M1f",
    "label": "readBack decodes with the artifact's entries, so the audit's case fails only at the log decode",
    "patch": "R11-M1f.patch",
-   "commit": "b08e84595e60886e05aaf3a5d7866d5b6ddaccd1",
+   "commit": "c903eaf07e3b71f9f31703688d348243d4e4cce8",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1803,7 +1803,7 @@
    "id": "R11-M1g",
    "label": "run-order checks no vault entry before the containers and the chain",
    "patch": "R11-M1g.patch",
-   "commit": "8f49322d263e58dd7a8d04022185b1e1462695bf",
+   "commit": "9400ee9daf89e41883a226e078e92907e46c99fa",
    "files": [
     "apps/services/scripts/run-order.ts"
    ],
@@ -1818,7 +1818,7 @@
    "id": "R11-M2a",
    "label": "deployLocal checks none of its inputs",
    "patch": "R11-M2a.patch",
-   "commit": "64c807c4cbf2c069c034e977a0784b6081ce5fc3",
+   "commit": "8f9b8de9cc25dde5de7d521f6ad09512a3ac4ac1",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -1833,7 +1833,7 @@
    "id": "R11-M2b",
    "label": "a role is read with BigInt, so 0x1 and a bad checksum pass",
    "patch": "R11-M2b.patch",
-   "commit": "1522e4c854e3740c4ad1ffb5cfc079ecd31f4bb2",
+   "commit": "34b2c0d6d07b70856a600c7a0bc54d2d7cdf97f7",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -1848,7 +1848,7 @@
    "id": "R11-M2c",
    "label": "a malformed role's message quotes it",
    "patch": "R11-M2c.patch",
-   "commit": "8c722d106d1ddf15e93ee6cada9d1d19cda0ac46",
+   "commit": "007b08f7bfd106e038d3c143e28e010504e62a28",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -1863,7 +1863,7 @@
    "id": "R11-M2d",
    "label": "settle checks no input before its first request",
    "patch": "R11-M2d.patch",
-   "commit": "603c75971bef763cdedc0543102297c7282c8dde",
+   "commit": "52ef4e1f257174a77cb8bb79334ea7765eff115e",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -1878,7 +1878,7 @@
    "id": "R11-minor3a",
    "label": "the run-order recorder records nothing, so a no-RPC assertion would pass blind",
    "patch": "R11-minor3a.patch",
-   "commit": "f1bc4de2e31f0eff28f2ee1dc6e3c4f0e71a777e",
+   "commit": "930c85dee1adaba444b58260232774ffb8f777f9",
    "files": [
     "apps/services/test/run-order-commands.test.ts"
    ],
@@ -1893,7 +1893,7 @@
    "id": "R11-minor3b",
    "label": "the deploy counting endpoint counts nothing",
    "patch": "R11-minor3b.patch",
-   "commit": "88454604e9709c25deff833343228b2f5797796e",
+   "commit": "c763c7d7e01b6abce8c879675797eaa9848a17fe",
    "files": [
     "apps/services/test/deploy-anvil.test.ts"
    ],
@@ -1908,7 +1908,7 @@
    "id": "R12-M1a",
    "label": "an artifact may hold entries outside the pinned set: only the pinned entries are required",
    "patch": "R12-M1a.patch",
-   "commit": "40297e1a7d4fac05dbbc8b812dd0ac0567338055",
+   "commit": "bf13563f97e342918679068b3efcb7b6b6ab1221",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1926,7 +1926,7 @@
    "id": "R12-M1b",
    "label": "artifact errors are not compared and are appended to the vault ABI, as at f6a64c2",
    "patch": "R12-M1b.patch",
-   "commit": "b2ae58b1c0b6978a896deef21c8bd3fec72ede7b",
+   "commit": "5b43658b151567436799195d2d5581ef74d1bbc9",
    "files": [
     "apps/services/src/chain/settle.ts",
     "packages/shared/src/pinned-abi.ts"
@@ -1944,7 +1944,7 @@
    "id": "R12-M1c",
    "label": "a null, string or array ABI entry is skipped rather than refused",
    "patch": "R12-M1c.patch",
-   "commit": "7c5d1d13b964d43eef45c017403eb9cb6e7e6091",
+   "commit": "fdfbdd4fa566df8197df4b0b73d72506e8b78e4d",
    "files": [
     "packages/shared/src/pinned-abi.ts"
    ],
@@ -1961,7 +1961,7 @@
    "id": "R12-M1d",
    "label": "the verifier's Stage 3 reads decimals as view, not the pinned pure entry",
    "patch": "R12-M1d.patch",
-   "commit": "0059d8892234699fc1d86ee2a289d438425e416e",
+   "commit": "0e97c90a59cb025a8c580d3567fa631b1dc5e800",
    "files": [
     "packages/verifier/src/abi.ts"
    ],
@@ -1976,7 +1976,7 @@
    "id": "R12-M2a",
    "label": "the strict address reader accepts zero",
    "patch": "R12-M2a.patch",
-   "commit": "d98da40fc7a302a85b31f5350f9f9ec8966bb991",
+   "commit": "0167b750a07ace37b0d96b185a0a7041e5ac7c83",
    "files": [
     "packages/shared/src/address.ts"
    ],
@@ -1992,7 +1992,7 @@
    "id": "R12-M2b",
    "label": "the verifier reads manifest addresses with its earlier reader: any case, zero accepted",
    "patch": "R12-M2b.patch",
-   "commit": "96d1b62ea2e205a6ed48ad4d5d7541ee874abe89",
+   "commit": "745527e7d0c2110b29ed5ec30efa9ffb72c4c638",
    "files": [
     "packages/verifier/src/input.ts"
    ],
@@ -2008,7 +2008,7 @@
    "id": "R12-M2c",
    "label": "the strict address reader skips the checksum of a mixed-case address",
    "patch": "R12-M2c.patch",
-   "commit": "fb715ff3c998069af23c69cc8bd5bb46623b4aae",
+   "commit": "fb3d9c46fc74921a22ce7c5cbdbbc3de9fb1679b",
    "files": [
     "packages/shared/src/address.ts"
    ],
@@ -2024,7 +2024,7 @@
    "id": "R12-minor1",
    "label": "deployLocal reads the chain before it compares the artifacts",
    "patch": "R12-minor1.patch",
-   "commit": "5c36d34a791a6a694ccf46f49d2e17ca168fb9e3",
+   "commit": "ac7859b0f4919224c7e913d61cbb1504c7fbab8b",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -2039,7 +2039,7 @@
    "id": "R12-minor2",
    "label": "settle does not check its callbacks before the first request",
    "patch": "R12-minor2.patch",
-   "commit": "8ea22ff590ef500c22410ad8bc0c5dfae67c329d",
+   "commit": "e24421001cab918ba664767e57626cdeaf9bb151",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2054,7 +2054,7 @@
    "id": "R13-M1a",
    "label": "readBack uses the manifest it is given, unparsed",
    "patch": "R13-M1a.patch",
-   "commit": "bd3e94068a10f04533b22d5ff89f1bad6ab6494a",
+   "commit": "49c83d966a74f7682f485e7b8191c2eea7d10128",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2069,7 +2069,7 @@
    "id": "R13-M1b",
    "label": "localStages uses the manifest it is given, unparsed",
    "patch": "R13-M1b.patch",
-   "commit": "1419c25713dc961ee0684ebd191dc3dde838c51c",
+   "commit": "473972e033ee78d51c7a2aaf6e622e6bc93398de",
    "files": [
     "apps/services/src/chain/verifier.ts"
    ],
@@ -2084,7 +2084,7 @@
    "id": "R13-M1c",
    "label": "chainStage3 uses the manifest it is given, unparsed",
    "patch": "R13-M1c.patch",
-   "commit": "8e5af2f668e20d2693418e423bb23a336400fad6",
+   "commit": "920279cfbdd773c909e6d6d664633fd10e59bf55",
    "files": [
     "apps/services/src/chain/verifier.ts"
    ],
@@ -2099,7 +2099,7 @@
    "id": "R13-M1d",
    "label": "requireLocalStages hands the manifest on unparsed",
    "patch": "R13-M1d.patch",
-   "commit": "126eb1ca14becc62a57b1121183ccdb669f1448c",
+   "commit": "91308276b23bee31f0374f07c7ab54a0cd19bcf2",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2114,7 +2114,7 @@
    "id": "R13-M1e",
    "label": "expectationOf uses the manifest it is given, unparsed",
    "patch": "R13-M1e.patch",
-   "commit": "8ed06e2ae74878712b8be164952e4f2ab9f427ca",
+   "commit": "6a9693f7593a064017573f299722d54b0262179c",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2129,7 +2129,7 @@
    "id": "R13-M1f",
    "label": "settlementChecks uses the manifest it is given, unparsed",
    "patch": "R13-M1f.patch",
-   "commit": "39304f6c3c5821af0151500811348344ae46558b",
+   "commit": "6f5bd6e27145d43027f511e7bcf00f8680148ce9",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2144,7 +2144,7 @@
    "id": "R13-M1g",
    "label": "domainOf uses the manifest it is given, unparsed",
    "patch": "R13-M1g.patch",
-   "commit": "f03b5e81aacd2b5cfa6e04ce3edf5739a2eee8b3",
+   "commit": "eb6806eabbfa40fd4440bacd29e253e9a0770fab",
    "files": [
     "apps/services/src/chain/manifest.ts"
    ],
@@ -2159,7 +2159,7 @@
    "id": "R13-M1h",
    "label": "preSettleChecks uses the manifest it is given, unparsed",
    "patch": "R13-M1h.patch",
-   "commit": "3efe4588588048b98a8ee67bb78efb9140511f66",
+   "commit": "1145005d8322c9204189e7c278717f2537f4c2da",
    "files": [
     "apps/services/src/chain/run-checks.ts"
    ],
@@ -2174,7 +2174,7 @@
    "id": "R13-M1i",
    "label": "postSettleChecks uses the manifest it is given, unparsed",
    "patch": "R13-M1i.patch",
-   "commit": "a5195e6ef7e917368dae9344645094a71aec8a68",
+   "commit": "16bfe95a938672372d3a97fd393b88fda28b49ed",
    "files": [
     "apps/services/src/chain/run-checks.ts"
    ],
@@ -2189,7 +2189,7 @@
    "id": "R13-M1j",
    "label": "requireManifest checks the manifest but returns the value it was given, not the parsed one",
    "patch": "R13-M1j.patch",
-   "commit": "a83dc4db9932d1fb969eedda5d06282148d0f9c4",
+   "commit": "0af2039b29211bf91d9283b99c87673eb9b5b136",
    "files": [
     "apps/services/src/chain/verifier.ts"
    ],
@@ -2204,7 +2204,7 @@
    "id": "R13-M2a",
    "label": "the verifier reads bundle addresses with a pattern of its own: any case, zero accepted",
    "patch": "R13-M2a.patch",
-   "commit": "8830f4382ba447a99aa8900d104a04cf11832dd0",
+   "commit": "184bdb4ee44e7c9458b6bef2c5e184d946f132ce",
    "files": [
     "packages/verifier/src/input.ts"
    ],
@@ -2218,7 +2218,7 @@
    "id": "R13-M2b",
    "label": "the record parser reads addresses with a pattern of its own: any case, zero accepted",
    "patch": "R13-M2b.patch",
-   "commit": "bb309f569f889f1be613f9f9e685d866ab5fa404",
+   "commit": "4e20d0c5d7ef180c8a22845a1ba8edd1dd576d1f",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -2233,7 +2233,7 @@
    "id": "R13-M2c",
    "label": "the buyer outcome parser reads the verifying contract with a pattern of its own",
    "patch": "R13-M2c.patch",
-   "commit": "428b93c78004d77be379507cb7be639ef3027deb",
+   "commit": "7de4b5b50aefc546ec7fe0a97b99d2dd53ce620b",
    "files": [
     "apps/services/src/buyer/outcome.ts"
    ],
@@ -2248,7 +2248,7 @@
    "id": "R13-M2d",
    "label": "bundleDomain reads the verifying contract with a pattern of its own: any case, zero accepted",
    "patch": "R13-M2d.patch",
-   "commit": "4331f4f8f5ebb6c4847c6d64025bfa0f307043f3",
+   "commit": "e1b86b606454f8733d32e33cb64761b3a97b0682",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2263,7 +2263,7 @@
    "id": "R13-M2e",
    "label": "the deployment check reads the receipt address with getAddress again",
    "patch": "R13-M2e.patch",
-   "commit": "759177d521c8321b5f706e10681b371327c81171",
+   "commit": "0d399656f18733b25dc655e6cb24a729f59745e9",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -2277,7 +2277,7 @@
    "id": "R13-minor3",
    "label": "preSettleChecks encodes with the ABI it is given, unchecked",
    "patch": "R13-minor3.patch",
-   "commit": "3e4c937b381229bfd82c7978af244039b53bcf77",
+   "commit": "fc360b8157f5e80c203de3f9737727beab807db0",
    "files": [
     "apps/services/src/chain/run-checks.ts"
    ],
@@ -2292,7 +2292,7 @@
    "id": "R13-minor4a",
    "label": "settle checks its callbacks after getChainId, not before the first request",
    "patch": "R13-minor4a.patch",
-   "commit": "4c87cadef27ecea00fd5294fd9be0ce6b6abd508",
+   "commit": "3ca4f36bf0066e25b20b1fa0ad5c04f57ed560ef",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2307,7 +2307,7 @@
    "id": "R13-minor4b",
    "label": "settle checks the vault ABI after getChainId, not before the first request",
    "patch": "R13-minor4b.patch",
-   "commit": "4dc5abbce0ddd0c2d4e4c1717e2f3a77f61a3639",
+   "commit": "342f18c471f014f44e1c3ce88744b6b8d57e3e28",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2322,7 +2322,7 @@
    "id": "R14-minor3a",
    "label": "settle checks the chain-time options only after it reads the chain ID",
    "patch": "R14-minor3a.patch",
-   "commit": "386f762ed78bcd8f9e8df3787bec5cfbdc969f8f",
+   "commit": "521525ca229ecc9357a4b4bac1366b0d10ae6b75",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2337,7 +2337,7 @@
    "id": "R14-minor3c",
    "label": "readBack checks the vault ABI only after it reads the receipt",
    "patch": "R14-minor3c.patch",
-   "commit": "31187b9cc9461c5e9af5d24b8485276d96d56311",
+   "commit": "536942278e0523737697aad749046174908ec4fc",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2352,7 +2352,7 @@
    "id": "R14-M2a",
    "label": "verifyctl replays a receipt cache without reading its addresses",
    "patch": "R14-M2a.patch",
-   "commit": "bbf8498cfe813f4b2e38eee44b3e21f97e0d1d10",
+   "commit": "ad956020bee9f0d419c00a58d380fead37b4f8be",
    "files": [
     "packages/verifier/src/chain.ts"
    ],
@@ -2366,7 +2366,7 @@
    "id": "R14-M2b",
    "label": "the receipt cache's receipt.from is not read",
    "patch": "R14-M2b.patch",
-   "commit": "009231b3049640d39e01d3edf8c9905aa911632e",
+   "commit": "489e4c009b88c0538178284c8096cef2899525d1",
    "files": [
     "packages/verifier/src/chain.ts"
    ],
@@ -2380,7 +2380,7 @@
    "id": "R14-M2c",
    "label": "the receipt cache's log addresses are not read",
    "patch": "R14-M2c.patch",
-   "commit": "a0defb70e7be98dbc7930c9bf11d8a482f1e9ebb",
+   "commit": "e0d756316d7c6f2113eb207a8a44076a146c4fed",
    "files": [
     "packages/verifier/src/chain.ts"
    ],
@@ -2394,7 +2394,7 @@
    "id": "R14-M2d",
    "label": "the receipt cache's receipt.to is not read",
    "patch": "R14-M2d.patch",
-   "commit": "e4a8c6ee557428312b85e169aeba5200d3061a3e",
+   "commit": "0df6d3776e7dca472ee69c0882abe2cbfe705e23",
    "files": [
     "packages/verifier/src/chain.ts"
    ],
@@ -2408,7 +2408,7 @@
    "id": "R14-M2e",
    "label": "the route table's key folds case without the strict reader",
    "patch": "R14-M2e.patch",
-   "commit": "e0cddfb058fe31add524bd67bcc04e1780958664",
+   "commit": "f44355757e5c291ad55bf0dea1a1ee2a8e51cd5e",
    "files": [
     "apps/services/src/vault/routes.ts"
    ],
@@ -2422,7 +2422,7 @@
    "id": "R14-M2f",
    "label": "lookupRoute folds the signer's case without the strict reader",
    "patch": "R14-M2f.patch",
-   "commit": "1ff91f51c4471e316777c93a3445f9c9c2bc890c",
+   "commit": "57a2335d4d21e99d21513d4ed17a020f7504ad20",
    "files": [
     "apps/services/src/vault/routes.ts"
    ],
@@ -2436,7 +2436,7 @@
    "id": "R14-M2g",
    "label": "recipientMatches folds each payout's case without the strict reader",
    "patch": "R14-M2g.patch",
-   "commit": "ee9cbc4e1c7f28480ca988482178b1d87ec1cce0",
+   "commit": "550229379eb04305f713bf7157e44257a8a6cc55",
    "files": [
     "apps/services/src/vault/routes.ts"
    ],
@@ -2450,7 +2450,7 @@
    "id": "R14-M2h",
    "label": "signedBy folds the expected signer to lower case before reading it",
    "patch": "R14-M2h.patch",
-   "commit": "2de6a078c4e4a080ced540f431c35273d46c07d4",
+   "commit": "81f8fccfb822abd948f4f04094583b0fb5531088",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -2464,7 +2464,7 @@
    "id": "R14-M2i",
    "label": "signedBy uses the record it is given, unparsed",
    "patch": "R14-M2i.patch",
-   "commit": "703085261550d3e81011a11d5ce7a14a6f6eeceb",
+   "commit": "c7a1796d1a4c91ccf6784341a694ef638f35658d",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -2478,7 +2478,7 @@
    "id": "R14-M2j",
    "label": "signedBy uses the verifying contract it is given, unparsed",
    "patch": "R14-M2j.patch",
-   "commit": "40cf272b8f57e44c3cea3d0dfecc06f359f777ca",
+   "commit": "d729c4b848e53d30b70b3d3d78ce067012a76364",
    "files": [
     "apps/services/src/records/wire.ts"
    ],
@@ -2492,7 +2492,7 @@
    "id": "R14-M1a",
    "label": "the deployment name uses the vault it is given, unread",
    "patch": "R14-M1a.patch",
-   "commit": "f3da8c064a8445f6429da9a812b3fc8975b6fb5b",
+   "commit": "7d75b8d39f5fea86535778880f84d9c18596a84f",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -2506,7 +2506,7 @@
    "id": "R14-M1b",
    "label": "the deployment name uses the chain ID it is given, unread",
    "patch": "R14-M1b.patch",
-   "commit": "305b621ab8aef9a9309c12acc221c604d60e9c6f",
+   "commit": "663b228f3875304e71f26c2fd71a9fbef95ec320",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -2520,7 +2520,7 @@
    "id": "R14-M1c",
    "label": "chainEnvText uses the manifest it is given, unparsed",
    "patch": "R14-M1c.patch",
-   "commit": "05e7ff170c8a772cefe9edd68b8991bc779fc084",
+   "commit": "ecae4bbcc1d5ae8efbe156236f1b6a2a0e05a8eb",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -2534,7 +2534,7 @@
    "id": "R14-M1d",
    "label": "checkDeploymentDir uses what its reader returns, unparsed",
    "patch": "R14-M1d.patch",
-   "commit": "22b34c392372e8aeb0d87a292e71ee38147397ee",
+   "commit": "e9da9cd679094fe80fcec370acbf459f4f7c4c6d",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -2548,7 +2548,7 @@
    "id": "R14-M1e",
    "label": "publishDeployment uses the full manifest it is given, unparsed",
    "patch": "R14-M1e.patch",
-   "commit": "4d6008cd74619874b0f75f7a83c898aa2a4221c2",
+   "commit": "fad6e29281cb244abf214cc41fe80f5c6e6130e5",
    "files": [
     "apps/services/src/chain/outputs.ts"
    ],
@@ -2562,7 +2562,7 @@
    "id": "R14-M1f",
    "label": "orderContext uses the manifest it is given, unparsed",
    "patch": "R14-M1f.patch",
-   "commit": "79f3d1e760eb07396d56a493567daf495b50e28f",
+   "commit": "91c60de08980e6079abd88f982b7b5f09c6ac101",
    "files": [
     "packages/verifier/src/local.ts"
    ],
@@ -2576,7 +2576,7 @@
    "id": "R14-M1g",
    "label": "chainStage uses the order it is given, unread",
    "patch": "R14-M1g.patch",
-   "commit": "d501f34b253688163a2c7e5aa37038df739d2d4b",
+   "commit": "e7c251d3fc1b50b23d69ff0de9cf530c60ee3af3",
    "files": [
     "packages/verifier/src/chain.ts"
    ],
@@ -2590,7 +2590,7 @@
    "id": "R14-M2k",
    "label": "the outbound send passes its signer to the route table unread",
    "patch": "R14-M2k.patch",
-   "commit": "b67b5cbe4ed86d041186f3c2d396fb807a99b550",
+   "commit": "353ba914d37a75f764c4f451cfb42345ed91b0d0",
    "files": [
     "apps/services/src/vault/outbound.ts"
    ],
@@ -2604,7 +2604,7 @@
    "id": "R14-M2l",
    "label": "the outbound count folds its signer without the strict reader",
    "patch": "R14-M2l.patch",
-   "commit": "6d97a831e404b6c7245a3fa160614b7e6a8a69fe",
+   "commit": "f64d7c3dc184166a729df7773959d9f9a8e3c554",
    "files": [
     "apps/services/src/vault/outbound.ts"
    ],
@@ -2618,7 +2618,7 @@
    "id": "R14-M2m",
    "label": "reserve stores the provider signer as given",
    "patch": "R14-M2m.patch",
-   "commit": "c4e04a9ce8e76e5ddad5a638d923a5842c8e7c3d",
+   "commit": "6f74381f42b1ae47a68adb9c90f7ec2150d4101b",
    "files": [
     "apps/services/src/vault/reservations.ts"
    ],
@@ -2632,7 +2632,7 @@
    "id": "R14-M2n",
    "label": "a stored provider signer is returned unread",
    "patch": "R14-M2n.patch",
-   "commit": "907fce7df611a009d4c096c2aa74c3769f1e6696",
+   "commit": "9e6b310b84238807e0d606e94abc70dd435eed54",
    "files": [
     "apps/services/src/vault/reservations.ts"
    ],
@@ -2646,8 +2646,9 @@
    "id": "R14-M2o",
    "label": "the result route folds the signed payout and compares the stored one as text",
    "patch": "R14-M2o.patch",
-   "commit": "1497fa77dd809a3f8bb4206f7150ff9dbc9e4f5e",
+   "commit": "36bef09d653ddf2a6c3730e0e8264453cb5e34cb",
    "files": [
+    "apps/services/src/vault/routes.ts",
     "apps/services/src/vault/status.ts"
    ],
    "cmd": [
@@ -2660,7 +2661,7 @@
    "id": "R14-M2p",
    "label": "the buyer outcome returns the verifying contract as given",
    "patch": "R14-M2p.patch",
-   "commit": "96b475c59ecd98a99c6938aa79cef961a4cfa263",
+   "commit": "dfedf15144c7bfc107e36a8044eb6e193d635f86",
    "files": [
     "apps/services/src/buyer/outcome.ts"
    ],
@@ -2674,7 +2675,7 @@
    "id": "R14-M2q",
    "label": "keyFromEnv compares the pinned address as given",
    "patch": "R14-M2q.patch",
-   "commit": "1d880c487d1b093ae09f110f755def8c1dcba3c9",
+   "commit": "59547070652dc6b74b309e55fdb9b802138ed9a8",
    "files": [
     "apps/services/src/config.ts"
    ],
@@ -2688,7 +2689,7 @@
    "id": "R14-M2r",
    "label": "the eventPayout check compares with viem's non-strict isAddressEqual",
    "patch": "R14-M2r.patch",
-   "commit": "3971aa41159c09292339ed40a09b1d65c1768c78",
+   "commit": "f180712d1e01a3fca1da0717190bfd56d67c9bbc",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2702,7 +2703,7 @@
    "id": "R14-M2s",
    "label": "the transferFromVault check compares with viem's non-strict isAddressEqual",
    "patch": "R14-M2s.patch",
-   "commit": "74f564867654032f10b360be15100a463864904a",
+   "commit": "1761b82c64070fd12ac93e735b87a0dd61847c14",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2716,7 +2717,7 @@
    "id": "R14-M2t",
    "label": "the transferToPayout check compares with viem's non-strict isAddressEqual",
    "patch": "R14-M2t.patch",
-   "commit": "a9876482dec95765fea0deed83c9d6bc170cb28e",
+   "commit": "98a5cc303817ac5d99fea4536388c9aaaa2768f0",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2730,7 +2731,7 @@
    "id": "R14-M2u",
    "label": "readBack returns the payout recipient unread",
    "patch": "R14-M2u.patch",
-   "commit": "7ed9257f57ac19dcea2c691a6d6ef7cea0da5206",
+   "commit": "cfb5eafc2c1d7316862dbe67ff8eeb7d79a10f04",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2745,7 +2746,7 @@
    "id": "R14-M2v",
    "label": "readBack returns the transfer sender unread",
    "patch": "R14-M2v.patch",
-   "commit": "79c448d6387520162ba0e1c8d7505a0f29482a0e",
+   "commit": "cd44ed016af5299d003da96099c191a1e5e67400",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2760,7 +2761,7 @@
    "id": "R14-M2w",
    "label": "readBack returns the transfer recipient unread",
    "patch": "R14-M2w.patch",
-   "commit": "692c9112943c8616d2c216252231eb0b13abca42",
+   "commit": "317ad13910a179b8dc348764638d2d4e016b08d0",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2775,7 +2776,7 @@
    "id": "R14-M2x",
    "label": "checkDeployedCode asks for code at the address as given",
    "patch": "R14-M2x.patch",
-   "commit": "e1ab9399ba3d91e615d6dd5eeaf9098b90b2c472",
+   "commit": "a4bbf5121b6d28ea63c8ffdacfb473a1d729cc58",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -2790,7 +2791,7 @@
    "id": "R14-M2y",
    "label": "deployLocal folds the receipt's deployed address before reading it",
    "patch": "R14-M2y.patch",
-   "commit": "c436bed6c17b126a0fd283b6664ea01dd465b0ee",
+   "commit": "f1eef42d462e65eb023dc0b8b8b7287c28032221",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -2805,7 +2806,7 @@
    "id": "R14-C1",
    "label": "handleQuote folds both buyers",
    "patch": "R14-C1.patch",
-   "commit": "1f9187cf2299e1eb5a858152e978e893d9b80fd0",
+   "commit": "95a7a6dced3d5f6f9b447ae5700f4a2eeca0905e",
    "files": [
     "apps/services/src/provider/service.ts"
    ],
@@ -2819,7 +2820,7 @@
    "id": "R14-C2",
    "label": "handleDeliver folds both buyers",
    "patch": "R14-C2.patch",
-   "commit": "bdcac4d8eb211b1fe0e8ec99e0b6cc044fdf3369",
+   "commit": "1706059f0182a4903d230bbf1ca46a922fc6fd18",
    "files": [
     "apps/services/src/provider/service.ts"
    ],
@@ -2833,7 +2834,7 @@
    "id": "R14-C3",
    "label": "handleDeliver compares the payouts as text",
    "patch": "R14-C3.patch",
-   "commit": "43dce7e40152f32e24961cc4ef67115c5005ba73",
+   "commit": "f5fbe1b046beccd87ce39a3bc9ec96e29dde1547",
    "files": [
     "apps/services/src/provider/service.ts"
    ],
@@ -2847,7 +2848,7 @@
    "id": "R14-C4",
    "label": "the release check folds both buyers",
    "patch": "R14-C4.patch",
-   "commit": "82cbd7ba2813d239e8b494322ce93728ff6e140c",
+   "commit": "185616592d481e7b1d347916b7684491cf4a0020",
    "files": [
     "apps/services/src/vault/release-checks.ts"
    ],
@@ -2861,7 +2862,7 @@
    "id": "R14-C5",
    "label": "the release check folds the signers",
    "patch": "R14-C5.patch",
-   "commit": "d50c5d529d3a7c33d48b1ec0d773668750a7b49b",
+   "commit": "fa5d04748cc66fc63af12b5f27f5c73f513c97ba",
    "files": [
     "apps/services/src/vault/release-checks.ts"
    ],
@@ -2875,7 +2876,7 @@
    "id": "R14-C6",
    "label": "the buyer compares the mandate buyer as text",
    "patch": "R14-C6.patch",
-   "commit": "8b01cc06a40d6c8d1e72fbbe07c139be4c1ba140",
+   "commit": "b8093b6dddb9e631861e8a1ad1d9e73fdbcf1fe9",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -2889,7 +2890,7 @@
    "id": "R14-C7",
    "label": "the buyer compares the quote signer as text",
    "patch": "R14-C7.patch",
-   "commit": "1d7bd1c717544a588fbc4c06ff71bb7e4f917a4e",
+   "commit": "25327fa2634aa68b8f4fd227ba568e06b1bcb13f",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -2903,7 +2904,7 @@
    "id": "R14-C8",
    "label": "eligible compares the quote payout as text",
    "patch": "R14-C8.patch",
-   "commit": "13098fa32f65ce78a85846f86af85f58b4e15e8f",
+   "commit": "2b232b452907514348f8c788dd0c52b31439b66d",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -2917,7 +2918,7 @@
    "id": "R14-C9",
    "label": "the buyer compares the accepted payout as text",
    "patch": "R14-C9.patch",
-   "commit": "f189fbe3cfb1e38d6837399f6973640d985dbeaf",
+   "commit": "fec79cfafd7b4f6fac29fcbfaea65519b6ea6978",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -2931,7 +2932,7 @@
    "id": "R14-C10",
    "label": "the buyer compares the result payout as text",
    "patch": "R14-C10.patch",
-   "commit": "6f1f0a3a07414945dd79b1f5ad199ea0f6f12c57",
+   "commit": "52f8fab9af3e6de83a3aa363f263e98c7dc86983",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -2945,7 +2946,7 @@
    "id": "R14-C11",
    "label": "the order flow compares the quote payout as text",
    "patch": "R14-C11.patch",
-   "commit": "218d0921f1c91763313aad37032dd033e3137445",
+   "commit": "e20c069ac22f95dd193648c190fea52aa4ba4e78",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -2959,7 +2960,7 @@
    "id": "R14-T1",
    "label": "settle runs the host stages only after it reads the chain ID",
    "patch": "R14-T1.patch",
-   "commit": "d2848cf1026a04f2571e73c633f18b093018d092",
+   "commit": "bbe9a9697d5a4187b9c6c817369c22c5e483d8ab",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -2974,7 +2975,7 @@
    "id": "R14-T2",
    "label": "deployLocal loads the artifacts only after it reads the chain ID",
    "patch": "R14-T2.patch",
-   "commit": "e9b20de516e86faca796cc20359c39de9e76e526",
+   "commit": "5df0629191fde56c2a9ba1c5f0ce5a2a7536a791",
    "files": [
     "apps/services/src/chain/contracts.ts"
    ],
@@ -2989,7 +2990,7 @@
    "id": "R14-M2z",
    "label": "readBack folds the vault log's address without the strict reader",
    "patch": "R14-M2z.patch",
-   "commit": "66f2a79a588c102b8a92a1f1de8e45ce287e93e2",
+   "commit": "96cf602829c0fe984eb87acdf59d6815302f642e",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -3004,7 +3005,7 @@
    "id": "R14-M2aa",
    "label": "readBack folds the token log's address without the strict reader",
    "patch": "R14-M2aa.patch",
-   "commit": "f3d1c6578263152439ca7bae08e31673e6d39551",
+   "commit": "e245e9dd3c9d0fbfea66825e4a28e706f504b892",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
@@ -3019,7 +3020,7 @@
    "id": "R14-K1",
    "label": "apply-breaks fails the run on a control that passes",
    "patch": "R14-K1.patch",
-   "commit": "4495fba7fb26c954eb66bc2e6d076a1d666a5014",
+   "commit": "dc6e17d6e0770299ccfa6a4a78efa8242f54f8c6",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -3033,7 +3034,7 @@
    "id": "R14-K2",
    "label": "apply-breaks accepts a control that a test catches",
    "patch": "R14-K2.patch",
-   "commit": "9db881c4af69eaa4360311824e7c17234314b2c9",
+   "commit": "8ddd7e3ef6c33eccb7ebc4da0b0cf73ff3187856",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -3047,7 +3048,7 @@
    "id": "R14-K3",
    "label": "apply-breaks accepts a control with no reason",
    "patch": "R14-K3.patch",
-   "commit": "0f93bdceb05b9e28d43fdc487f63eaf959e3f4f7",
+   "commit": "575bc1fce380c4a0b339564f31bd2e8120ce5b52",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -3061,7 +3062,7 @@
    "id": "R14-K4",
    "label": "apply-breaks accepts a real break that passes",
    "patch": "R14-K4.patch",
-   "commit": "ff44b155955d5e97297639070aef91c55d4dc5a3",
+   "commit": "52d1c30c06537409030d326a28a2ecf87abb67d5",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -3075,7 +3076,7 @@
    "id": "R14-K5",
    "label": "apply-breaks counts a control that selects no test as passed",
    "patch": "R14-K5.patch",
-   "commit": "856fac477b2dfbaabe0ec27e656eefb497c94a79",
+   "commit": "419f29f22ba441475b8083d45c9c833773570fba",
    "files": [
     "apps/services/scripts/apply-breaks.ts"
    ],
@@ -3089,7 +3090,7 @@
    "id": "Q120-E1",
    "label": "an expired quote is eligible",
    "patch": "Q120-E1.patch",
-   "commit": "400f3462aa6bb6fba7bc9af511e251aa6a5ff93e",
+   "commit": "547ac40ede8eec542e1f0694115c9f1e79c1699e",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -3104,7 +3105,7 @@
    "id": "Q120-E2",
    "label": "the buyer does not set an expired quote aside",
    "patch": "Q120-E2.patch",
-   "commit": "48cbd6bf615947d959ae12aca41c9fe2e5280ea9",
+   "commit": "72dd139445b2ac7ca7629ef8e2cd99b6667f2521",
    "files": [
     "apps/services/src/buyer/flow.ts"
    ],
@@ -3119,7 +3120,7 @@
    "id": "Q120-E3",
    "label": "a release request later than the quote's expiry accepted",
    "patch": "Q120-E3.patch",
-   "commit": "ece019f3adec89b8d3222da721fe1029d8d9a2c6",
+   "commit": "8de0add9f917e2aa5b9b554d75f29ed7c92aa5c8",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -3134,7 +3135,7 @@
    "id": "Q120-E4",
    "label": "a release request later than the mandate's expiry accepted",
    "patch": "Q120-E4.patch",
-   "commit": "f5064dd418b49ed8a27f1382f77805cf3f631f81",
+   "commit": "e3ea00cd9f3f0a14279962b0576879094b9b87a9",
    "files": [
     "apps/services/src/buyer/checks.ts"
    ],
@@ -3147,9 +3148,9 @@
   },
   {
    "id": "Q122-E1",
-   "label": "the verifier takes a signed record's uint8 given as text",
+   "label": "the verifier accepts a signed record's uint8 given as text",
    "patch": "Q122-E1.patch",
-   "commit": "24001b496e8643298aadbaeb04b5ff68e9c67bad",
+   "commit": "b1c78d544cbf26565b774661f017a114d8cc44e7",
    "files": [
     "packages/verifier/src/input.ts"
    ],
@@ -3161,17 +3162,45 @@
   },
   {
    "id": "Q122-E2",
-   "label": "settlement reads quotes only until it finds the winning one",
+   "label": "settlement reads quotes only until it finds the selected one, so a losing quote after it is unread",
    "patch": "Q122-E2.patch",
-   "commit": "b2c4c52f713c2954d7472c856c01d32eb226f3ce",
+   "commit": "14317537a710d3a1978fbfea7e45b4500d973e1e",
    "files": [
     "apps/services/src/chain/settle.ts"
    ],
    "cmd": [
     "node",
     "--test",
-    "--test-name-pattern=a losing quote with its fee, quotedAt or quoteExpiry",
+    "--test-name-pattern=as a JSON number: settle and winningQuoteOf",
     "test/settle-rpc.test.ts"
+   ]
+  },
+  {
+   "id": "Q122-E3",
+   "label": "the verifier accepts a JSON bundle's fee or timestamp given as a bare number",
+   "patch": "Q122-E3.patch",
+   "commit": "6ff353b4a4923f9bbf1d79df5341f7532d54dbd3",
+   "files": [
+    "packages/verifier/src/input.ts"
+   ],
+   "cmd": [
+    "sh",
+    "-c",
+    "cd ../../packages/verifier && npx vitest run test/boundaries.test.mjs"
+   ]
+  },
+  {
+   "id": "Q122-E4",
+   "label": "the verifier accepts verdictCode given as text",
+   "patch": "Q122-E4.patch",
+   "commit": "672f67a930d4afa70f9d775d4c3017c635932024",
+   "files": [
+    "packages/verifier/src/input.ts"
+   ],
+   "cmd": [
+    "sh",
+    "-c",
+    "cd ../../packages/verifier && npx vitest run test/boundaries.test.mjs"
    ]
   }
  ]

@@ -1,3 +1,16 @@
+diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
+index 6e4956bf..39d6554c 100644
+--- a/apps/services/src/vault/routes.ts
++++ b/apps/services/src/vault/routes.ts
+@@ -61,7 +61,7 @@ export function lookupRoute(db: DatabaseSync, providerSigner: string): Route | u
+     .get(signer) as { provider_signer: string; base_url: string; payout_address: string } | undefined;
+   if (row === undefined) return undefined;
+   const storedSigner = keyOrNone(row.provider_signer, 'stored route signer');
+-  const payoutAddress = keyOrNone(row.payout_address, 'stored route payout address');
++  const payoutAddress = row.payout_address;
+   if (storedSigner === undefined || payoutAddress === undefined) return undefined;
+   return { providerSigner: storedSigner, baseUrl: row.base_url, payoutAddress };
+ }
 diff --git a/apps/services/src/vault/status.ts b/apps/services/src/vault/status.ts
 index 76337515..05079e00 100644
 --- a/apps/services/src/vault/status.ts
