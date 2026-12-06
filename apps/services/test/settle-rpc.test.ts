@@ -11,7 +11,7 @@ import { keccak256, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { loadArtifact } from '../src/chain/contracts.ts';
+import { InvalidArtifact, loadArtifact } from '../src/chain/contracts.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
 import { ChainBehindResult, keySigner, monotonicMs, readBack, settle, waitForChainTime } from '../src/chain/settle.ts';
 import { parseSigned } from '../src/records/wire.ts';
@@ -455,6 +455,26 @@ test('the signed transaction hash is reported before the broadcast, and a settle
     );
     assert.notEqual(sent, '', 'nothing was broadcast');
     assert.deepEqual(reported, [keccak256(sent as Hex)]);
+  } finally {
+    n.server.close();
+  }
+});
+
+// settle resolves every vault entry the run uses, the getters readBack calls after the broadcast
+// included, before it signs: a vault ABI without anchoredEvidence(bytes32) is refused with nothing
+// signed and nothing sent, whoever calls settle.
+test('a vault ABI without anchoredEvidence(bytes32): settle refuses with InvalidArtifact before signing, and no eth_sendRawTransaction arrives', async () => {
+  const n = await settlingNode();
+  const signer = stubbornSigner(0);
+  try {
+    const abi = vaultAbi.filter((e) => !(e.type === 'function' && e.name === 'anchoredEvidence'));
+    assert.ok(abi.length < vaultAbi.length, 'the ABI has no anchoredEvidence');
+    await assert.rejects(
+      settle({ rpcUrl: n.url, manifest, vaultAbi: abi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign }),
+      (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the ABI cannot encode anchoredEvidence(bytes32)',
+    );
+    assert.deepEqual(signer.entries, [], 'the signer was entered');
+    assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
   } finally {
     n.server.close();
   }
