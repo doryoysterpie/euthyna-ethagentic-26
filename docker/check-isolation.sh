@@ -87,10 +87,12 @@ done
 
 # The expected addresses are read by apps/services/scripts/pinned-key-addresses.ts, through loadPinned
 # and parseStrictJson: a member held twice, a malformed address or the zero address fails the check.
+# The helper is found beside this script's own directory, so the check runs from any directory.
+PINNED_KEYS="$(cd "$(dirname "$0")/.." && pwd)/apps/services/scripts/pinned-key-addresses.ts"
 HELD='import { privateKeyToAddress } from "viem/accounts";
   console.log(Object.keys(process.env).filter((k) => k.endsWith("_PRIVATE_KEY")).sort().map((k) => `${k}=${privateKeyToAddress(process.env[k])}`).join(" "))'
 for svc in vault-release buyer-agent provider-alpha provider-beta; do
-  if ! capture node apps/services/scripts/pinned-key-addresses.ts docker/secrets/addresses.json "$svc"; then
+  if ! capture node "$PINNED_KEYS" docker/secrets/addresses.json "$svc"; then
     flunk "$svc: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing"
     continue
   fi

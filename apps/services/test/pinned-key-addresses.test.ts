@@ -49,6 +49,7 @@ for (const [what, text] of [
 
 test('check-isolation.sh reads the expected addresses through pinned-key-addresses.ts, and holds no JSON.parse', () => {
   const sh = readFileSync(resolve(import.meta.dirname, '../../../docker/check-isolation.sh'), 'utf8');
-  assert.match(sh, /capture node apps\/services\/scripts\/pinned-key-addresses\.ts docker\/secrets\/addresses\.json "\$svc"/);
+  assert.match(sh, /PINNED_KEYS="\$\(cd "\$\(dirname "\$0"\)\/\.\." && pwd\)\/apps\/services\/scripts\/pinned-key-addresses\.ts"/);
+  assert.match(sh, /capture node "\$PINNED_KEYS" docker\/secrets\/addresses\.json "\$svc"/);
   assert.doesNotMatch(sh, /JSON\.parse/);
 });
