@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { RecordDomain } from '@euthyna/shared';
 import type { Address } from 'viem';
+import { parseStrictJson } from './strict-json.ts';
 import { verifierManifest } from './verifier.ts';
 
 // The deployment manifest is an input: a local Anvil manifest and a Sepolia manifest have the same
@@ -35,12 +36,19 @@ export function pinsOf(pinned: { providers: Readonly<Record<ProviderName, { sign
   };
 }
 
-/** The manifest as packages/verifier reads it (src/chain/verifier.ts): from its JSON text or a parsed value. */
+/**
+ * The manifest as packages/verifier reads it (src/chain/verifier.ts): from its JSON text or a parsed
+ * value. JSON text is first read by parseStrictJson, so a member held twice (a second chainId, even
+ * with the same value) or a number that does not read back exactly is refused; the verifier's parser
+ * then reads the same text. Every reader of a manifest file (loadManifest, check-deployment and
+ * deploy-local's read-back) comes through here.
+ */
 export function parseManifest(raw: unknown): Manifest {
+  if (typeof raw === 'string') parseStrictJson(raw);
   return verifierManifest(raw);
 }
 
-/** Reads the manifest file's JSON text with packages/verifier's parser, which keeps integers exact. */
+/** Reads the manifest file's JSON text with parseManifest. */
 export function loadManifest(path: string): Manifest {
   return parseManifest(readFileSync(path, 'utf8'));
 }

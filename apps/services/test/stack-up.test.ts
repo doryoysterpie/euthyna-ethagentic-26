@@ -57,10 +57,15 @@ for (const [what, files, stderr] of [
   ['an empty manifest.json', { 'manifest.json': '', 'chain.env': ENV_TEXT }, refused('manifest.json in the deployment directory is empty')],
   ['an empty chain.env', { 'manifest.json': MANIFEST_TEXT, 'chain.env': '' }, refused('chain.env in the deployment directory is empty')],
   ['a manifest that is not a manifest', { 'manifest.json': '{"R6_MARKER":1,"R6_MARKER":2}', 'chain.env': ENV_TEXT }, refused('manifest.json in the deployment directory is not a valid manifest')],
+  // Both read the same way by the verifier's parser, which takes a key held twice with one value and
+  // a 6.0; parseManifest reads the text with parseStrictJson first and refuses each.
+  ['a manifest holding chainId twice with the same value', { 'manifest.json': MANIFEST_TEXT.replace('"chainId": 31337,', '"chainId": 31337,\n  "chainId": 31337,'), 'chain.env': ENV_TEXT }, refused('manifest.json in the deployment directory is not a valid manifest')],
+  ['a manifest whose paymentTokenDecimals is written 6.0', { 'manifest.json': MANIFEST_TEXT.replace('"paymentTokenDecimals": 6', '"paymentTokenDecimals": 6.0'), 'chain.env': ENV_TEXT }, refused('manifest.json in the deployment directory is not a valid manifest')],
   ['a chain.env naming another vault', { 'manifest.json': MANIFEST_TEXT, 'chain.env': chainEnvText({ ...MANIFEST, settlementVault: word('f') }) }, refused('chain.env does not match manifest.json in the deployment directory')],
   ['a chain.env naming another chain', { 'manifest.json': MANIFEST_TEXT, 'chain.env': chainEnvText({ ...MANIFEST, chainId: 11155111 }) }, refused('chain.env does not match manifest.json in the deployment directory')],
 ] as const) {
   test(`${what}: refused by a fixed message, and Docker is never called`, () => {
+    if (files !== undefined && 'manifest.json' in files && (what.includes('twice') || what.includes('6.0'))) assert.notEqual(files['manifest.json'], MANIFEST_TEXT, 'the edit did not apply');
     const r = setUp(files);
     assert.equal(r.status, 1, r.stderr);
     assert.equal(r.stdout, '');
