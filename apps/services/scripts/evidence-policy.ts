@@ -1,3 +1,4 @@
+import { isAbsolute, relative, sep } from 'node:path';
 import { CASES, requiredParts } from './acceptance-plan.ts';
 
 export const optionalEvidence = [
@@ -45,4 +46,10 @@ export function checkLog(log: string) {
       lines.at(-1) !== `acceptance: ${count} cases run, ${count} pass, 0 fail, 0 not run`) {
     throw Error('incomplete acceptance transcript');
   }
+}
+
+/** A path relative to the repository; a path outside it is never written into the index. */
+export function evidenceSource(repoRoot: string, p: string): string {
+  const r = relative(repoRoot, p);
+  return r === '..' || r.startsWith('..' + sep) || isAbsolute(r) ? '(outside the repository)' : r;
 }
