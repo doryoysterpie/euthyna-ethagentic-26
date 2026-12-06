@@ -94,7 +94,7 @@ function Order({
             Verify rogue bundle
           </button>
         </div>
-      ) : (
+      ) : !error && (
         <div className="orderMeta">
           <div>
             <span className="label">Agreed fee</span>
@@ -137,7 +137,7 @@ function Order({
         </a>
       )}
       {error && <p role="alert">{error}</p>}
-      {(!rogue || attempt > 0) && (
+      {!error && (!rogue || attempt > 0) && (
         <div aria-live="polite">
           <ol className="stages">
             <StageRow index={1} name="Signatures" stage={r?.stage1} />

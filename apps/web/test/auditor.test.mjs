@@ -211,6 +211,29 @@ test('a verification error releases the space for the fee summary', async () => 
   }
 })
 
+test('a refused bundle shows the field and the reason as an error, with no stage or fee left unfinished', async () => {
+  const page = await context.newPage()
+  try {
+    for (const name of ['order1.json', 'rogue-authority-bundle.json']) {
+      // The first requiredFieldCount is alpha's. The edit is on the text, so no number is rewritten.
+      const bundle = await evidence(name)
+      const refused = bundle.replace(/"requiredFieldCount":\s*\d+,\s*/, '')
+      assert.notEqual(refused, bundle, name + ' is unchanged')
+      await page.route('**/evidence/' + name, route => route.fulfill({ contentType: 'application/json', body: refused }))
+    }
+    await page.goto(origin + prefix + '/auditor/')
+    await page.getByRole('button', { name: 'Verify rogue bundle' }).click()
+    for (const id of ['order1', 'rogue']) {
+      const panel = page.locator('[data-panel="' + id + '"]')
+      await expect(panel.getByRole('alert')).toHaveText('alpha.message.requiredFieldCount: missing key')
+      await expect(panel.locator('[data-stage], .status, .amount, .fees'), id + ' results').toHaveCount(0)
+      await expect(panel, id + ' pending marks').not.toContainText(/Checking|…/)
+    }
+  } finally {
+    await page.close()
+  }
+})
+
 async function scan(page, scheme) {
   await page.addScriptTag({ path: fileURLToPath(import.meta.resolve('axe-core/axe.min.js')) })
   const issues = await page.evaluate(async () =>
