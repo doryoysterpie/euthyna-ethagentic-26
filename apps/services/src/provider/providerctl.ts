@@ -52,10 +52,8 @@ try {
       console.log(JSON.stringify(readQuotePolicy(db)));
       break;
     case 'show-policy': {
-      // The stored policy is printed only once the policy parser has read it.
-      const stored = readQuotePolicy<unknown>(db);
-      if (stored !== undefined) parseQuotePolicy(stored);
-      console.log(JSON.stringify(stored ?? null));
+      // readQuotePolicy prints the stored policy only as the policy parser reads it.
+      console.log(JSON.stringify(readQuotePolicy(db) ?? null));
       break;
     }
     case 'check-count':

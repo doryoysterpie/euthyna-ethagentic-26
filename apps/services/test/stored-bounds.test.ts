@@ -12,12 +12,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { RecordName } from '@euthyna/shared';
+import type { Signed } from '../src/records/wire.ts';
 import { generatePrivateKey } from 'viem/accounts';
 import { migrateBuyerStore, readStoredRelease, storeRelease } from '../src/buyer/release-store.ts';
 import { MAX_SECONDS } from '../src/clock.ts';
 import { providerApp } from '../src/provider/app.ts';
 import { findOrCreateDelivery, findOrCreateResult, migrateProviderStore, readDelivery, readQuote, readResult, saveQuote } from '../src/provider/store.ts';
-import { openStore, StoredRecordError } from '../src/store.ts';
+import { parseFields } from '../src/provider/parsers.ts';
+import { openStore, StoredRecordError, storedSigned } from '../src/store.ts';
 import { readOrder } from '../src/vault/orders.ts';
 import { signedRecordJson } from './order-fixture.ts';
 import { startWorld } from './world.ts';
@@ -32,9 +34,21 @@ const quoteJson = oldIssuer('QuoteEnvelope', 'alpha', { quotedAt: NEAR, quoteExp
 const ackJson = oldIssuer('DeliveryAck', 'deliveryAck', { ackedAt: 1n << 63n });
 const resultJson = oldIssuer('VerificationResult', 'result', { completedAt: 1n << 63n });
 const mandateJson = oldIssuer('Mandate', 'mandate', { issuedAt: NEAR, expiry: NEAR + 3600n });
-const ID = `0x${'11'.repeat(32)}`;
+const ID: `0x${string}` = `0x${'11'.repeat(32)}`;
 const QUOTE_OPENING = JSON.stringify({ requiredFields: ['vendor_id', 'payee_account_ref'], quoteFieldsSalt: ID });
 const RESULT_OPENING = JSON.stringify({ verdictCode: 1, resultOutcomeSalt: ID });
+const FIELDS = { quoteHash: ID, fields: parseFields([{ index: 0, name: 'vendor_id', value: 'V-1', fieldValueSalt: ID }]) };
+const FIELDS_JSON = JSON.stringify(FIELDS);
+
+/**
+ * A signed record as an issuer outside the bounds would hand it to the store: the in-range fixture
+ * record, read by the record parser, with `times` written over its message. The store's writers take
+ * parsed records, so this is the only way such a record reaches one.
+ */
+const outOfRange = <N extends RecordName>(name: N, fixtureKey: string, times: Record<string, bigint>): Signed<N> => {
+  const ok = storedSigned(name, oldIssuer(name, fixtureKey, {}));
+  return { ...ok, message: { ...ok.message, ...times } };
+};
 
 const fixed = (err: unknown) => err instanceof StoredRecordError && err.message === 'a stored record is outside the shape or bounds of its type';
 
@@ -53,13 +67,14 @@ test('a quote signed at MAX_SECONDS - 10 with a 600-second TTL, already stored, 
 
 test('saveQuote refuses a quote signed at MAX_SECONDS - 10 with a 600-second TTL and stores nothing', () => {
   const db = providerDb();
-  assert.throws(() => saveQuote(db, { quoteHash: ID, orderId: ID, quoteJson, openingJson: QUOTE_OPENING }), fixed);
+  const quote = outOfRange('QuoteEnvelope', 'alpha', { quotedAt: NEAR, quoteExpiry: NEAR + 600n });
+  assert.throws(() => saveQuote(db, { quoteHash: ID, orderId: ID, quote, opening: { requiredFields: ['vendor_id', 'payee_account_ref'], quoteFieldsSalt: ID } }), fixed);
   assert.equal(count(db, 'quotes'), 0);
 });
 
 test('an acknowledgement with ackedAt 2^63, already stored, is refused when read, and the cached route answers 500 STORE_RECORD_INVALID, not the record', async () => {
   const db = providerDb();
-  db.prepare('INSERT INTO deliveries (delivery_id, order_id, fields_json, ack_json) VALUES (?, ?, ?, ?)').run(ID, ID, JSON.stringify({ quoteHash: ID, fields: [] }), ackJson);
+  db.prepare('INSERT INTO deliveries (delivery_id, order_id, fields_json, ack_json) VALUES (?, ?, ?, ?)').run(ID, ID, FIELDS_JSON, ackJson);
   assert.throws(() => readDelivery(db, ID), fixed);
   const app = providerApp({ name: 'alpha', db } as Parameters<typeof providerApp>[0]);
   const r = await app.request(`/deliveries/${ID}/ack`);
@@ -68,14 +83,14 @@ test('an acknowledgement with ackedAt 2^63, already stored, is refused when read
 
 test('findOrCreateDelivery refuses an acknowledgement with ackedAt 2^63 and stores nothing', () => {
   const db = providerDb();
-  assert.throws(() => findOrCreateDelivery(db, ID, () => ({ orderId: ID, fieldsJson: JSON.stringify({ quoteHash: ID, fields: [] }), ackJson })), fixed);
+  assert.throws(() => findOrCreateDelivery(db, ID, () => ({ orderId: ID, fields: FIELDS, ack: outOfRange('DeliveryAck', 'deliveryAck', { ackedAt: 1n << 63n }) })), fixed);
   assert.equal(count(db, 'deliveries'), 0);
 });
 
 test('a result with completedAt 2^63, already stored, is refused when read; findOrCreateResult refuses to store one and counts no check', () => {
   const db = providerDb();
-  db.prepare('INSERT INTO deliveries (delivery_id, order_id, fields_json, ack_json) VALUES (?, ?, ?, ?)').run(ID, ID, JSON.stringify({ quoteHash: ID, fields: [] }), oldIssuer('DeliveryAck', 'deliveryAck', {}));
-  assert.throws(() => findOrCreateResult(db, ID, () => ({ resultJson, openingJson: RESULT_OPENING })), fixed);
+  db.prepare('INSERT INTO deliveries (delivery_id, order_id, fields_json, ack_json) VALUES (?, ?, ?, ?)').run(ID, ID, FIELDS_JSON, oldIssuer('DeliveryAck', 'deliveryAck', {}));
+  assert.throws(() => findOrCreateResult(db, ID, () => ({ result: outOfRange('VerificationResult', 'result', { completedAt: 1n << 63n }), opening: { verdictCode: 1, resultOutcomeSalt: ID } })), fixed);
   assert.equal(count(db, 'results'), 0);
   assert.equal(count(db, 'counters'), 0);
   db.prepare('INSERT INTO results (delivery_id, result_json, opening_json) VALUES (?, ?, ?)').run(ID, resultJson, RESULT_OPENING);

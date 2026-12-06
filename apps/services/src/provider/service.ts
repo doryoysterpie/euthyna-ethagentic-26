@@ -16,10 +16,10 @@ import {
 import { bytesToHex, type Hex } from 'viem';
 import { ClockOutOfRange, readClock, withinSeconds, type Clock } from '../clock.ts';
 import type { Pinned, ProviderIdentity } from '../config.ts';
-import { commitmentFromLeaves, isFieldName, leafFor, type FieldValue } from '../records/leaves.ts';
-import { digestOf, fitsUint, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
-import { StoredRecordError } from '../store.ts';
+import { commitmentFromLeaves, leafFor } from '../records/leaves.ts';
+import { digestOf, parseSigned, signedBy, signedToWire, signRecord, WireError } from '../records/wire.ts';
 import { pairMatches } from './directory.ts';
+import { parseFields, parseQuotePolicy, type QuotePolicy } from './parsers.ts';
 import {
   findOrCreateDelivery,
   findOrCreateResult,
@@ -30,7 +30,10 @@ import {
   writeQuotePolicy,
 } from './store.ts';
 
-// ProviderService, the same code for alpha and beta: /quote, /deliver and /verify.
+// ProviderService, the same code for alpha and beta: /quote, /deliver and /verify. Every answer that
+// carries a stored record is written from the record as the store's parsers read it (store.ts).
+
+export { CHECK_INPUTS, parseQuotePolicy, type QuotePolicy } from './parsers.ts';
 
 export interface ProviderServiceDeps {
   readonly db: DatabaseSync;
@@ -39,13 +42,6 @@ export interface ProviderServiceDeps {
   readonly pinned: Pinned;
   readonly identity: ProviderIdentity;
   readonly signerKey: Hex;
-}
-
-export interface QuotePolicy {
-  /** Fee in token base units. */
-  readonly fee: bigint;
-  readonly requiredFields: readonly FieldName[];
-  readonly quoteTtlSeconds: bigint;
 }
 
 export interface HttpResult {
@@ -76,40 +72,6 @@ function clockOrRefuse(clock: Clock): bigint {
 }
 const random32 = (): Hex => bytesToHex(randomBytes(32));
 
-
-/** The fields the provider's check reads; a quote policy must require every one of them. */
-export const CHECK_INPUTS: readonly FieldName[] = ['vendor_id', 'payee_account_ref'];
-
-/**
- * Parses a quote policy and checks every numeric field against the signed type it is written into:
- * fee is the QuoteEnvelope's uint256 fee; quoteTtlSeconds is a positive safe integer. With `now`
- * given, now (the quotedAt) and quoteExpiry = now + quoteTtlSeconds must both lie in
- * MIN_SECONDS..MAX_SECONDS, checked before anything is signed.
- */
-export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
-  const p = raw as { fee?: unknown; requiredFields?: unknown; quoteTtlSeconds?: unknown };
-  if (typeof p.fee !== 'string' || !/^[0-9]+$/.test(p.fee)) throw new Error('policy.fee must be a decimal string');
-  if (!fitsUint('uint256', BigInt(p.fee))) throw new Error('policy.fee must fit uint256');
-  if (!Array.isArray(p.requiredFields) || p.requiredFields.length === 0 || !p.requiredFields.every((n) => typeof n === 'string' && isFieldName(n))) {
-    throw new Error('policy.requiredFields must be a non-empty list of invoice field names');
-  }
-  if (!CHECK_INPUTS.every((n) => (p.requiredFields as string[]).includes(n))) {
-    throw new Error(`policy.requiredFields must include every check input: ${CHECK_INPUTS.join(', ')}`);
-  }
-  if (typeof p.quoteTtlSeconds !== 'number' || !Number.isSafeInteger(p.quoteTtlSeconds) || p.quoteTtlSeconds <= 0) {
-    throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
-  }
-  if (now !== undefined && !withinSeconds(now)) throw new Error('policy clock must be within the supported range');
-  if (now !== undefined && !withinSeconds(now + BigInt(p.quoteTtlSeconds))) {
-    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry at or below 2^63 - 1');
-  }
-  return {
-    fee: BigInt(p.fee),
-    requiredFields: [...new Set(p.requiredFields as FieldName[])],
-    quoteTtlSeconds: BigInt(p.quoteTtlSeconds),
-  };
-}
 
 /**
  * Replaces the runtime quote policy after validating it at `now` (default: the wall clock); the next
@@ -165,41 +127,8 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
   };
   const quote = signRecord(deps.domain, 'QuoteEnvelope', message, deps.signerKey);
   const opening = { requiredFields: policy.requiredFields, quoteFieldsSalt };
-  const quoteJson = JSON.stringify(signedToWire('QuoteEnvelope', quote));
-  saveQuote(deps.db, {
-    quoteHash: digestOf(deps.domain, 'QuoteEnvelope', message),
-    orderId: message.orderId,
-    quoteJson,
-    openingJson: JSON.stringify(opening),
-  });
-  return { status: 200, body: `{"quote":${quoteJson},"opening":${JSON.stringify(opening)}}` };
-}
-
-interface DeliveredField {
-  readonly index: number;
-  readonly name: FieldName;
-  readonly value: FieldValue;
-  readonly fieldValueSalt: Hex;
-}
-
-function parseFields(raw: unknown): DeliveredField[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new WireError('fields must be a non-empty list');
-  return raw.map((f) => {
-    const x = f as Record<string, unknown>;
-    if (typeof x.index !== 'number' || typeof x.name !== 'string' || !isFieldName(x.name)) throw new WireError('bad field');
-    if (typeof x.fieldValueSalt !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(x.fieldValueSalt)) throw new WireError('bad salt');
-    if (typeof x.value !== 'string' && !Array.isArray(x.value)) throw new WireError('bad value');
-    return { index: x.index, name: x.name, value: x.value as FieldValue, fieldValueSalt: x.fieldValueSalt as Hex };
-  });
-}
-
-/** The delivered fields read back from the store, through the parser /deliver applies. */
-function parseStoredDelivered(raw: readonly unknown[]): DeliveredField[] {
-  try {
-    return parseFields(raw);
-  } catch {
-    throw new StoredRecordError();
-  }
+  saveQuote(deps.db, { quoteHash: digestOf(deps.domain, 'QuoteEnvelope', message), orderId: message.orderId, quote, opening });
+  return json(200, { quote: signedToWire('QuoteEnvelope', quote), opening });
 }
 
 export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResult {
@@ -298,13 +227,9 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
         ackedAt: clockOrRefuse(deps.clock),
       };
       const signed = signRecord(domain, 'DeliveryAck', ack, deps.signerKey);
-      return {
-        orderId: mandate.orderId,
-        fieldsJson: JSON.stringify({ quoteHash: own.quoteHash, fields: parsed.fields }),
-        ackJson: JSON.stringify(signedToWire('DeliveryAck', signed)),
-      };
+      return { orderId: mandate.orderId, ack: signed, fields: { quoteHash: own.quoteHash, fields: parsed.fields } };
     });
-    return { status: 200, body: delivery.ackJson };
+    return json(200, signedToWire('DeliveryAck', delivery.ack));
   } catch (err) {
     if (err instanceof Refused) return json(err.status, { code: err.code });
     throw err;
@@ -337,7 +262,7 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
   try {
     const { result } = findOrCreateResult(deps.db, r.deliveryId, (stored) => {
       const { quoteHash } = stored.fields;
-      const fields = parseStoredDelivered(stored.fields.fields);
+      const { fields } = stored.fields;
       // The quote policy requires every CHECK_INPUTS field, so a delivery under it holds both.
       const vendor = fields.find((f) => f.name === 'vendor_id')?.value;
       const account = fields.find((f) => f.name === 'payee_account_ref')?.value;
@@ -359,13 +284,12 @@ export function handleVerify(deps: ProviderServiceDeps, raw: unknown): HttpResul
         payoutRecipient: deps.identity.payout,
         completedAt: now > r.releasedAt ? now : r.releasedAt,
       };
-      const signed = signRecord(domain, 'VerificationResult', message, deps.signerKey);
-      return {
-        resultJson: JSON.stringify(signedToWire('VerificationResult', signed)),
-        openingJson: JSON.stringify({ verdictCode, resultOutcomeSalt }),
-      };
+      return { result: signRecord(domain, 'VerificationResult', message, deps.signerKey), opening: { verdictCode, resultOutcomeSalt } };
     });
-    return { status: 200, body: `{"result":${result.resultJson},"opening":${result.openingJson}}` };
+    return json(200, {
+      result: signedToWire('VerificationResult', result.result),
+      opening: { verdictCode: result.opening.verdictCode, resultOutcomeSalt: result.opening.resultOutcomeSalt },
+    });
   } catch (err) {
     if (err instanceof Refused) return json(err.status, { code: err.code });
     throw err;
