@@ -107,12 +107,26 @@ export function evidenceOf(bundle: WireAuditBundle): Hex {
 /** One RPC URL, or up to three tried in order: a URL that fails or times out passes the call to the next. */
 export type RpcUrls = string | readonly string[];
 
-const urlList = (rpc: RpcUrls): string[] => (typeof rpc === 'string' ? [rpc] : [...rpc]);
+function checkRpcUrl(url: unknown): asserts url is string {
+  let urlOk = false;
+  try {
+    urlOk = typeof url === 'string' && ['http:', 'https:'].includes(new URL(url).protocol);
+  } catch {
+    urlOk = false;
+  }
+  if (!urlOk) throw new InvalidSettleInput('settle: the RPC URL is not an http or https URL');
+}
+
+function urlList(rpc: unknown): string[] {
+  const urls = Array.isArray(rpc) ? rpc : [rpc];
+  if (urls.length < 1 || urls.length > 3) throw new InvalidSettleInput('supply one to three RPC URLs');
+  for (const url of urls) checkRpcUrl(url);
+  return urls;
+}
 
 function transportFor(rpc: RpcUrls, signal?: AbortSignal) {
   const options = signal ? { fetchOptions: { signal }, retryCount: 0 } : {};
   const urls = urlList(rpc);
-  if (urls.length < 1 || urls.length > 3) throw new Error('supply one to three RPC URLs');
   if (urls.length === 1) return http(urls[0], options);
   return fallback(urls.map((u) => http(u, { ...options, retryCount: 0, timeout: 4500 })), { retryCount: 0 });
 }
@@ -227,13 +241,7 @@ export class InvalidSettleInput extends Error {}
  * Stages 1 and 2 (requireLocalStages), also before the first request.
  */
 export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; relayerKey: unknown; chainTime?: unknown; onSigned?: unknown; onDeadlineStart?: unknown; signDigest?: unknown }): Manifest {
-  let urlOk = false;
-  try {
-    urlOk = typeof args.rpcUrl === 'string' && ['http:', 'https:'].includes(new URL(args.rpcUrl).protocol);
-  } catch {
-    urlOk = false;
-  }
-  if (!urlOk) throw new InvalidSettleInput('settle: the RPC URL is not an http or https URL');
+  urlList(args.rpcUrl);
   let keyOk = false;
   try {
     keyOk = typeof args.relayerKey === 'string' && /^0x[0-9a-fA-F]{64}$/.test(args.relayerKey) && privateKeyToAccount(args.relayerKey as Hex).address.length === 42;
