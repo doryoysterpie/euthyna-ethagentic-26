@@ -40,7 +40,10 @@ test('a manifest holding a key twice, or an unknown key, is refused by a fixed m
     }
   };
   const text = JSON.stringify(manifest).replace(/^\{/, `{"${MARKER}":1,"${MARKER}":2,`);
-  assert.equal(messageOf(text), 'JSON key held twice with different values');
+  // Manifest text is read by parseStrictJson first, so a key held twice and malformed text are
+  // refused with its fixed messages; a parsed value with an unknown key reaches the verifier's parser.
+  assert.equal(messageOf(text), 'the JSON text holds a duplicate member');
+  assert.equal(messageOf(JSON.stringify(manifest).replace(/^\{/, `{"chainId":${manifest.chainId},`)), 'the JSON text holds a duplicate member');
   assert.equal(messageOf({ ...manifest, [MARKER]: 1 }), 'manifest: unknown key');
-  assert.equal(messageOf(`{"${MARKER}":`), 'Malformed JSON');
+  assert.equal(messageOf(`{"${MARKER}":`), 'the JSON text holds a syntax error');
 });
