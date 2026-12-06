@@ -1,7 +1,7 @@
 import { CASES, requiredParts } from './acceptance-plan.ts';
 
 export const optionalEvidence = [
-  { file: 'deployment-manifest.sepolia.json', reason: 'filled by the Sepolia run' },
+  { file: 'deployment-manifest.sepolia.json', reason: 'indexed separately in sepolia/manifest.json' },
   ...['order2-forbidden-field-refusal.json', 'order3-no-eligible-provider.json', 't10a-order-reserved-refusal.json']
     .map(file => ({ file, reason: 'no signed record type for refusals or halts exists yet' })),
   { file: 'surface-inspection.md', reason: 'written from the Sepolia run: it needs explorer links' },
