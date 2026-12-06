@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { manualClock } from '../src/clock.ts';
+import { getAddress } from 'viem';
 import { createOutboundClient, UnknownRouteError } from '../src/vault/outbound.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
@@ -67,6 +68,28 @@ test('an unknown signer sends nothing and counts nothing', async () => {
   const c = client();
   await assert.rejects(c.send(OUTSIDE, 'POST', '/deliver', {}), UnknownRouteError);
   assert.equal(c.count(), 0);
+  assert.deepEqual(pinnedHits, []);
+});
+
+// send and count read the signer they are given with the one strict reader. A bad mixed-case checksum,
+// zero or a value that is not an address is refused with a fixed message that never quotes the value;
+// nothing is sent or logged.
+const SIGNER_MARKER = 'OUTBOUND-SIGNER-MARKER-7c4';
+/** ALPHA's checksummed form with the case of its first letter flipped: not a valid checksum. */
+function badChecksum(address: string): string {
+  const c = getAddress(address);
+  const i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch));
+  return c.slice(0, i) + (c[i] === c[i]!.toLowerCase() ? c[i]!.toUpperCase() : c[i]!.toLowerCase()) + c.slice(i + 1);
+}
+test('send and count given a malformed signer: refused with a fixed message, and nothing is sent or logged', async () => {
+  const c = client();
+  for (const [form, bad] of [['a bad checksum', badChecksum(ALPHA)], ['zero', `0x${'0'.repeat(40)}`], ['a marker', SIGNER_MARKER]] as const) {
+    await assert.rejects(c.send(bad, 'POST', '/deliver', {}), (err: unknown) => err instanceof UnknownRouteError && err.message === 'the provider signer is not an address', `send: ${form}`);
+    assert.throws(() => c.count(bad), (err: unknown) => err instanceof Error && err.message === 'the provider signer is not an address', `count: ${form}`);
+  }
+  await assert.rejects(c.send(OUTSIDE, 'POST', '/deliver', {}), (err: unknown) => err instanceof UnknownRouteError && err.message === 'no route for the provider signer');
+  assert.equal(c.count(), 0);
+  assert.equal(c.pending(), 0);
   assert.deepEqual(pinnedHits, []);
 });
 
