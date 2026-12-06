@@ -1,3 +1,4 @@
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { writeFileAtomic } from '../src/files.ts';
@@ -169,7 +170,7 @@ async function startAnvil(): Promise<{ rpc: string; proc: ChildProcess }> {
   for (let i = 0; ; i++) {
     try {
       const res = await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) });
-      if (res.ok && (await res.json() as { result?: unknown }).result === '0x7a69') break;
+      if (res.ok && (parseStrictJson(await res.text()) as { result?: unknown }).result === '0x7a69') break;
     } catch {}
     if (i >= 100) { proc.kill(); throw new Error('local chain did not start'); }
     await new Promise((r) => setTimeout(r, 100));
@@ -180,7 +181,7 @@ async function startAnvil(): Promise<{ rpc: string; proc: ChildProcess }> {
 function verify(deployment: string, rpc: string, bundlePath: string, txHash: string): Report {
   const r = run(process.execPath, [verifyctl, 'verify', '--manifest', join(deployment, 'manifest.json'), '--bundle', bundlePath, '--rpc', rpc, '--tx', txHash]);
   try {
-    const report = JSON.parse(r.stdout) as Report;
+    const report = parseStrictJson(r.stdout) as Report;
     const stages = [report.stage1, report.stage2, report.stage3];
     if (stages.some((s) => !['PASS', 'FAIL'].includes(s.status) || !Array.isArray(s.failures))) throw new Error();
     if (r.status !== (stages.every((s) => s.status === 'PASS') ? 0 : 1)) throw new Error();
@@ -263,12 +264,12 @@ async function containersStage() {
 
     const orders = run(process.execPath, ['scripts/run-order.ts', 'all', '--deployment', deployment, '--rpc', anvil.rpc, '--contracts-out', join(contractsDir, 'out'), '--out', outDir], { cwd: servicesDir, env });
     const restart = orders.stdout.split('\n').find((line) => line.startsWith('{"noRestartBetweenScenarios"'));
-    const end = restart && JSON.parse(restart);
+    const end = restart ? parseStrictJson(restart) as { noRestartBetweenScenarios?: boolean; isolationCheck?: boolean } | null : null;
     record('T1', 'all five scenarios finish on the same containers', orders.status === 0 && end?.noRestartBetweenScenarios === true && end?.isolationCheck === true);
     const byName = new Map<string, Scenario>();
     for (const line of orders.stdout.split('\n')) {
       if (!line.startsWith('{"scenario"')) continue;
-      const s = JSON.parse(line) as Scenario;
+      const s = parseStrictJson(line) as Scenario;
       byName.set(s.scenario, s);
     }
     const scenario = (name: string) => byName.get(name) ?? ({ scenario: name, ok: false } as Scenario);
@@ -312,7 +313,7 @@ async function containersStage() {
     else record('T1', 'verifyctl Order #4', false, 'no settlement');
     if (o5.txHash) {
       expectStages('T2', 'verifyctl Order #5', verify(deployment, anvil.rpc, bundleOf(o5), o5.txHash), pass3);
-      const result = (JSON.parse(readFileSync(bundleOf(o5), 'utf8')) as { records: { result: { message: { checkCompleted: unknown } } } }).records.result.message;
+      const result = (parseStrictJson(readFileSync(bundleOf(o5), 'utf8')) as { records: { result: { message: { checkCompleted: unknown } } } }).records.result.message;
       record('T2', 'Order #5 result has checkCompleted = true', result.checkCompleted === true);
     } else record('T2', 'verifyctl Order #5', false, 'no settlement');
     if (o2.txHash) expectStages('T3', 'verifyctl Order #2', verify(deployment, anvil.rpc, bundleOf(o2), o2.txHash), pass3);
@@ -326,7 +327,7 @@ async function containersStage() {
     const rogue = run(process.execPath, ['test/rogue-authority.ts', '--rpc', anvil.rpc, '--out', rogueDir], { cwd: servicesDir, env: { ...process.env, CONTRACTS_OUT: join(contractsDir, 'out') } });
     if (rogue.status !== 0) record('T7c', 'rogue order settles on its own vault', false, `command exited ${rogue.status}`);
     else {
-      const s = JSON.parse(readFileSync(join(rogueDir, 'rogue-authority-settlement.json'), 'utf8')) as { txHash: string };
+      const s = parseStrictJson(readFileSync(join(rogueDir, 'rogue-authority-settlement.json'), 'utf8')) as { txHash: string };
       expectStages('T7c', 'verifyctl rogue-authority-bundle.json', verify(deployment, anvil.rpc, join(rogueDir, 'rogue-authority-bundle.json'), s.txHash),
         [{ fail: ['UNTRUSTED_AUTHORITY@mandate'] }, 'ANY', { fail: ['WRONG_VAULT'] }]);
     }
@@ -346,7 +347,7 @@ function t7(deployment: string, rpc: string, o1: Scenario, env: NodeJS.ProcessEn
   const tamperDir = join(outDir, 't7a');
   mkdirSync(tamperDir, { recursive: true });
   const edited = (name: string, edit: (b: Bundle) => void) => {
-    const b = JSON.parse(original) as Bundle;
+    const b = parseStrictJson(original) as Bundle;
     edit(b);
     const path = join(tamperDir, `${name}.json`);
     writeFileAtomic(path, `${JSON.stringify(b, null, 2)}\n`);
@@ -375,8 +376,8 @@ function t7(deployment: string, rpc: string, o1: Scenario, env: NodeJS.ProcessEn
     return;
   }
   const path = join(o1.saved!, 'order1-beta-resigned-tamper.json');
-  const before = JSON.parse(original) as Bundle;
-  const after = JSON.parse(resigned.stdout) as Bundle;
+  const before = parseStrictJson(original) as Bundle;
+  const after = parseStrictJson(resigned.stdout) as Bundle;
   writeFileAtomic(path, resigned.stdout);
   record('T7b', 'the verdict is rewritten with a fresh salt and a new result signature',
     after.openings.result.verdictCode !== before.openings.result.verdictCode &&
