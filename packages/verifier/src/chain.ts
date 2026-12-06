@@ -6,7 +6,7 @@ import { strictAddress } from '../.build/shared/index.js'
 import { hash } from './input.js'
 import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
-import type { Order } from './local.js'
+import { orderContext, type Order } from './local.js'
 import { checked, type Failure, type Stage } from './report.js'
 
 const receiptAbi = [...vaultAbi, ...transferAbi] as const
@@ -154,7 +154,9 @@ export type ChainInput =
   | { mode: 'cache', tx: Hex, cache: ReceiptCache | string }
   | { mode: 'rpc', tx: Hex, urls: string[], signal?: AbortSignal }
 
-export async function chainStage(order: Order, input: ChainInput): Promise<ChainResult> {
+/** Stage 3 for `given`, whose manifest and bundle are read again by orderContext before any mode is chosen. */
+export async function chainStage(given: Order, input: ChainInput): Promise<ChainResult> {
+  const order = orderContext(given.m, given.b)
   if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
   if (input.mode === 'cache') {
     try {

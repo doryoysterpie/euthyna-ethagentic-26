@@ -460,3 +460,24 @@ test.each([
   expect(codes(stage)).toEqual([failure])
   expect(stage.status).toBe('FAIL')
 })
+
+// orderContext and chainStage are exported, so each reads its own inputs: orderContext runs the
+// manifest and the bundle through their parsers, and chainStage re-reads the order it is given before
+// any mode is chosen. Reading parsed values again gives the same order.
+test('orderContext and chainStage refuse a manifest or bundle with a malformed address, and accept parsed input unchanged', async () => {
+  const flip = a => { const c = getAddress(a), i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch))
+    return c.slice(0, i) + (c[i] === c[i].toLowerCase() ? c[i].toUpperCase() : c[i].toLowerCase()) + c.slice(i + 1) }
+  const good = orderContext(manifest, bundle())
+  expect(orderContext(parseManifest(manifest), parseBundle(bundle()))).toEqual(good)
+  expect((await chainStage(good, { mode: 'offline' })).stage.status).toBe('UNCONFIRMED')
+  const zeroAddress = '0x' + '0'.repeat(40)
+  for (const [form, value] of [['bad checksum', flip(manifest.bankAuthority)], ['zero', zeroAddress], ['marker', 'ORDER-MARKER']]) {
+    const m = { ...structuredClone(manifest), bankAuthority: value }
+    const b = bundle()
+    b.domain.verifyingContract = value
+    expect(() => orderContext(m, bundle()), 'manifest ' + form).toThrow()
+    expect(() => orderContext(manifest, b), 'bundle ' + form).toThrow()
+    await expect(chainStage({ ...good, m }, { mode: 'offline' }), 'chainStage manifest ' + form).rejects.toThrow()
+    await expect(chainStage({ ...good, b }, { mode: 'offline' }), 'chainStage bundle ' + form).rejects.toThrow()
+  }
+})
