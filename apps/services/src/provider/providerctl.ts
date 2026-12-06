@@ -31,8 +31,6 @@ if (command === 'deliveries' && !/^0x[0-9a-f]{64}$/.test(orderId)) {
   console.error('providerctl: deliveries needs an order id');
   process.exit(1);
 }
-const db = openStore(storePath(process.env.DATA_DIR ?? '/data', role));
-migrateProviderStore(db);
 
 /**
  * Standard input read by parseStrictJson. A refusal is a fixed message naming the kind of fault (a
@@ -71,7 +69,8 @@ try {
       break;
     case 'deliveries': {
       const rows = db.prepare('SELECT delivery_id, fields_json FROM deliveries WHERE order_id = ?').all(orderId) as Array<{ delivery_id: string; fields_json: string }>;
-      const results = rows.filter((r) => db.prepare('SELECT 1 FROM results WHERE delivery_id = ?').get(r.delivery_id) !== undefined).length;
+      const resultByDelivery = db.prepare('SELECT 1 FROM results WHERE delivery_id = ?');
+      const results = rows.filter((r) => resultByDelivery.get(r.delivery_id) !== undefined).length;
       console.log(JSON.stringify({ deliveries: rows.map((r) => JSON.parse(r.fields_json) as unknown), results }));
       break;
     }
