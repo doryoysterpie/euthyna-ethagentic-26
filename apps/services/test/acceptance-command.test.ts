@@ -177,3 +177,17 @@ for (const [label, deployEnv] of [
     assert.ok(!calls.some(call => call.args[0] === 'compose' && call.args[1] === 'build'), 'built after deployment refusal');
   });
 }
+
+test('verification parts attach the diagnostic only to failed checks', async () => {
+  const { verificationParts } = await import('../scripts/acceptance-stages.ts');
+  const results = verificationParts('T1', 'order', {
+    stage1: { status: 'PASS', failures: [] },
+    stage2: { status: 'FAIL', failures: [] },
+    stage3: { status: 'PASS', failures: [{ code: 'unexpected' }] },
+  }, ['PASS', 'PASS', 'PASS']);
+  assert.equal(Object.hasOwn(results[0]!, 'detail'), false, 'passing verification has a failure detail');
+  for (const part of results.slice(1)) {
+    assert.equal(part.ok, false);
+    assert.equal(part.detail, 'unexpected verification result');
+  }
+});
