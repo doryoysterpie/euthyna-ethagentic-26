@@ -14,8 +14,6 @@ import {
   isAddressEqual,
   keccak256,
   serializeTransaction,
-  toEventSignature,
-  toFunctionSignature,
   toHex,
   type Abi,
   type Address,
@@ -26,7 +24,8 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { WireAuditBundle } from '../buyer/flow.ts';
 import { digestOf, parseSigned } from '../records/wire.ts';
 import { InvalidArtifact } from './contracts.ts';
-import { domainOf, type Manifest } from './manifest.ts';
+import { domainOf, parseManifest, type Manifest } from './manifest.ts';
+import { pinnedEntry } from './pinned-abi.ts';
 import { localStages, passed, type LocalStages } from './verifier.ts';
 
 // The relayer: builds the five-record settlement envelope from an audit bundle, calls
@@ -192,40 +191,66 @@ export async function waitForChainTime(
 }
 
 /** settleOrder's full signature: the SettlementEnvelope of five signed records. */
-const SETTLE_ORDER =
-  'settleOrder((((bytes32,address,uint256,bytes32,bytes32,uint64,uint64),bytes),((bytes32,bytes32,address,address,uint256,bytes32,uint8,uint64,uint64),bytes),((bytes32,bytes32,bytes32,bytes32,uint256,address,uint64),bytes),((bytes32,bytes32,bytes32,bytes32,bytes32,bytes32,uint64,uint64),bytes),((bytes32,bytes32,bytes32,bool,uint256,address,uint64),bytes)))';
-
 /**
- * The vault ABI reduced to the entries the runner uses, each resolved by its full signature (so its
- * selector) and the types it is decoded as: settleOrder, the two getters readBack calls after the
- * broadcast (settledOrders(bytes32) as a bool, anchoredEvidence(bytes32) as bytes32), and the
- * OrderSettled event with the argument names readBack reads; the error entries are kept so a revert
- * decodes. A vault ABI missing any of them, or holding one with other types, is InvalidArtifact
- * naming the entry. settle runs this before it signs, so no settlement is broadcast that the runner
- * could not read back; every later use takes only these entries.
+ * The vault ABI reduced to the entries the runner uses, each equal in full to its pinned form
+ * (pinnedEntry, src/chain/pinned-abi.ts): settleOrder with every tuple component, the two getters
+ * readBack calls after the broadcast (settledOrders(bytes32) returning bool, anchoredEvidence(bytes32)
+ * returning bytes32) with their state mutability, and OrderSettled with orderId alone indexed. The
+ * error entries are kept so a revert decodes. A vault ABI missing any of them, or holding one that
+ * differs in an indexed flag, a type, a component or a name, is InvalidArtifact naming the entry.
+ * settle runs this before it reads the chain, so no settlement is broadcast that the runner could not
+ * read back; every later encode and decode takes only the pinned entries.
  */
 export function vaultInterface(abi: Abi): Abi {
-  const sig = (i: Abi[number]): string | undefined => {
-    try {
-      return i.type === 'function' ? toFunctionSignature(i) : i.type === 'event' ? toEventSignature(i) : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  const one = (type: 'function' | 'event', signature: string, fits: (i: Abi[number]) => boolean): Abi[number] => {
-    const matches = abi.filter((i) => i.type === type && sig(i) === signature);
-    if (matches.length !== 1 || !fits(matches[0]!)) throw new InvalidArtifact(`SettlementVault: the ABI cannot encode ${signature}`);
-    return matches[0]!;
-  };
-  const outputs = (types: string[]) => (i: Abi[number]) => i.type === 'function' && i.outputs.length === types.length && i.outputs.every((o, n) => o.type === types[n]);
-  const names = ['orderId', 'evidenceBundleHash', 'payoutRecipient', 'agreedFee'];
+  if (!Array.isArray(abi)) throw new InvalidArtifact('SettlementVault: the artifact holds no ABI');
   return [
-    one('function', SETTLE_ORDER, outputs([])),
-    one('function', 'settledOrders(bytes32)', outputs(['bool'])),
-    one('function', 'anchoredEvidence(bytes32)', outputs(['bytes32'])),
-    one('event', 'OrderSettled(bytes32,bytes32,address,uint256)', (i) => i.type === 'event' && i.inputs.every((x, n) => x.name === names[n])),
+    pinnedEntry(abi, 'SettlementVault', 'settleOrder'),
+    pinnedEntry(abi, 'SettlementVault', 'settledOrders'),
+    pinnedEntry(abi, 'SettlementVault', 'anchoredEvidence'),
+    pinnedEntry(abi, 'SettlementVault', 'OrderSettled'),
     ...abi.filter((i) => i.type === 'error'),
-  ];
+  ] as Abi;
+}
+
+/** A settle input that is malformed: the message names the input, never its value. */
+export class InvalidSettleInput extends Error {}
+
+/**
+ * settle's inputs other than the vault ABI and the bundle, each checked before anything is read or
+ * sent: the RPC URL as an http or https URL, the relayer key as 32 bytes of hex that make a valid
+ * secp256k1 key, the manifest as the verifier reads it, and the chain-time options as positive safe
+ * integers when given. The vault ABI is checked by vaultInterface and the bundle by verifyctl's
+ * Stages 1 and 2 (requireLocalStages), also before the first request.
+ */
+export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; relayerKey: unknown; chainTime?: unknown }): Manifest {
+  let urlOk = false;
+  try {
+    urlOk = typeof args.rpcUrl === 'string' && ['http:', 'https:'].includes(new URL(args.rpcUrl).protocol);
+  } catch {
+    urlOk = false;
+  }
+  if (!urlOk) throw new InvalidSettleInput('settle: the RPC URL is not an http or https URL');
+  let keyOk = false;
+  try {
+    keyOk = typeof args.relayerKey === 'string' && /^0x[0-9a-fA-F]{64}$/.test(args.relayerKey) && privateKeyToAccount(args.relayerKey as Hex).address.length === 42;
+  } catch {
+    keyOk = false;
+  }
+  if (!keyOk) throw new InvalidSettleInput('settle: the relayer key is not a valid 32-byte secp256k1 key');
+  let manifest: Manifest;
+  try {
+    manifest = parseManifest(args.manifest);
+  } catch {
+    throw new InvalidSettleInput('settle: the manifest is not a valid manifest');
+  }
+  const t = args.chainTime;
+  if (t !== undefined) {
+    const positive = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0);
+    if (typeof t !== 'object' || t === null || !positive((t as { timeoutMs?: unknown }).timeoutMs) || !positive((t as { pollMs?: unknown }).pollMs)) {
+      throw new InvalidSettleInput('settle: the chain-time options are not positive integers');
+    }
+  }
+  return manifest;
 }
 
 export async function settle(args: {
@@ -248,9 +273,11 @@ export async function settle(args: {
   /** Signs the transaction digest; by default keySigner(relayerKey). Tests supply a stand-in. */
   signDigest?: DigestSigner;
 }): Promise<Settlement> {
-  const { rpcUrl, manifest, relayerKey, bundle } = args;
-  // Every vault entry this run uses, the getters read after the broadcast included, is resolved
-  // before anything is signed.
+  const { rpcUrl, relayerKey, bundle } = args;
+  // Every input is checked before the first request: the URL, the key, the manifest and the options
+  // (checkSettleInputs), every vault entry this run uses, the getters read after the broadcast
+  // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below).
+  const manifest = checkSettleInputs(args);
   const vaultAbi = vaultInterface(args.vaultAbi);
   const account = privateKeyToAccount(relayerKey);
   const signDigest = args.signDigest ?? keySigner(relayerKey);

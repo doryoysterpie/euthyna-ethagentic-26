@@ -215,8 +215,9 @@ function failed(checks: Record<string, boolean>): string[] {
 
 async function main(): Promise<number> {
   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
-  // Every vault entry the run uses, the getters read back after the broadcast included, is resolved
-  // by its full signature here, before any container command or chain request (vaultInterface).
+  // Every vault entry the run uses, the getters read back after the broadcast included, must equal
+  // its pinned form in full (vaultInterface: types, tuple components, indexed flags, state
+  // mutability), checked here before any container command or chain request.
   const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
   const key = await at('relayer key', () => relayerKey(manifest.chainId));

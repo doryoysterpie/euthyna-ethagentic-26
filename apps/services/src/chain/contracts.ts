@@ -10,14 +10,14 @@ import {
   getAddress,
   getContractAddress,
   http,
-  toFunctionSignature,
   type Abi,
-  type AbiFunction,
   type Address,
   type Hex,
 } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
+import { strictAddress } from '../config.ts';
 import type { ChainManifest } from './manifest.ts';
+import { PINNED, pinnedEntry } from './pinned-abi.ts';
 import { parseStrictJson } from './strict-json.ts';
 
 // Contract ABIs and bytecode come from the Foundry build output of contracts/ (an input path),
@@ -35,8 +35,8 @@ export interface Artifact {
 }
 
 export class InvalidArtifact extends Error {}
-/** A deployment role or pinned authority that is the zero address. */
-export class ZeroAuthority extends Error {}
+/** A deployLocal input that is malformed: the message names the input, never its value. */
+export class InvalidDeployInput extends Error {}
 
 const HEX_CODE = /^0x(?:[0-9a-fA-F]{2})+$/;
 
@@ -117,7 +117,38 @@ export interface LocalDeployRoles {
   readonly buyerAgent: Address;
 }
 
-/** Both artifacts deployLocal sends, each checked by loadArtifact and by resolveDeployAbi. */
+/** The URL as given, once it parses as an http or https URL; otherwise a fixed InvalidDeployInput. */
+function checkRpcUrl(rpcUrl: unknown): string {
+  let ok = false;
+  try {
+    ok = typeof rpcUrl === 'string' && ['http:', 'https:'].includes(new URL(rpcUrl).protocol);
+  } catch {
+    ok = false;
+  }
+  if (!ok) throw new InvalidDeployInput('deployLocal: the RPC URL is not an http or https URL');
+  return rpcUrl as string;
+}
+
+/** deployLocal's inputs, each checked before anything is read or sent; the roles in checksum form. */
+export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unknown): { rpcUrl: string; outDir: string; roles: LocalDeployRoles } {
+  const url = checkRpcUrl(rpcUrl);
+  if (typeof outDir !== 'string' || outDir.length === 0) throw new InvalidDeployInput('deployLocal: the build folder is not a path');
+  if (typeof roles !== 'object' || roles === null) throw new InvalidDeployInput('deployLocal: the roles are not an object');
+  const role = (name: keyof LocalDeployRoles): Address => {
+    const message = `deployLocal: ${name} is not a nonzero 20-byte address`;
+    let a: Address;
+    try {
+      a = strictAddress((roles as Record<string, unknown>)[name], message);
+    } catch {
+      throw new InvalidDeployInput(message);
+    }
+    if (a === ZERO) throw new InvalidDeployInput(message);
+    return a;
+  };
+  return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };
+}
+
+/** Both artifacts deployLocal sends, each checked by loadArtifact and by deploymentFunctions. */
 export interface DeployArtifacts {
   readonly usdc: Artifact;
   readonly vault: Artifact;
@@ -127,55 +158,27 @@ const MINT = 1_000_000_000n;
 const ZERO: Address = '0x0000000000000000000000000000000000000000';
 
 /**
- * The one function in `abi` whose full signature (name and input types, so its selector) is
- * `signature`, as a one-entry ABI to encode and decode with. A function of that name with other
- * input types, such as balanceOf(bytes20) for balanceOf(address), does not match. With `uintOutput`,
- * its outputs must be exactly one unsigned integer. Anything else is InvalidArtifact naming the
- * contract and the signature.
+ * Every ABI entry the deployment uses, each equal in full to its pinned form (pinnedEntry): both
+ * constructors, mint(address,uint256), balanceOf(address) returning uint256 and decimals() returning
+ * uint8, with their names and state mutability. Each is returned as the pinned one-entry ABI that
+ * every later encode and decode uses.
  */
-export function abiFunction(abi: Abi, contract: string, signature: string, uintOutput = false): readonly [AbiFunction] {
-  const matches = abi.filter((i): i is AbiFunction => {
-    if (i.type !== 'function') return false;
-    try {
-      return toFunctionSignature(i) === signature;
-    } catch {
-      return false;
-    }
-  });
-  const f = matches.length === 1 ? matches[0]! : undefined;
-  if (f === undefined || (uintOutput && !(f.outputs.length === 1 && /^uint(?:[0-9]+)?$/.test(f.outputs[0]!.type)))) {
-    throw new InvalidArtifact(`${contract}: the ABI cannot encode ${signature}`);
-  }
-  return [f];
-}
-
-/** The constructor's input types, in order, or InvalidArtifact when they are not exactly `types`. */
-function checkConstructor(abi: Abi, contract: string, types: readonly string[]): void {
-  const c = abi.filter((i) => i.type === 'constructor');
-  const inputs = c.length === 0 ? [] : c.length === 1 && c[0]!.type === 'constructor' ? c[0]!.inputs.map((i) => i.type) : null;
-  if (c.length === 0 && types.length > 0) throw new InvalidArtifact(`${contract}: the ABI cannot encode its constructor`);
-  if (inputs === null || inputs.length !== types.length || inputs.some((t, n) => t !== types[n])) {
-    throw new InvalidArtifact(`${contract}: the ABI cannot encode its constructor`);
-  }
-}
-
-/** Every function the deployment calls, by full signature; balanceOf and decimals are decoded as one uint. */
 function deploymentFunctions(a: DeployArtifacts) {
-  checkConstructor(a.usdc.abi, 'MockUSDC', []);
-  checkConstructor(a.vault.abi, 'SettlementVault', ['address', 'address', 'address']);
+  pinnedEntry(a.usdc.abi, 'MockUSDC', 'constructor');
+  pinnedEntry(a.vault.abi, 'SettlementVault', 'constructor');
   return {
-    mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
-    balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
-    decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
+    mint: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'mint')] as const,
+    balanceOf: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'balanceOf')] as const,
+    decimals: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'decimals')] as const,
   };
 }
 
 /**
  * Every transaction and read deployLocal makes, encoded from the artifacts: the two creation
  * payloads (the vault's with its constructor arguments), the mint call, and the balanceOf and
- * decimals reads. Each function is resolved by its full signature and each constructor by its input
- * types (deploymentFunctions), so an artifact missing one, or holding one with other input types, is
- * refused here, before anything is sent. The message names the contract and the entry only.
+ * decimals reads. Each entry must equal its pinned form in full (deploymentFunctions), so an artifact
+ * missing one, or holding one with other types, names or state mutability, is refused here, before
+ * anything is sent. The message names the contract and the entry only.
  */
 function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddress: Address, vaultAddress: Address) {
   const at = <T>(name: string, entry: string, f: () => T): T => {
@@ -188,9 +191,9 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
   const fns = deploymentFunctions(a);
   return {
     fns,
-    usdcDeploy: at('MockUSDC', 'its constructor', () => encodeDeployData({ abi: a.usdc.abi, bytecode: a.usdc.bytecode })),
+    usdcDeploy: at('MockUSDC', 'its constructor', () => encodeDeployData({ abi: [PINNED.MockUSDC.constructor], bytecode: a.usdc.bytecode })),
     vaultDeploy: at('SettlementVault', 'its constructor', () =>
-      encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
+      encodeDeployData({ abi: [PINNED.SettlementVault.constructor], bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
     ),
     mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
     balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
@@ -221,11 +224,13 @@ export function loadDeployArtifacts(outDir: string): DeployArtifacts {
  * deployment.
  */
 export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDeployRoles): Promise<ChainManifest> {
-  // The vault takes the bank and release authorities in its constructor and reverts on the zero
-  // address, but only after MockUSDC is deployed; every role is refused here, before the chain is read.
-  for (const role of ['bankAuthority', 'releaseAuthority', 'buyerAgent'] as const) {
-    if (BigInt(roles[role]) === 0n) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
-  }
+  // Every input is checked before the chain is read: the RPC URL, the build folder, and each role as
+  // a nonzero 20-byte address (0x and 40 hex digits, single case or a valid EIP-55 checksum). The
+  // vault would revert on a zero authority only after MockUSDC is deployed, and the manifest would
+  // refuse a malformed role only after all three transactions were sent. Each message names the
+  // input and never quotes it.
+  const valid = checkDeployInputs(rpcUrl, outDir, roles);
+  roles = valid.roles;
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const chainId = await pub.getChainId();
   const account = localDevAccount(chainId);

@@ -12,7 +12,7 @@ import { parseStrictJson } from './chain/strict-json.ts';
  * Throws `message` unless `value` is a 20-byte hex address whose 40 digits are single-case (every
  * letter lower case, or every letter upper case) or carry a correct EIP-55 checksum.
  */
-function address(value: unknown, message: string): Address {
+export function strictAddress(value: unknown, message: string): Address {
   if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(message);
   const digits = value.slice(2);
   const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase();
@@ -50,7 +50,7 @@ export function loadPinned(path: string): Pinned {
   // Every pinned address is an authority (a signer, a payout recipient, or a role the vault checks),
   // so the zero address, which no key controls, is refused for each one.
   const authority = (v: unknown): Address => {
-    const a = address(v, PINNED_INVALID);
+    const a = strictAddress(v, PINNED_INVALID);
     if (BigInt(a) === 0n) throw new Error(PINNED_INVALID);
     return a;
   };
@@ -78,7 +78,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
   const chainId = Number(text);
   const contract = env.RECORD_VERIFYING_CONTRACT;
   if (contract === undefined) throw new Error('RECORD_VERIFYING_CONTRACT must be set');
-  const verifyingContract = address(contract, 'RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address');
+  const verifyingContract = strictAddress(contract, 'RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address');
   return { name: 'SettlementVault', version: '1', chainId, verifyingContract };
 }
 
