@@ -11,10 +11,11 @@ test('verifies the fixture offline and formats base units', async () => {
   expect(statusLines(r)).toContain('Stages 1 and 2: signatures (8 of 8), record links and application-time order: VERIFIED LOCALLY')
 })
 
-test('refuses a fieldValueSalt before verification', async () => {
+test('refuses a fieldValueSalt before verification, naming the object and not the key', async () => {
   const b = bundle()
   b.records.result.message.fieldValueSalt = zero
-  await expect(offline(b)).rejects.toThrow('result.message.fieldValueSalt: unknown key')
+  const error = await offline(b).then(() => undefined, (e) => e)
+  expect(error?.message).toBe('result.message: unknown key')
 })
 test('refuses missing and unknown manifest keys', async () => {
   const m = structuredClone(manifest)

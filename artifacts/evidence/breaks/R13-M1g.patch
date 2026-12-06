@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/manifest.ts b/apps/services/src/chain/manifest.ts
+index 8b87d605..a2bd50df 100644
+--- a/apps/services/src/chain/manifest.ts
++++ b/apps/services/src/chain/manifest.ts
+@@ -54,6 +54,6 @@ export function loadManifest(path: string): Manifest {
+ }
+ 
+ export function domainOf(manifest: Manifest): RecordDomain {
+-  const m = requireManifest(manifest, 'domainOf');
++  const m = manifest;
+   return { name: 'SettlementVault', version: '1', chainId: m.chainId, verifyingContract: m.settlementVault };
+ }

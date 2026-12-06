@@ -1,0 +1,12 @@
+diff --git a/apps/services/scripts/deploy-local.ts b/apps/services/scripts/deploy-local.ts
+index 3296d549..2a725a8c 100644
+--- a/apps/services/scripts/deploy-local.ts
++++ b/apps/services/scripts/deploy-local.ts
+@@ -53,7 +53,6 @@ function fail(step: string, err: unknown): never {
+ }
+ 
+ try {
+-  loadDeployArtifacts(values['contracts-out']);
+ } catch (err) {
+   fail('reading the contract artifacts in --contracts-out', err);
+ }

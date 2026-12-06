@@ -171,11 +171,11 @@ const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const READY_DEADLINE_MS = 15_000;
 /** Waits until every run has acknowledged its pause; fails when one ends first or the deadline passes. */
 async function allReady(runs: Paused[]): Promise<void> {
-  const until = Date.now() + READY_DEADLINE_MS;
+  const until = performance.now() + READY_DEADLINE_MS;
   for (const [i, p] of runs.entries()) {
     while (!existsSync(join(p.dir, 'ready'))) {
       assert.ok(!p.settled, `writer ${i} ended before acknowledging its pause`);
-      assert.ok(Date.now() < until, `writer ${i} did not acknowledge its pause within ${READY_DEADLINE_MS} ms`);
+      assert.ok(performance.now() < until, `writer ${i} did not acknowledge its pause within ${READY_DEADLINE_MS} ms`);
       await sleep(20);
     }
   }
@@ -488,17 +488,42 @@ test('umask 077 preserves the documented file modes', withRoot((root) => {
   assertComplete(root);
 }));
 
-test('rendered Compose maps each service to its distinct required key file', withRoot((root) => {
-  const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8' });
+/**
+ * Renders Compose in `root` with every COMPOSE_ variable cleared and EUTHYNA_DEPLOYMENT_DIR set to
+ * `deployment` (cleared when undefined), and checks each service's env files.
+ */
+function assertKeyFiles(root: string, deployment?: string): void {
+  const env: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('COMPOSE_') && k !== 'EUTHYNA_DEPLOYMENT_DIR'));
+  if (deployment !== undefined) env.EUTHYNA_DEPLOYMENT_DIR = deployment;
+  const r = spawnSync('docker', ['compose', 'config', '--no-env-resolution', '--format', 'json'], { cwd: root, encoding: 'utf8', env });
   assert.equal(r.status, 0);
   const services = JSON.parse(r.stdout).services;
   for (const role of ['vault-release', 'buyer-agent', 'provider-alpha', 'provider-beta']) {
     const files = services[role].env_file;
     const docker = join(realpathSync(root), 'docker');
-    assert.deepEqual(files.map((file: {path: string}) => file.path), [
-      join(docker, 'domain.env'), join(docker, 'secrets', role + '.env'),
+    assert.deepEqual(files.map((file: {path: string; required?: boolean}) => [file.path, file.required ?? true]), [
+      [join(deployment ?? join(docker, 'no-deployment'), 'chain.env'), true], [join(docker, 'secrets', role + '.env'), true],
     ]);
-    for (const file of files) assert.equal(file.required ?? true, true);
+  }
+}
+
+test('rendered Compose maps each service to the shared chain.env and its distinct key file, both required, and no other env file; chain.env is under docker/no-deployment when EUTHYNA_DEPLOYMENT_DIR is unset', withRoot((root) => {
+  assertKeyFiles(root);
+}));
+
+test("rendered Compose reads the shared chain.env from EUTHYNA_DEPLOYMENT_DIR when it is set", withRoot((root) => {
+  assertKeyFiles(root, join(root, '.deployments', '31337-0xdeployment'));
+}));
+
+test('the rendered Compose check ignores a COMPOSE_FILE in the environment that adds an env file', withRoot((root) => {
+  writeFileSync(join(root, 'compose-extra.yml'), 'services:\n  vault-release:\n    env_file:\n      - path: docker/extra.env\n        required: false\n');
+  const saved = process.env.COMPOSE_FILE;
+  process.env.COMPOSE_FILE = 'docker-compose.yml:compose-extra.yml';
+  try {
+    assertKeyFiles(root);
+  } finally {
+    if (saved === undefined) delete process.env.COMPOSE_FILE;
+    else process.env.COMPOSE_FILE = saved;
   }
 }));
 

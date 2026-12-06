@@ -1,0 +1,22 @@
+diff --git a/apps/services/test/release-exchange-deadline.test.ts b/apps/services/test/release-exchange-deadline.test.ts
+index e8d2a57d..06a70687 100644
+--- a/apps/services/test/release-exchange-deadline.test.ts
++++ b/apps/services/test/release-exchange-deadline.test.ts
+@@ -30,7 +30,7 @@ test('a provider answer that never finishes: both overlapping releases end with
+   const calls: string[] = [];
+   const transport = (async (url: URL | string, init?: RequestInit) => {
+     calls.push(`${init?.method ?? 'GET'} ${new URL(String(url)).pathname}`);
+-    if (!stall) return fetch(url, init);
++    if (!stall) { await new Promise((ok) => setTimeout(ok, 400)); return fetch(url, init); }
+     // Headers arrive, then part of the body, then nothing; the abort signal is ignored.
+     return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"ack":')) }));
+   }) as typeof fetch;
+@@ -52,7 +52,7 @@ test('a provider answer that never finishes: both overlapping releases end with
+   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
+ 
+   stall = false;
+-  const third = await handleRelease(answering, body());
++  const third = await handleRelease(deps, body());
+   assert.equal(third.status, 200, third.body);
+   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
+ });

@@ -121,8 +121,8 @@ test('an acknowledgement naming another release request or another order is refu
     assert.deepEqual(res(out), { status: 502, body: { code: 'BAD_ACK' } }, JSON.stringify(change));
     const row = readReservation(w.vaultDb, o.orderId)!;
     assert.equal(row.state, 'RESERVED', JSON.stringify(change));
-    assert.equal(row.receiptJson, null);
-    assert.equal(row.ackJson, null);
+    assert.equal(row.receipt, null);
+    assert.equal(row.ack, null);
   }
 });
 

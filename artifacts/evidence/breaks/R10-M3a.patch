@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index fbb73e97..a210466f 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -218,7 +218,7 @@ async function main(): Promise<number> {
+   // Every vault entry the run uses, the getters read back after the broadcast included, must equal
+   // its pinned form in full (vaultInterface: types, tuple components, indexed flags, state
+   // mutability), checked here before any container command or chain request.
+-  const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
++  const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
+   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
+   const key = await at('relayer key', () => relayerKey(manifest.chainId));
+   let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));

@@ -1,0 +1,30 @@
+diff --git a/apps/services/scripts/deploy-local.ts b/apps/services/scripts/deploy-local.ts
+index 3296d549..15bb8bdc 100644
+--- a/apps/services/scripts/deploy-local.ts
++++ b/apps/services/scripts/deploy-local.ts
+@@ -69,12 +69,6 @@ try {
+ } catch (err) {
+   fail('reading the chain through --rpc', err);
+ }
+-let staged: Stage;
+-try {
+-  staged = stageDeployment(resolve(values['out-root']), predicted);
+-} catch (err) {
+-  fail('creating the deployment directory under --out-root', err);
+-}
+ let manifest;
+ try {
+   manifest = await deployLocal(values.rpc, values['contracts-out'], {
+@@ -86,6 +80,12 @@ try {
+   discardStage(staged);
+   fail('the deployment through --rpc', err);
+ }
++let staged: Stage;
++try {
++  staged = stageDeployment(resolve(values['out-root']), predicted);
++} catch (err) {
++  fail('creating the deployment directory under --out-root', err);
++}
+ // The manifest also pins each provider's signer and payout recipient, the form verifyctl reads.
+ const providers = pinsOf(pinned);
+ let published;

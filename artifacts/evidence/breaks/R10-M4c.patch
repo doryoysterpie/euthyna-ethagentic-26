@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/scripts/sepolia-check.mjs b/packages/verifier/scripts/sepolia-check.mjs
+index da4bbe5f..225e1d7b 100644
+--- a/packages/verifier/scripts/sepolia-check.mjs
++++ b/packages/verifier/scripts/sepolia-check.mjs
+@@ -75,7 +75,7 @@ function check(directory) {
+   const read = (name) => readFileSync(join(directory, name), 'utf8')
+   const manifest = parseManifest(read('manifest.json'))
+   if (manifest.chainId !== 11155111) throw Error('expected Sepolia chain 11155111')
+-  const urls = readJson(read('rpc.json'))
++  const urls = JSON.parse(read('rpc.json'))
+   if (!Array.isArray(urls) || urls.length < 1 || urls.length > 3)
+     throw Error('expected one to three RPC URLs')
+   const rpc = urls.flatMap((url) => ['--rpc', url])

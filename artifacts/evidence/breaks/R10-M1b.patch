@@ -1,0 +1,24 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 3434125a..2f8ca1b2 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -145,7 +145,6 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+     } catch {
+       throw new InvalidDeployInput(message);
+     }
+-    if (a === ZERO) throw new InvalidDeployInput(message);
+     return a;
+   };
+   return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };
+diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
+index fe4fe72d..0880f1a6 100644
+--- a/packages/shared/src/address.ts
++++ b/packages/shared/src/address.ts
+@@ -11,7 +11,6 @@ export function strictAddress(value: unknown, message: string): Address {
+   const digits = value.slice(2)
+   const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase()
+   if (!singleCase && !isAddress(value, { strict: true })) throw new Error(message)
+-  if (/^0+$/.test(digits)) throw new Error(message)
+   return getAddress(`0x${digits.toLowerCase()}`)
+ }
+ 

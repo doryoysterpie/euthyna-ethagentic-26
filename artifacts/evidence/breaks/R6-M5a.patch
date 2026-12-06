@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/json.ts b/packages/verifier/src/json.ts
+index 3f2a2727..c38dc12f 100644
+--- a/packages/verifier/src/json.ts
++++ b/packages/verifier/src/json.ts
+@@ -40,7 +40,7 @@ function read(source: string, parseNumber: (token: string) => unknown): unknown
+     return parse(source, null, { parseNumber })
+   } catch (error) {
+     const message = error instanceof Error ? error.message : ''
+-    if (OWN_MESSAGES.has(message)) throw error
++    throw error
+     throw Error(message.startsWith('Duplicate key') ? 'JSON key held twice with different values' : 'Malformed JSON')
+   }
+ }

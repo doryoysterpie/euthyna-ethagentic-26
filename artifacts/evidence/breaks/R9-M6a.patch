@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 6e0b2808..8b5350d6 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -60,7 +60,7 @@ function integer(value: unknown, path: string): bigint {
+ // services' record parser also reads: a uint64 is a time, 0..2^63 - 1.
+ function uint(value: unknown, type: BoundedUint, path: string): bigint {
+   const n = integer(value, path)
+-  if (!withinUint(type, n)) throw Error(path + ': integer out of range')
++  if (n < 0n || n >= 1n << (type === 'uint8' ? 8n : type === 'uint64' ? 64n : 256n)) throw Error(path + ': integer out of range')
+   return n
+ }
+ /** A uint8, or a chain ID (0 to 2^53 - 1), as a number. The services' deploy outputs call this for the chain ID. */

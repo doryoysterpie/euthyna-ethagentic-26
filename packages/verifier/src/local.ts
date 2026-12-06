@@ -1,9 +1,14 @@
 import { formatUnits, recoverAddress, type Hex } from 'viem'
 import { commitFieldSet, consideredQuotesRoot, deliveryId, evidenceBundleHash, hashRecord, outcomeCommit, orderedTimestampPairs, type OrderTimestamps } from '../.build/shared/index.js'
-import { providers, recordKeys, types, type Bundle, type Manifest, type RecordKey } from './input.js'
+import { parseBundle, parseManifest, providers, recordKeys, types, type RecordKey } from './input.js'
 import { checked, type Code, type Failure } from './report.js'
 
-export function orderContext(m: Manifest, b: Bundle) {
+/**
+ * The order's context: the manifest and the bundle, each read here by its parser (JSON text or a
+ * value; a value already parsed reads the same), and what follows from them.
+ */
+export function orderContext(manifest: unknown, bundle: unknown) {
+  const m = parseManifest(manifest), b = parseBundle(bundle)
   const r = b.records
   const digests = Object.fromEntries(recordKeys.map(k =>
     [k, hashRecord(b.domain, types[k], r[k].message)])) as Record<RecordKey, Hex>

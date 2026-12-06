@@ -1,0 +1,16 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..feb3d875 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -54,9 +54,9 @@ function writeWhole(path: string, text: string, opened: () => void): void {
+     const bytes = Buffer.from(text, 'utf8');
+     let done = 0;
+     while (done < bytes.length) {
+-      const written = writeSync(fd, bytes, done, bytes.length - done);
++      const written = writeSync(fd, bytes, done, Math.ceil((bytes.length - done) / 2));
+       if (!(written > 0)) throw new Error('write made no progress');
+-      done += written;
++      done = bytes.length;
+     }
+     fsyncSync(fd);
+   } finally {

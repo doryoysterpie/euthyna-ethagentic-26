@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index 1eac84fa..5ab44c94 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -205,7 +205,6 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
+   // The vault reserves only at a time t it reads in MIN_SECONDS..MAX_SECONDS (src/clock.ts), with
+   // requestedAt <= t <= quoteExpiry and t <= the mandate's expiry, so a body whose request is later
+   // than either expiry can never be released. acceptedAt <= requestedAt (times()).
+-  check(rq.requestedAt <= q.quoteExpiry, 'QUOTE_EXPIRED', 'releaseRequest.requestedAt <= quoteExpiry');
+   check(rq.requestedAt <= mandate.message.expiry, 'MANDATE_EXPIRED', 'releaseRequest.requestedAt <= expiry');
+   return { winner, mandate, quote, acceptance, request };
+ }

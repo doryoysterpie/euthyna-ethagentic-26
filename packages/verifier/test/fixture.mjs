@@ -24,6 +24,8 @@ export function bundle() {
   const { domain, records, openings, decisionRationale } = fixture
   return structuredClone({ domain, records, openings, decisionRationale })
 }
+// A bundle as JSON text: its bigints are the fees and times, which the bundle's JSON holds as decimal strings.
+export const wire = value => JSON.stringify(value, (_, v) => typeof v === 'bigint' ? v.toString() : v)
 export const account = addressIndex => mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex })
 export const zero = '0x' + '00'.repeat(32)
 export function codes(stage) { return stage.failures.map(f => f.code + ' ' + f.subject) }

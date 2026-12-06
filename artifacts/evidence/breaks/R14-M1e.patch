@@ -1,0 +1,21 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..9a682726 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -196,7 +196,6 @@ export function writeDeployOutputs(
+   readManifest: (text: string) => unknown,
+   hooks: PublishHooks = {},
+ ): PublishResult & { dir: string } {
+-  requireManifest(manifestJson, 'writeDeployOutputs');
+   return publishDeployment(stageDeployment(root, manifest, hooks), manifest, manifestJson, readManifest, hooks);
+ }
+ 
+@@ -217,7 +216,7 @@ export function publishDeployment(
+ ): PublishResult & { dir: string } {
+   let m: Manifest;
+   try {
+-    m = requireManifest(manifestJson, 'publishDeployment');
++    m = manifestJson as Manifest;
+     if (basename(s.dir) !== deploymentName(manifest) || basename(s.dir) !== deploymentName(m)) {
+       throw new Error('the deployment is not the one its directory was staged for');
+     }

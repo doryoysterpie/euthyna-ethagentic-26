@@ -1,14 +1,20 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
-import { formatUnits, toHex } from 'viem'
+import { formatUnits, getAddress, toHex } from 'viem'
 import fc from 'fast-check'
 import { parseManifest, parseBundle, statusLines, verify } from '../dist/src/index.js'
 import { parseIntegerJson } from '../dist/src/json.js'
+import { types } from '../dist/src/input.js'
+import { recordTypes } from '../dist/.build/shared/index.js'
 import { runCli } from '../dist/src/cli.js'
 import { chainStage, rpcClient } from '../dist/src/chain.js'
 import { orderContext, feeReport, links, signatures } from '../dist/src/local.js'
 import { checked } from '../dist/src/report.js'
-import { bundle, codes, manifest, zero } from './fixture.mjs'
+import { bundle, codes, manifest, wire, zero } from './fixture.mjs'
 
 const cached = JSON.parse(readFileSync(new URL('./fixtures/receipt.json', import.meta.url)))
 const order = () => orderContext(manifest, bundle())
@@ -73,6 +79,176 @@ test('input errors identify invalid shapes, values and paths', () => {
   expect(parsed.records.alpha.signature).toBe('0x0fef')
   expect(parsed.records.mandate.message.orderId).toBe('0x' + 'ab'.repeat(32))
 })
+
+// Every address in the bundle is read by the one strict reader the manifest uses: the domain's
+// verifying contract and each record's address fields refuse a bad mixed-case checksum, zero and the
+// other malformed forms, and accept the all-uppercase form of a valid address, which Stages 1 and 2
+// then read exactly as the checksummed form.
+const BUNDLE_ADDRESSES = [
+  ['domain.verifyingContract', 'domain.verifyingContract'],
+  ['records.mandate.message.buyerAgent', 'mandate.buyerAgent'],
+  ['records.alpha.message.providerSigner', 'alpha.providerSigner'],
+  ['records.alpha.message.payoutRecipient', 'alpha.payoutRecipient'],
+  ['records.beta.message.providerSigner', 'beta.providerSigner'],
+  ['records.beta.message.payoutRecipient', 'beta.payoutRecipient'],
+  ['records.acceptance.message.payoutRecipient', 'acceptance.payoutRecipient'],
+  ['records.result.message.payoutRecipient', 'result.payoutRecipient'],
+]
+const at = (input, path) => { const keys = path.split('.'), last = keys.pop(); return [keys.reduce((o, k) => o[k], input), last] }
+const badChecksum = value => {
+  const checksummed = getAddress(value), i = [...checksummed].findIndex((c, j) => j > 1 && /[a-fA-F]/.test(c))
+  const c = checksummed[i]
+  return checksummed.slice(0, i) + (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()) + checksummed.slice(i + 1)
+}
+test('every bundle address refuses a bad checksum, zero and malformed hex, and accepts the all-uppercase form', async () => {
+  let refused = 0
+  for (const [path, label] of BUNDLE_ADDRESSES) {
+    const [holder, key] = at(bundle(), path)
+    const valid = holder[key]
+    for (const bad of [badChecksum(valid), '0x' + '0'.repeat(40), '0x1', '0x' + 'a'.repeat(39), '0x' + 'a'.repeat(41), 'NOT-AN-ADDRESS']) {
+      const input = bundle(), [o, k] = at(input, path)
+      o[k] = bad
+      expect(() => parseBundle(input), path + ' as ' + bad).toThrow(label + ': expected address')
+      await expect(verify(manifest, input, { mode: 'rpc', tx: zero, urls: ['http://127.0.0.1:9'] })).rejects.toThrow(label + ': expected address')
+      refused += 1
+    }
+    const input = bundle(), [o, k] = at(input, path)
+    o[k] = '0x' + valid.slice(2).toUpperCase()
+    const [p, pk] = at(parseBundle(input), path.replace(/^records\.(\w+)\.message\./, 'records.$1.message.'))
+    expect(p[pk]).toBe(getAddress(valid))
+  }
+  expect(refused).toBe(48)
+  const upper = bundle()
+  upper.domain.verifyingContract = '0x' + upper.domain.verifyingContract.slice(2).toUpperCase()
+  const order = orderContext(parseManifest(manifest), parseBundle(upper))
+  expect(codes(await signatures(order))).toEqual([])
+  expect(codes(links(order))).toEqual([])
+})
+
+// Order 1 selects beta and Order 4 alpha, so each slot is read once as the winning quote and once as
+// the losing one. verifyctl itself is run, on the committed Sepolia bundles and receipt caches.
+test('verifyctl refuses a requiredFieldCount given as text in the winning or the losing quote, and passes the committed order1 and order4 bundles', () => {
+  const file = path => fileURLToPath(new URL(path, import.meta.url))
+  const sepolia = path => file('./fixtures/sepolia/' + path)
+  const settlements = JSON.parse(readFileSync(sepolia('settlements.json'), 'utf8'))
+  const dir = mkdtempSync(join(tmpdir(), 'verifyctl-'))
+  const run = (order, path) => spawnSync(process.execPath, [file('../bin/verifyctl.js'), 'verify', '--manifest', sepolia('manifest.json'),
+    '--bundle', path, '--cache', sepolia('cache/' + order), '--tx', settlements[order]], { encoding: 'utf8' })
+  try {
+    for (const order of ['order1.json', 'order4.json']) {
+      const source = readFileSync(sepolia(order), 'utf8')
+      const valid = run(order, sepolia(order))
+      // A cached receipt is never a chain confirmation, so a valid bundle exits 1 here with Stage 3 CACHED.
+      expect([valid.status, valid.stderr], order).toEqual([1, ''])
+      const report = JSON.parse(valid.stdout)
+      expect([report.stage1, report.stage2, report.stage3].map(s => [s.status, s.failures]), order).toEqual([['PASS', []], ['PASS', []], ['CACHED', []]])
+      expect(parseBundle(JSON.parse(source)), order + ' as a parsed object').toEqual(parseBundle(source))
+      for (const quote of ['alpha', 'beta']) {
+        const changed = JSON.parse(source), message = changed.records[quote].message
+        message.requiredFieldCount = String(message.requiredFieldCount)
+        const path = join(dir, 'bundle.json'), refusal = quote + '.requiredFieldCount: expected number, not text'
+        writeFileSync(path, JSON.stringify(changed))
+        const refused = run(order, path)
+        expect([refused.status, refused.stdout, refused.stderr], order + ' ' + quote).toEqual([2, '', refusal + '\n'])
+        expect(() => parseBundle(changed), order + ' ' + quote + ' as a parsed object').toThrow(refusal)
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+  // Chain IDs are read as before: a decimal string is accepted.
+  expect(parseManifest({ ...manifest, chainId: String(manifest.chainId) }).chainId).toBe(manifest.chainId)
+}, 60000)
+
+// The same rule as the services' record reader: these three are plain decimal text and nothing else in text.
+test("every numeric field of a losing quote refuses text its type does not take, in verifyctl's JSON text and as a parsed object", () => {
+  const sepolia = path => readFileSync(new URL('./fixtures/sepolia/' + path, import.meta.url), 'utf8')
+  for (const [order, losing] of [['order1.json', 'alpha'], ['order4.json', 'beta']]) {
+    const source = sepolia(order), refuses = (field, value, detail) => {
+      const changed = JSON.parse(source)
+      changed.records[losing].message[field] = value
+      for (const input of [JSON.stringify(changed), changed])
+        expect(() => parseBundle(input), [order, losing, field, JSON.stringify(value)].join(' ')).toThrow(losing + '.' + field + ': expected ' + detail)
+    }
+    expect(parseBundle(source).records[losing].message.fee).toBeTypeOf('bigint')
+    for (const field of ['fee', 'quotedAt', 'quoteExpiry'])
+      for (const value of ['two', '0x10', '1.5', ' 5', '05', '']) refuses(field, value, 'bigint or decimal string')
+    for (const value of ['two', '0x10', '1.5', ' 5', '05', '', '2', '9']) refuses('requiredFieldCount', value, 'number, not text')
+  }
+})
+
+// The bundle's number rule: every integer wider than 32 bits is a canonical decimal string in JSON, since
+// a JSON number loses precision above 2^53, and every uint8 is a JSON number.
+const WIDE = [
+  'mandate.maxFee',
+  'mandate.issuedAt',
+  'mandate.expiry',
+  'alpha.fee',
+  'alpha.quotedAt',
+  'alpha.quoteExpiry',
+  'beta.fee',
+  'beta.quotedAt',
+  'beta.quoteExpiry',
+  'acceptance.agreedFee',
+  'acceptance.acceptedAt',
+  'releaseRequest.requestedAt',
+  'deliveryAck.ackedAt',
+  'releaseReceipt.authorizedAt',
+  'releaseReceipt.releasedAt',
+  'result.invoicedFee',
+  'result.completedAt',
+]
+const WIDE_FIELDS = Object.entries(types).flatMap(([record, type]) =>
+  recordTypes[type].filter(f => f.type === 'uint64' || f.type === 'uint256').map(f => [record, f.name]))
+test('every uint64 and uint256 of the eight signed records is refused as a JSON number, by record, field and reason, and read as a decimal string', () => {
+  expect(WIDE_FIELDS.map(f => f.join('.'))).toEqual(WIDE)
+  for (const [record, field] of WIDE_FIELDS) {
+    const path = record + '.' + field, input = bundle(), message = input.records[record].message, value = message[field]
+    expect(parseBundle(wire(input)).records[record].message[field], path + ' as a decimal string').toBe(value)
+    expect(parseBundle(input).records[record].message[field], path + ' as a bigint in an object').toBe(value)
+    message[field] = 'TOKEN'
+    const source = wire(input)
+    for (const token of [String(value), '0', '-1', '1.5', '1e3', '1e78', '9007199254740993'])
+      expect(() => parseBundle(source.replace('"TOKEN"', token)), path + ' as ' + token).toThrow(path + ': expected decimal string, not a JSON number')
+    for (const text of ['+1', '-1', '01', ' 1', '1 ', '1.0', '1e3', '0x1', ''])
+      expect(() => parseBundle(source.replace('TOKEN', text)), path + ' as text ' + text).toThrow(path + ': expected bigint or decimal string')
+    message[field] = Number(value)
+    expect(() => parseBundle(input), path + ' as a JavaScript number').toThrow(path + ': expected bigint or decimal string')
+  }
+})
+
+test('verdictCode is refused as text, by field and reason, and read as a JSON number', () => {
+  const input = bundle(), result = input.openings.result, code = result.verdictCode
+  expect(parseBundle(wire(input)).openings.result.verdictCode).toBe(code)
+  for (const text of [String(code), '0', '01', '']) {
+    result.verdictCode = text
+    for (const form of [input, wire(input)]) expect(() => parseBundle(form), JSON.stringify(text)).toThrow('verdictCode: expected number, not text')
+  }
+  result.verdictCode = 'TOKEN'
+  const source = wire(input)
+  for (const token of ['1.5', '1e78']) expect(() => parseBundle(source.replace('"TOKEN"', token)), token).toThrow('verdictCode: expected integer number')
+  expect(() => parseBundle(source.replace('"TOKEN"', '256'))).toThrow('verdictCode: integer out of range')
+})
+
+test('verifyctl exits 2 and names the field and the reason for a wide field as a JSON number and for verdictCode as text', () => {
+  const file = path => fileURLToPath(new URL(path, import.meta.url))
+  const dir = mkdtempSync(join(tmpdir(), 'verifyctl-')), path = join(dir, 'bundle.json')
+  const source = readFileSync(file('./fixtures/sepolia/order1.json'), 'utf8')
+  const refuses = (change, refusal) => {
+    const changed = JSON.parse(source)
+    change(changed)
+    writeFileSync(path, JSON.stringify(changed))
+    const p = spawnSync(process.execPath, [file('../bin/verifyctl.js'), 'verify', '--manifest', file('./fixtures/sepolia/manifest.json'), '--bundle', path, '--offline'], { encoding: 'utf8' })
+    expect([p.status, p.stdout, p.stderr]).toEqual([2, '', refusal + '\n'])
+  }
+  try {
+    for (const [record, field] of [['mandate', 'maxFee'], ['alpha', 'fee'], ['beta', 'quotedAt'], ['deliveryAck', WIDE_FIELDS.find(f => f[0] === 'deliveryAck')[1]]])
+      refuses(b => { b.records[record].message[field] = Number(b.records[record].message[field]) }, record + '.' + field + ': expected decimal string, not a JSON number')
+    refuses(b => { b.openings.result.verdictCode = String(b.openings.result.verdictCode) }, 'verdictCode: expected number, not text')
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+}, 60000)
 
 test('CLI rejects ambiguous modes and missing arguments before reading evidence', async () => {
   const inputs = ['verify', '--manifest', 'm', '--bundle', 'b']
@@ -414,4 +590,25 @@ test.each([
   const { stage } = await replay(c)
   expect(codes(stage)).toEqual([failure])
   expect(stage.status).toBe('FAIL')
+})
+
+// orderContext and chainStage are exported, so each reads its own inputs: orderContext runs the
+// manifest and the bundle through their parsers, and chainStage re-reads the order it is given before
+// any mode is chosen. Reading parsed values again gives the same order.
+test('orderContext and chainStage refuse a manifest or bundle with a malformed address, and accept parsed input unchanged', async () => {
+  const flip = a => { const c = getAddress(a), i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch))
+    return c.slice(0, i) + (c[i] === c[i].toLowerCase() ? c[i].toUpperCase() : c[i].toLowerCase()) + c.slice(i + 1) }
+  const good = orderContext(manifest, bundle())
+  expect(orderContext(parseManifest(manifest), parseBundle(bundle()))).toEqual(good)
+  expect((await chainStage(good, { mode: 'offline' })).stage.status).toBe('UNCONFIRMED')
+  const zeroAddress = '0x' + '0'.repeat(40)
+  for (const [form, value] of [['bad checksum', flip(manifest.bankAuthority)], ['zero', zeroAddress], ['marker', 'ORDER-MARKER']]) {
+    const m = { ...structuredClone(manifest), bankAuthority: value }
+    const b = bundle()
+    b.domain.verifyingContract = value
+    expect(() => orderContext(m, bundle()), 'manifest ' + form).toThrow()
+    expect(() => orderContext(manifest, b), 'bundle ' + form).toThrow()
+    await expect(chainStage({ ...good, m }, { mode: 'offline' }), 'chainStage manifest ' + form).rejects.toThrow()
+    await expect(chainStage({ ...good, b }, { mode: 'offline' }), 'chainStage bundle ' + form).rejects.toThrow()
+  }
 })

@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
+index b5ad41c1..f778bf7d 100644
+--- a/apps/services/src/vault/bankctl.ts
++++ b/apps/services/src/vault/bankctl.ts
+@@ -39,8 +39,8 @@ function main(command: string | undefined): void {
+   switch (command) {
+     case 'set-policy': {
+       const raw = stdinJson();
+-      parseBankPolicy(raw);
+       writeFileAtomic(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
++      parseBankPolicy(raw);
+       console.log(JSON.stringify({ policyFile }));
+       return;
+     }

@@ -1,0 +1,12 @@
+diff --git a/packages/verifier/src/abi.ts b/packages/verifier/src/abi.ts
+index 201dfe71..f64dc8e3 100644
+--- a/packages/verifier/src/abi.ts
++++ b/packages/verifier/src/abi.ts
+@@ -8,6 +8,6 @@ function pick<A extends readonly { type: string; name?: string }[], T extends st
+   if (found.length !== 1) throw Error(`the pinned ABI holds no single ${type} ${name}`)
+   return found[0] as Extract<A[number], { type: T; name: N }>
+ }
+-export const vaultAbi = [...PINNED_ABI.SettlementVault, pick(PINNED_ABI.MockUSDC, 'function', 'decimals')] as const
++export const vaultAbi = [...PINNED_ABI.SettlementVault, { ...pick(PINNED_ABI.MockUSDC, 'function', 'decimals'), stateMutability: 'view' }] as const
+ export const transferAbi = [pick(PINNED_ABI.MockUSDC, 'event', 'Transfer')] as const
+ export const settlementAbi = [pick(PINNED_ABI.SettlementVault, 'function', 'settleOrder')] as const

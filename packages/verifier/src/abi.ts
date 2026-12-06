@@ -1,23 +1,13 @@
-import { parseAbi, type Abi } from 'viem'
-import { recordTypes } from '../.build/shared/index.js'
-import { types } from './input.js'
+import { PINNED_ABI } from '../.build/shared/index.js'
 
-export const vaultAbi = parseAbi([
-  'event OrderSettled(bytes32 indexed orderId, bytes32 evidenceBundleHash, address payoutRecipient, uint256 agreedFee)',
-  'function anchoredEvidence(bytes32) view returns (bytes32)', 'function settledOrders(bytes32) view returns (bool)',
-  'function bankAuthority() view returns (address)', 'function releaseAuthority() view returns (address)',
-  'function paymentToken() view returns (address)', 'function decimals() view returns (uint8)',
-])
-export const transferAbi = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)'])
-const envelopeParts = [
-  ['mandate',types.mandate], ['winningQuote',types.beta], ['acceptance',types.acceptance],
-  ['releaseReceipt',types.releaseReceipt], ['result',types.result],
-] as const
-export const settlementAbi = [{
-  type: 'function', name: 'settleOrder', stateMutability: 'nonpayable', outputs: [],
-  inputs: [{ name: 'env', type: 'tuple', components: envelopeParts.map(([name,type]) => ({
-    name, type: 'tuple', components: [
-      { name: 'message', type: 'tuple', components: recordTypes[type] }, { name: 'signature', type: 'bytes' },
-    ],
-  })) }],
-}] satisfies Abi
+// Stage 3 encodes and decodes with the pinned ABIs in packages/shared/src/pinned-abi.ts, the module
+// the services' deploy, settle, read-back and order runner use: the forge build of contracts/src
+// with internalType left out. decimals is MockUSDC's own entry, pure as forge compiles it.
+function pick<A extends readonly { type: string; name?: string }[], T extends string, N extends string>(abi: A, type: T, name: N): Extract<A[number], { type: T; name: N }> {
+  const found = abi.filter(e => e.type === type && e.name === name)
+  if (found.length !== 1) throw Error(`the pinned ABI holds no single ${type} ${name}`)
+  return found[0] as Extract<A[number], { type: T; name: N }>
+}
+export const vaultAbi = [...PINNED_ABI.SettlementVault, pick(PINNED_ABI.MockUSDC, 'function', 'decimals')] as const
+export const transferAbi = [pick(PINNED_ABI.MockUSDC, 'event', 'Transfer')] as const
+export const settlementAbi = [pick(PINNED_ABI.SettlementVault, 'function', 'settleOrder')] as const

@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/buyer/flow.ts b/apps/services/src/buyer/flow.ts
+index bcb4e113..3400f390 100644
+--- a/apps/services/src/buyer/flow.ts
++++ b/apps/services/src/buyer/flow.ts
+@@ -198,7 +198,6 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
+       acceptedAt: deps.clock.nowSeconds(),
+     };
+     // Nothing is signed with a time the vault can never read or store.
+-    checkStorableTime(acceptance.acceptedAt, 'acceptance.acceptedAt');
+     const request: ReleaseRequest = {
+       orderId: m.mandate.message.orderId,
+       acceptanceHash: digestOf(domain, 'OrderAcceptance', acceptance),

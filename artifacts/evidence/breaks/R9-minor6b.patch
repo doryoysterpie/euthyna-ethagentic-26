@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/roles.ts b/apps/services/src/roles.ts
+index 85f9b0a1..f2f4d5be 100644
+--- a/apps/services/src/roles.ts
++++ b/apps/services/src/roles.ts
+@@ -25,7 +25,7 @@ export const LAYOUT: Readonly<Record<Role, RoleLayout>> = {
+ export function parseRole(value: string | undefined): Role {
+   const role = ROLES.find((r) => r === value);
+   if (role === undefined) {
+-    throw new Error(`SERVICE_ROLE must be one of ${ROLES.join(', ')}`);
++    throw new Error(`SERVICE_ROLE must be one of ${ROLES.join(', ')}; got ${JSON.stringify(value)}`);
+   }
+   return role;
+ }

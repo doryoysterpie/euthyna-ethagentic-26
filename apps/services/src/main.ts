@@ -20,14 +20,25 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'
 const pinned = loadPinned(addressesFile);
 const domain = domainFromEnv();
 
+// Every key this role holds is checked against its pinned address before the store is opened, so
+// a wrong key stops startup with no store created.
+const keys = {
+  bank: role === 'vault-release' ? keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority) : undefined,
+  release: role === 'vault-release' ? keyFromEnv('RELEASE_AUTHORITY_PRIVATE_KEY', pinned.releaseAuthority) : undefined,
+  provider:
+    role === 'provider-alpha' || role === 'provider-beta'
+      ? keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', pinned.providers[role === 'provider-alpha' ? 'alpha' : 'beta'].signer)
+      : undefined,
+  buyer: role === 'buyer-agent' ? keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent) : undefined,
+};
+
 const path = storePath(dataRoot, role);
 const db = openStore(path);
 
 let app: Hono;
 switch (role) {
   case 'vault-release': {
-    // bankctl signs with the bank key; the service checks it here so a wrong key stops startup.
-    keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority);
+    // bankctl signs with the bank key; the service checks it above so a wrong key stops startup.
     migrateVaultStore(db);
     const routes = routesFromAddressesFile(addressesFile, {
       alpha: process.env.PROVIDER_ALPHA_URL ?? 'http://provider-alpha:8080',
@@ -40,7 +51,7 @@ switch (role) {
       domain,
       pinned,
       outbound: createOutboundClient(db, clock),
-      releaseKey: keyFromEnv('RELEASE_AUTHORITY_PRIVATE_KEY', pinned.releaseAuthority),
+      releaseKey: keys.release!,
     });
     break;
   }
@@ -57,13 +68,12 @@ switch (role) {
       domain,
       pinned,
       identity,
-      signerKey: keyFromEnv('PROVIDER_SIGNER_PRIVATE_KEY', identity.signer),
+      signerKey: keys.provider!,
     });
     break;
   }
   case 'buyer-agent': {
-    // The buyer signs from its scripts; the service checks the key here so a wrong key stops startup.
-    keyFromEnv('BUYER_AGENT_PRIVATE_KEY', pinned.buyerAgent);
+    // The buyer signs from its scripts; the service checks the key above so a wrong key stops startup.
     // Creates the buyer's release store; serves the health check.
     const { migrateBuyerStore } = await import('./buyer/release-store.ts');
     migrateBuyerStore(db);

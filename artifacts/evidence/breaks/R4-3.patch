@@ -1,0 +1,20 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..79f9f0c4 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -338,12 +338,12 @@ export async function settle(args: {
+     stop.abort();
+   }
+   // The hash is the signed transaction's own; the node's answer is compared with it and never used.
+-  const txHash = keccak256(serializedTransaction);
+-  args.onSigned?.(txHash);
+   if (monotonicMs() >= deadline) throw new ChainBehindResult(notReady);
+   const broadcast = pub.sendRawTransaction({ serializedTransaction });
+   const answered = await broadcast;
+-  if (typeof answered !== 'string' || answered.toLowerCase() !== txHash) {
++  const txHash = answered;
++  args.onSigned?.(txHash);
++  if (false) {
+     throw new Error("the node answered the broadcast with a hash other than the signed transaction's");
+   }
+   const receipt = await pub.waitForTransactionReceipt({ hash: txHash });

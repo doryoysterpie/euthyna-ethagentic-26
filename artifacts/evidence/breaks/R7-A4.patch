@@ -1,0 +1,27 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index fbb73e97..5632174b 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -221,11 +221,11 @@ async function main(): Promise<number> {
+   const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
+   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
+   const key = await at('relayer key', () => relayerKey(manifest.chainId));
+-  let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));
++  let stage: Stage = undefined as unknown as Stage;
+   try {
+     return await afterStaging(manifest, vaultAbi, invoiceText, invoice, key, stage, (s) => { stage = s; });
+   } finally {
+-    discardStage(stage);
++    if (stage !== undefined) discardStage(stage);
+   }
+ }
+ 
+@@ -248,7 +248,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
+     return id as Hex;
+   });
+   const dir = join(resolve(values.out), `${name}-${orderId}`);
+-  const stage = await at('output directory', () => nameRun(staged, dir));
++  const stage = await at('output directory', () => nameRun(staged ?? stageRun(resolve(values.out)), dir));
+   named(stage);
+ 
+   // The buyer's side runs where the buyer key lives.

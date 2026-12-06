@@ -1,10 +1,12 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { hashRecord, recordTypes, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
-import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address, type Hex } from 'viem';
+import { hashRecord, recordTypes, strictAddress, withinUint, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
+import { bytesToHex, hexToBytes, keccak256, type Address, type Hex } from 'viem';
 
 // JSON wire form of the shared record types, and synchronous signing and recovery over their
 // EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
-// travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture.
+// travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture. Every
+// uint64 field is a time, so it is signed and parsed only in 0..MAX_SECONDS, the bound in the shared
+// table (packages/shared/src/bounds.ts) that the verifier's input parser reads as well.
 
 export interface Signed<N extends RecordName> {
   readonly message: RecordMessage<N>;
@@ -21,11 +23,13 @@ const fieldsOf = (name: RecordName): readonly Field[] => recordTypes[name] as un
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
-const MAX: Record<string, bigint> = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n };
-
-/** True when `value` lies in the closed interval of the unsigned integer type `type`. */
+/**
+ * True when `value` lies in the closed interval of `type` in the shared bounds table
+ * (packages/shared/src/bounds.ts), which the verifier's input parser also reads; for uint64, a time,
+ * that is 0..MAX_SECONDS.
+ */
 export function fitsUint(type: 'uint64' | 'uint256', value: bigint): boolean {
-  return value >= 0n && value <= (MAX[type] ?? -1n);
+  return withinUint(type, value);
 }
 
 /** Throws IntegerRangeError unless every integer field of `message` lies in its type's interval. */
@@ -37,9 +41,9 @@ export function checkIntegerFields<N extends RecordName>(name: N, message: Recor
       field.type === 'uint64' || field.type === 'uint256'
         ? typeof v === 'bigint' && fitsUint(field.type, v)
         : field.type === 'uint8'
-          ? typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255
+          ? typeof v === 'number' && Number.isSafeInteger(v) && withinUint('uint8', BigInt(v))
           : true;
-    if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type}: ${String(v)}`);
+    if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type === 'uint64' ? '0..2^63 - 1' : field.type}: ${String(v)}`);
   }
 }
 
@@ -47,8 +51,12 @@ function parseField(record: string, field: Field, value: unknown): unknown {
   const where = `${record}.${field.name}`;
   switch (field.type) {
     case 'address':
-      if (typeof value !== 'string' || !isAddress(value, { strict: false })) throw new WireError(`${where}: not an address`);
-      return getAddress(value);
+      // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+      try {
+        return strictAddress(value, `${where}: not an address`);
+      } catch {
+        throw new WireError(`${where}: not an address`);
+      }
     case 'bytes32':
       if (typeof value !== 'string' || !BYTES32.test(value)) throw new WireError(`${where}: not bytes32`);
       return value.toLowerCase();
@@ -56,11 +64,11 @@ function parseField(record: string, field: Field, value: unknown): unknown {
     case 'uint256': {
       if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
       const n = BigInt(value);
-      if (n > (MAX[field.type] ?? 0n)) throw new WireError(`${where}: out of range`);
+      if (!withinUint(field.type, n)) throw new WireError(`${where}: out of range`);
       return n;
     }
     case 'uint8':
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || !withinUint('uint8', BigInt(value))) {
         throw new WireError(`${where}: not a uint8`);
       }
       return value;
@@ -77,8 +85,8 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new WireError(`${name}: not an object`);
   const obj = raw as Record<string, unknown>;
   const fields = fieldsOf(name);
-  const extra = Object.keys(obj).filter((k) => !fields.some((f) => f.name === k));
-  if (extra.length > 0) throw new WireError(`${name}: unknown fields ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message names only the record type.
+  if (Object.keys(obj).some((k) => !fields.some((f) => f.name === k))) throw new WireError(`${name}: unknown field`);
   const out: Record<string, unknown> = {};
   for (const field of fields) {
     if (!(field.name in obj)) throw new WireError(`${name}.${field.name}: missing`);
@@ -138,9 +146,33 @@ export function recoverSigner(digest: Hex, signature: Hex): Address {
     .addRecoveryBit(recovery)
     .recoverPublicKey(hexToBytes(digest));
   const uncompressed = point.toRawBytes(false).subarray(1);
-  return getAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`);
+  return strictAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`, 'the recovered signer is not an address');
 }
 
+/**
+ * The message with every address field read by the one strict reader, in checksummed form; a bad
+ * mixed-case checksum, zero or a value that is not an address throws WireError naming the field only.
+ */
+function readAddressFields<N extends RecordName>(name: N, message: RecordMessage<N>): RecordMessage<N> {
+  const out: Record<string, unknown> = { ...message };
+  for (const field of fieldsOf(name)) if (field.type === 'address') out[field.name] = parseField(name, field, out[field.name]);
+  return out as RecordMessage<N>;
+}
+
+/** The domain with its verifying contract read by the one strict reader; otherwise WireError. */
+function readDomain(domain: RecordDomain): RecordDomain {
+  try {
+    return { ...domain, verifyingContract: strictAddress(domain.verifyingContract, 'domain') };
+  } catch {
+    throw new WireError('domain.verifyingContract: not an address');
+  }
+}
+
+/**
+ * Signs a record. Every integer field, every address field and the domain's verifying contract are
+ * checked first, so a record or domain holding a malformed or zero address is never signed. The
+ * message returned is the one signed, its addresses in checksummed form.
+ */
 export function signRecord<N extends RecordName>(
   domain: RecordDomain,
   name: N,
@@ -148,13 +180,23 @@ export function signRecord<N extends RecordName>(
   privateKey: Hex,
 ): Signed<N> {
   checkIntegerFields(name, message);
-  return { message, signature: signDigest(privateKey, digestOf(domain, name, message)) };
+  const read = readAddressFields(name, message);
+  return { message: read, signature: signDigest(privateKey, digestOf(readDomain(domain), name, read)) };
 }
 
-/** True when `signed` was signed by `expected` (case-insensitive), false on any failure. */
+/**
+ * True when `signed` was signed by `expected`, false on any failure. It reads its own inputs: the
+ * record goes through parseSigned (every message address through the one strict reader), and the
+ * domain's verifying contract and `expected` through strictAddress, so a bad mixed-case checksum, zero
+ * or a value that is not an address is false, and any single case is accepted. The recovered signer
+ * and `expected` are compared in their checksummed forms.
+ */
 export function signedBy<N extends RecordName>(domain: RecordDomain, name: N, signed: Signed<N>, expected: string): boolean {
   try {
-    return recoverSigner(digestOf(domain, name, signed.message), signed.signature).toLowerCase() === expected.toLowerCase();
+    const record = parseSigned(name, signedToWire(name, signed));
+    const contract = strictAddress(domain.verifyingContract, 'domain.verifyingContract: not an address');
+    const signer = strictAddress(expected, 'the expected signer is not an address');
+    return recoverSigner(digestOf({ ...domain, verifyingContract: contract }, name, record.message), record.signature) === signer;
   } catch {
     return false;
   }

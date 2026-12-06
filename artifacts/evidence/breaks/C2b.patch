@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..158d00d6 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -118,7 +118,7 @@ function publish(
+     try {
+       (hooks.syncDir ?? syncDir)(s.staging);
+     } catch {
+-      flushed = false;
++      flushed = true;
+     }
+     hooks.step?.('flushed');
+     const names = Object.keys(files).sort();

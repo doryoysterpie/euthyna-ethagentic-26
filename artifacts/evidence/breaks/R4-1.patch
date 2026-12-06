@@ -1,0 +1,12 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index fbb73e97..bee5bb40 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -140,7 +140,6 @@ function answer(text: string): Record<string, unknown> {
+   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Stop('the answer is not a JSON object');
+   // The strict reader refuses a member held twice; verifyctl's reader is checked as well, so the run
+   // never checks or saves a value verifyctl would read differently.
+-  if (!readsAsVerifyctl(text)) throw new Stop('the answer is not JSON as verifyctl reads it');
+   return value as Record<string, unknown>;
+ }
+ 

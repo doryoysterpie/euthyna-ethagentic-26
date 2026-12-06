@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/main.ts b/apps/services/src/main.ts
+index d844514b..8ab3df34 100644
+--- a/apps/services/src/main.ts
++++ b/apps/services/src/main.ts
+@@ -20,6 +20,7 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'
+ const pinned = loadPinned(addressesFile);
+ const domain = domainFromEnv();
+ 
++openStore(storePath(dataRoot, role)).close();
+ // Every key this role holds is checked against its pinned address before the store is opened, so
+ // a wrong key stops startup with no store created.
+ const keys = {

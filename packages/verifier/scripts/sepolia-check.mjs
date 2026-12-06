@@ -5,14 +5,41 @@ import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { parseManifest, parseBundle } from '../dist/src/index.js'
 import { hash } from '../dist/src/input.js'
+import { parseIntegerJson } from '../dist/src/json.js'
 import { orderContext } from '../dist/src/local.js'
 
 const cli = fileURLToPath(new URL('../bin/verifyctl.js', import.meta.url))
+
+// Every JSON text is read by the verifier's own reader, parseIntegerJson, which refuses a key held
+// twice with different values, a fraction and an integer beyond uint256, and returns each integer as
+// a bigint. verifyctl prints every uint64 and uint256 as a decimal string, so an integer in its output
+// is a small number (a status code, a uint8): each is returned to a number, and one beyond 2^53 - 1,
+// which a number cannot hold exactly, is refused.
+function readJson(text) {
+  const numbers = (v) => {
+    if (typeof v === 'bigint') {
+      if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < -BigInt(Number.MAX_SAFE_INTEGER)) throw Error('JSON integer exceeds 2^53 - 1')
+      return Number(v)
+    }
+    if (Array.isArray(v)) return v.map(numbers)
+    if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, numbers(x)]))
+    return v
+  }
+  return numbers(parseIntegerJson(text))
+}
+
+// A copy of decoded records with each bigint written as its decimal string, as verifyctl prints them.
+function decimalStrings(v) {
+  if (typeof v === 'bigint') return v.toString()
+  if (Array.isArray(v)) return v.map(decimalStrings)
+  if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decimalStrings(x)]))
+  return v
+}
 function verifyctl(args) {
   const result = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 120000 })
   if (result.error) throw result.error
   if (result.status !== 0 && result.status !== 1) throw Error(result.stderr.trim() || 'verifyctl failed')
-  return { status: result.status, output: JSON.parse(result.stdout), stderr: result.stderr }
+  return { status: result.status, output: readJson(result.stdout), stderr: result.stderr }
 }
 
 export function assertDecoded(output, order) {
@@ -25,9 +52,7 @@ export function assertDecoded(output, order) {
     result: r.result,
   }
   // verifyctl prints uint64 and uint256 as decimal strings.
-  const publicRecords = JSON.parse(
-    JSON.stringify(expected, (_, v) => (typeof v === 'bigint' ? v.toString() : v)),
-  )
+  const publicRecords = decimalStrings(expected)
   if (!isDeepStrictEqual(output, publicRecords))
     throw Error('decoded output differs from the five signed public records')
 }
@@ -50,11 +75,11 @@ function check(directory) {
   const read = (name) => readFileSync(join(directory, name), 'utf8')
   const manifest = parseManifest(read('manifest.json'))
   if (manifest.chainId !== 11155111) throw Error('expected Sepolia chain 11155111')
-  const urls = JSON.parse(read('rpc.json'))
+  const urls = readJson(read('rpc.json'))
   if (!Array.isArray(urls) || urls.length < 1 || urls.length > 3)
     throw Error('expected one to three RPC URLs')
   const rpc = urls.flatMap((url) => ['--rpc', url])
-  const txs = JSON.parse(read('settlements.json'))
+  const txs = readJson(read('settlements.json'))
   const cases = [
     { file: 'order1', order: 1, fee: '4' },
     { file: 'order4', order: 4, fee: '3' },

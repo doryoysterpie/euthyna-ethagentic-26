@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { parse, stringify } from 'lossless-json'
+import { parse } from 'lossless-json'
 import { getContractAddress, toHex } from 'viem'
 import { parseBundle } from '../.build/verifier/dist/src/index.js'
 import {
@@ -36,8 +36,9 @@ const manifest = {
   },
 }
 const fresh = () => toHex(randomBytes(32))
+// A bundle's fees and times are bigints here and decimal strings in JSON; its uint8 fields are numbers.
 function save(file, value) {
-  writeFileSync(root + file, stringify(value, null, 2) + '\n')
+  writeFileSync(root + file, JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n')
 }
 const node = await startAnvil(manifest)
 try {

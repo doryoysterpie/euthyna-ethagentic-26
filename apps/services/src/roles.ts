@@ -21,10 +21,11 @@ export const LAYOUT: Readonly<Record<Role, RoleLayout>> = {
   'provider-beta': { dir: 'provbeta', store: 'beta.sqlite', user: 'provbeta', uid: 1004 },
 };
 
+/** The role SERVICE_ROLE names; any other value is refused with a fixed message that never quotes it. */
 export function parseRole(value: string | undefined): Role {
   const role = ROLES.find((r) => r === value);
   if (role === undefined) {
-    throw new Error(`SERVICE_ROLE must be one of ${ROLES.join(', ')}; got ${JSON.stringify(value)}`);
+    throw new Error(`SERVICE_ROLE must be one of ${ROLES.join(', ')}`);
   }
   return role;
 }

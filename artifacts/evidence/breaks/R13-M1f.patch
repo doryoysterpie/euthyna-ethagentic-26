@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..f6edd960 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -436,7 +436,7 @@ export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): Sett
+  * receipt. Every address is read by the one strict reader first; one it refuses fails its check.
+  */
+ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
+-  const m = requireManifest(manifest, 'settlementChecks');
++  const m = manifest;
+   return {
+     settled: facts.settled,
+     anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,

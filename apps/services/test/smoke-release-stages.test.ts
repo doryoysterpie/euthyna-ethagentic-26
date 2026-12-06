@@ -167,12 +167,12 @@ test('no eligible provider: exit 1 naming the stage "choose a provider", with no
   }
 });
 
-test('the buyer clock out of range: exit 1 naming the stage "choose a provider", where the clock is first read', async () => {
+test('the buyer clock out of range: exit 1 naming the stage "configuration", where clockFromEnv reads it before any store is opened', async () => {
   const now = BigInt(Math.floor(Date.now() / 1000));
   for (const offset of [-now - 100n, MAX_SECONDS - now + 100n]) {
     const out = await attempt(() => undefined, () => ({ TEST_CLOCK_OFFSET_SECONDS: offset.toString() }));
     assert.equal(out.code, 1, `offset ${offset}: ${out.stdout}${out.stderr}`);
-    assert.equal(lastLine(out.stdout).failedStage, 'choose a provider', `offset ${offset}`);
+    assert.equal(lastLine(out.stdout).failedStage, 'configuration', `offset ${offset}`);
   }
 });
 

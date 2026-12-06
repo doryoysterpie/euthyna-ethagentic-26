@@ -1,0 +1,15 @@
+diff --git a/apps/services/test/buyer-flow-checks.test.ts b/apps/services/test/buyer-flow-checks.test.ts
+index 9632431d..a1871440 100644
+--- a/apps/services/test/buyer-flow-checks.test.ts
++++ b/apps/services/test/buyer-flow-checks.test.ts
+@@ -355,8 +355,8 @@ test('no compliant quote: NO_ELIGIBLE_PROVIDER, nothing stored in the buyer stor
+ });
+ 
+ test('the outcome holds no key of any party, bare or 0x-prefixed', async () => {
+-  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+-  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
++  setQuotePolicy(w.providerDb.alpha, policy('9000000', ALLOWED));
++  setQuotePolicy(w.providerDb.beta, policy('9000000', ALLOWED));
+   const { orderId } = w.newOrder();
+   const out = await runOrder(depsFor(), orderId as Hex);
+   // The full outcome, with its audit bundle, is the one scanned; a refusal outcome would pass vacuously.

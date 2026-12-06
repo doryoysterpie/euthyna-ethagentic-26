@@ -44,8 +44,8 @@ test('a message that is not an object is refused as such: null, a string, a numb
   for (const raw of [null, 'abc', 7, [mandate]]) refuses(() => parseMessage('Mandate', raw), 'Mandate: not an object');
 });
 
-test('unknown keys are named, comma-separated, in the refusal', () => {
-  refuses(() => parseMessage('Mandate', { ...mandate, a: 1, b: 2 }), 'Mandate: unknown fields a, b');
+test('unknown keys are refused by a fixed message naming only the record type', () => {
+  refuses(() => parseMessage('Mandate', { ...mandate, R6_MARKER: 1, b: 2 }), 'Mandate: unknown field');
 });
 
 test('a signed record that is not an object is refused as such: null, a string, a number', () => {

@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..09d8e997 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -90,7 +90,6 @@ export function discardStage(stage: Stage): void {
+ function stage(root: string, dir: string, exists: string, hooks: PublishHooks): Stage {
+   mkdirSync(root, { recursive: true, mode: 0o700 });
+   if (!statSync(root).isDirectory()) throw new Error('the output root is not a directory');
+-  if (existsSync(dir)) throw new Error(exists);
+   const staging = mkdtempSync(join(root, '.staging-'));
+   hooks.staged?.(staging);
+   return { staging, dir };

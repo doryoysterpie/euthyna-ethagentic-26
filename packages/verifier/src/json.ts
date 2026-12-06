@@ -14,6 +14,33 @@ function integerToken(token: string): bigint {
   return digits / 10n ** -power
 }
 
+const OWN_MESSAGES = new Set(['JSON integer exceeds uint256', 'Expected integer JSON value'])
+
+// For a bundle: a number that is not an integer, or is too large, becomes NaN, which every field of the
+// bundle refuses, so the refusal names the field instead of the JSON text.
+function integerOrNaN(token: string): bigint | number {
+  try {
+    return integerToken(token)
+  } catch {
+    return NaN
+  }
+}
+
+// The JSON parser's own messages quote key names and positions from the input, so each is replaced by
+// a fixed message naming the kind of fault only.
 export function parseIntegerJson(source: string): unknown {
-  return parse(source, null, { parseNumber: integerToken })
+  return read(source, integerToken)
+}
+/** parseIntegerJson for a bundle's text, whose reader refuses each number by its field. */
+export function parseBundleJson(source: string): unknown {
+  return read(source, integerOrNaN)
+}
+function read(source: string, parseNumber: (token: string) => unknown): unknown {
+  try {
+    return parse(source, null, { parseNumber })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (OWN_MESSAGES.has(message)) throw error
+    throw Error(message.startsWith('Duplicate key') ? 'JSON key held twice with different values' : 'Malformed JSON')
+  }
 }

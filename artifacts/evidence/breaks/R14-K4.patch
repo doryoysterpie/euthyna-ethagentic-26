@@ -1,0 +1,12 @@
+diff --git a/apps/services/scripts/apply-breaks.ts b/apps/services/scripts/apply-breaks.ts
+index c4cfcd50..3c6d05ee 100644
+--- a/apps/services/scripts/apply-breaks.ts
++++ b/apps/services/scripts/apply-breaks.ts
+@@ -109,7 +109,6 @@ for (const b of selected) {
+     } else {
+       result = caught ? 'CAUGHT' : 'NOT CAUGHT';
+       if (caught) caughtBreaks += 1;
+-      else ok = false;
+     }
+     line = `${b.id}\texit ${r.status}\ttests ${tests}\tfail ${fail}\t${result}\t${shown}`;
+   } finally {

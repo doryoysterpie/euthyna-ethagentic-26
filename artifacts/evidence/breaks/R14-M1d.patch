@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..5ffbbc6c 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -261,7 +261,7 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) =>
+   let manifest: Manifest;
+   try {
+     // Whatever the reader returns is run through requireManifest; only the parsed value is used.
+-    manifest = requireManifest(readManifest(manifestText), 'checkDeploymentDir');
++    manifest = readManifest(manifestText) as Manifest;
+   } catch {
+     throw new Error('manifest.json in the deployment directory is not a valid manifest');
+   }

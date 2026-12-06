@@ -1,0 +1,20 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..43e8180a 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -279,7 +279,6 @@ export async function settle(args: {
+   // quotes are read strictly, by the verifier's parser and then by the record reader (envelopeOf): the
+   // losing quote is refused like the winning one, though only the winning one is sent to the vault.
+   const manifest = checkSettleInputs(args);
+-  const vaultAbi = vaultInterface(args.vaultAbi);
+   const account = privateKeyToAccount(relayerKey);
+   const signDigest = args.signDigest ?? keySigner(relayerKey);
+   await requireLocalStages(manifest, bundle);
+@@ -292,6 +291,7 @@ export async function settle(args: {
+   const env = envelopeOf(bundle);
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const chainId = await pub.getChainId();
++  const vaultAbi = vaultInterface(args.vaultAbi);
+   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
+   const chain = chainFor(chainId, rpcUrl);
+   // One deadline bounds every step from the first block read to the broadcast: the wait for chain

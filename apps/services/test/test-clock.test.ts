@@ -180,8 +180,8 @@ test('one offset on all four services, and the matching block time set before se
   const domain = { name: 'SettlementVault', version: '1', chainId: 31337, verifyingContract: vaultAddress } as const;
   const winningQuote = quotes.find((q) => digestOf(domain, 'QuoteEnvelope', q.message) === acceptance.message.selectedQuoteHash)!;
   assert.equal(winningQuote.message.providerSigner, pinned.providers.alpha.signer, 'alpha, the lower fee, was not chosen');
-  const releaseReceipt = parseSigned('ReleaseReceipt', JSON.parse(reservation.receiptJson!));
-  const ack = parseSigned('DeliveryAck', JSON.parse(reservation.ackJson!));
+  const releaseReceipt = reservation.receipt!;
+  const ack = reservation.ack!;
   const result = parseSigned('VerificationResult', (JSON.parse(result_json) as { result: unknown }).result);
 
   // Every signed time, by the service that signed it, came from that service's offset clock.

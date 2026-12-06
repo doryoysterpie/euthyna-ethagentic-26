@@ -1,0 +1,23 @@
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5d..a831c2ca 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -797,14 +797,14 @@ export type PinnedContract = keyof typeof PINNED_ABI
+ 
+ /** An entry with internalType removed at every depth and its keys in one order, as JSON text. */
+ export function canonicalAbiEntry(x: unknown): string {
+-  const walk = (v: unknown): unknown => {
+-    if (Array.isArray(v)) return v.map(walk)
++  const walk = (v: unknown, depth = 0): unknown => {
++    if (Array.isArray(v)) return v.map((x) => walk(x, depth + 1))
+     if (v !== null && typeof v === 'object') {
+       return Object.fromEntries(
+         Object.keys(v)
+-          .filter((k) => k !== 'internalType')
++          .filter((k) => k !== 'internalType' && (depth === 0 || k !== 'name'))
+           .sort()
+-          .map((k) => [k, walk((v as Record<string, unknown>)[k])]),
++          .map((k) => [k, walk((v as Record<string, unknown>)[k], depth + 1)]),
+       )
+     }
+     return v

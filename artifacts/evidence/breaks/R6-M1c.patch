@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/provider/parsers.ts b/apps/services/src/provider/parsers.ts
+index 7127b8c8..d07c6db3 100644
+--- a/apps/services/src/provider/parsers.ts
++++ b/apps/services/src/provider/parsers.ts
+@@ -39,9 +39,6 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
+     throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
+   }
+   if (now !== undefined && !withinSeconds(now)) throw new Error('policy clock must be within the supported range');
+-  if (now !== undefined && !withinSeconds(now + BigInt(p.quoteTtlSeconds))) {
+-    throw new Error('policy.quoteTtlSeconds must keep quoteExpiry at or below 2^63 - 1');
+-  }
+   return {
+     fee: BigInt(p.fee),
+     requiredFields: [...new Set(p.requiredFields as FieldName[])],

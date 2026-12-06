@@ -1,0 +1,13 @@
+diff --git a/apps/services/test/release-concurrency.test.ts b/apps/services/test/release-concurrency.test.ts
+index 7df696dc..65264d36 100644
+--- a/apps/services/test/release-concurrency.test.ts
++++ b/apps/services/test/release-concurrency.test.ts
+@@ -18,7 +18,7 @@ before(async () => {
+   // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off. The
+   // held send goes through the vault's own transport, which opens a new connection for it.
+   w = await startWorld({
+-    outboundTimeoutMs: 120_000,
++    outboundTimeoutMs: 1,
+     onReservationDecision(kind) {
+       recordDecision?.(kind);
+     },

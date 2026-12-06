@@ -10,10 +10,10 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import { bytesToHex, type Address, type Hex } from 'viem';
-import { readClock, type Clock } from '../clock.ts';
+import { readClock, withinSeconds, type Clock } from '../clock.ts';
 import { isFieldName } from '../records/leaves.ts';
-import { digestOf, fitsUint, IntegerRangeError, parseSigned, signedToWire, signRecord, type Signed } from '../records/wire.ts';
-import { writeTransaction } from '../store.ts';
+import { digestOf, fitsUint, IntegerRangeError, signedToWire, signRecord, type Signed } from '../records/wire.ts';
+import { StoredRecordError, storedJson, storedSigned, writeTransaction } from '../store.ts';
 
 // Order creation (run by bankctl inside vault-release only) and the stored order it leaves.
 
@@ -42,6 +42,7 @@ const random32 = (): Hex => bytesToHex(randomBytes(32));
  */
 export function parseBankPolicy(raw: unknown): BankPolicy {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('policy must be an object');
+  if (!Object.keys(raw).every((k) => k === 'allowedFields' || k === 'maxFee' || k === 'mandateTtlSeconds')) throw new Error('policy holds an undeclared property');
   const p = raw as { allowedFields?: unknown; maxFee?: unknown; mandateTtlSeconds?: unknown };
   if (!Array.isArray(p.allowedFields) || p.allowedFields.length === 0 || !p.allowedFields.every((n) => typeof n === 'string' && isFieldName(n))) {
     throw new Error('policy.allowedFields must be a non-empty list of invoice field names');
@@ -71,8 +72,8 @@ export function parseInvoice(raw: unknown): Invoice {
       throw new Error(`invoice.${name} must be a non-empty string`);
     }
   }
-  const extra = Object.keys(obj).filter((k) => !isFieldName(k));
-  if (extra.length > 0) throw new Error(`invoice has unknown fields: ${extra.join(', ')}`);
+  // An unknown key's name comes from the input, so the message does not name it.
+  if (Object.keys(obj).some((k) => !isFieldName(k))) throw new Error('invoice has an unknown field');
   return obj as unknown as Invoice;
 }
 
@@ -86,14 +87,16 @@ export interface CreateOrderDeps {
 
 /**
  * Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. The
- * clock read must lie in 0..2^63 - 1 and the expiry must fit uint64; otherwise it throws and stores nothing.
+ * clock read and the expiry must lie in 0..2^63 - 1 (MAX_SECONDS), and signRecord must accept the buyer
+ * and the vault's address; otherwise it throws before signing and stores nothing. The signed Mandate
+ * goes through storedSigned before the write.
  */
 export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: Invoice): { orderId: Hex; mandateHash: Hex } {
   const orderId = random32();
   const salts = Object.fromEntries(invoiceFields.map((n) => [n, random32()])) as Record<FieldName, Hex>;
   const mandatePolicySalt = random32();
   const issuedAt = readClock(deps.clock);
-  if (!fitsUint('uint64', issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is outside uint64');
+  if (!withinSeconds(issuedAt + policy.mandateTtlSeconds)) throw new IntegerRangeError('Mandate.expiry is above 2^63 - 1');
   const message: Mandate = {
     orderId,
     buyerAgent: deps.buyerAgent,
@@ -104,7 +107,9 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: 
     expiry: issuedAt + policy.mandateTtlSeconds,
   };
   const mandate = signRecord(deps.domain, 'Mandate', message, deps.bankKey);
-  const mandateHash = digestOf(deps.domain, 'Mandate', message);
+  const mandateHash = digestOf(deps.domain, 'Mandate', mandate.message);
+  const mandateJson = JSON.stringify(signedToWire('Mandate', mandate));
+  storedSigned('Mandate', mandateJson);
   writeTransaction(deps.db, () => {
     deps.db
       .prepare(
@@ -114,7 +119,7 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: 
       .run(
         orderId,
         mandateHash,
-        JSON.stringify(signedToWire('Mandate', mandate)),
+        mandateJson,
         JSON.stringify({ names: policy.allowedFields, mandatePolicySalt }),
         JSON.stringify(invoice),
         JSON.stringify(salts),
@@ -124,6 +129,8 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: 
   return { orderId, mandateHash };
 }
 
+const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+
 export function readOrder(db: DatabaseSync, orderId: string): StoredOrder | undefined {
   const row = db
     .prepare('SELECT order_id, mandate_hash, mandate_json, allowed_fields, invoice_json, salts_json FROM mandates WHERE order_id = ?')
@@ -131,15 +138,34 @@ export function readOrder(db: DatabaseSync, orderId: string): StoredOrder | unde
     | { order_id: string; mandate_hash: string; mandate_json: string; allowed_fields: string; invoice_json: string; salts_json: string }
     | undefined;
   if (row === undefined) return undefined;
-  const allowed = JSON.parse(row.allowed_fields) as { names: FieldName[]; mandatePolicySalt: Hex };
+  // Every column is parsed with the bounds and shape its writer gives it; a row outside them throws
+  // StoredRecordError, a fixed message, and is not served.
+  const allowed = storedJson(row.allowed_fields) as { names?: unknown; mandatePolicySalt?: unknown };
+  const salts = storedJson(row.salts_json) as Record<string, unknown>;
+  if (
+    typeof allowed !== 'object' || allowed === null ||
+    !Array.isArray(allowed.names) || !allowed.names.every((n) => typeof n === 'string' && isFieldName(n)) ||
+    typeof allowed.mandatePolicySalt !== 'string' || !BYTES32.test(allowed.mandatePolicySalt) ||
+    typeof salts !== 'object' || salts === null || Array.isArray(salts) ||
+    !invoiceFields.every((n) => typeof salts[n] === 'string' && BYTES32.test(salts[n] as string)) ||
+    Object.keys(salts).length !== invoiceFields.length
+  ) {
+    throw new StoredRecordError();
+  }
+  let invoice: Invoice;
+  try {
+    invoice = parseInvoice(storedJson(row.invoice_json));
+  } catch {
+    throw new StoredRecordError();
+  }
   return {
     orderId: row.order_id as Hex,
-    mandate: parseSigned('Mandate', JSON.parse(row.mandate_json)),
+    mandate: storedSigned('Mandate', row.mandate_json),
     mandateHash: row.mandate_hash as Hex,
-    allowedFields: allowed.names,
-    mandatePolicySalt: allowed.mandatePolicySalt,
-    invoice: JSON.parse(row.invoice_json) as Invoice,
-    salts: JSON.parse(row.salts_json) as Record<FieldName, Hex>,
+    allowedFields: allowed.names as FieldName[],
+    mandatePolicySalt: allowed.mandatePolicySalt as Hex,
+    invoice,
+    salts: salts as Record<FieldName, Hex>,
   };
 }
 

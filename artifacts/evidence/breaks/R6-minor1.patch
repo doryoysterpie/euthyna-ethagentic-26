@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..61b6e488 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -146,7 +146,7 @@ function publish(
+   } catch (err) {
+     for (const name of created) {
+       try {
+-        unlinkSync(join(s.staging, name));
++        void name;
+       } catch {
+         // Already gone.
+       }

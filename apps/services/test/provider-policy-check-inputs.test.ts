@@ -10,6 +10,7 @@ import { allLeaves } from '../src/records/leaves.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
 import { CHECK_INPUTS, handleDeliver, handleQuote, handleVerify, parseQuotePolicy, setQuotePolicy, type ProviderServiceDeps } from '../src/provider/service.ts';
 import { writeQuotePolicy } from '../src/provider/store.ts';
+import { StoredRecordError } from '../src/store.ts';
 import { readOrder } from '../src/vault/orders.ts';
 import { startWorld } from './world.ts';
 
@@ -91,12 +92,19 @@ test('every accepted policy is quoted, delivered and verified to completion', as
   }
 });
 
-test('a stored policy without a check input is refused at /quote with 503 INVALID_QUOTE_POLICY and no quote is saved', async () => {
+test('a policy without a check input is never stored; one written into the store by hand is refused at /quote as an invalid stored record, and no quote is saved', async () => {
   const o = await w.freshOrder();
-  const quotes = () => Number((w.providerDb.beta.prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n);
-  const before = quotes();
-  writeQuotePolicy(w.providerDb.beta, policy(['vendor_id']));
-  const res = handleQuote(betaDeps(), { mandate: signedToWire('Mandate', o.mandate) });
-  assert.deepEqual({ status: res.status, body: JSON.parse(res.body) }, { status: 503, body: { code: 'INVALID_QUOTE_POLICY' } });
-  assert.equal(quotes(), before);
+  const db = w.providerDb.beta;
+  const quotes = () => Number((db.prepare('SELECT COUNT(*) AS n FROM quotes').get() as { n: number }).n);
+  const stored = () => (db.prepare('SELECT policy_json FROM quote_policy').get() as { policy_json: string }).policy_json;
+  const before = { quotes: quotes(), policy: stored() };
+  assert.throws(() => writeQuotePolicy(db, policy(['vendor_id'])), { message: 'policy.requiredFields must include every check input: vendor_id, payee_account_ref' });
+  assert.equal(stored(), before.policy, 'the store wrote a policy its parser refuses');
+  db.prepare('UPDATE quote_policy SET policy_json = ? WHERE id = 1').run(JSON.stringify(policy(['vendor_id'])));
+  try {
+    assert.throws(() => handleQuote(betaDeps(), { mandate: signedToWire('Mandate', o.mandate) }), StoredRecordError);
+    assert.equal(quotes(), before.quotes);
+  } finally {
+    db.prepare('UPDATE quote_policy SET policy_json = ? WHERE id = 1').run(before.policy);
+  }
 });

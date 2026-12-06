@@ -4,8 +4,9 @@
 // acceptance against a RESERVED row; and two valid submissions of the same verification result.
 // Each checks the returned bytes, the provider calls and the stored rows.
 
-import assert from 'node:assert/strict';
+import assert, { AssertionError } from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { signedToWire } from '../src/records/wire.ts';
 import { createOutboundClient } from '../src/vault/outbound.ts';
 import { handleRelease } from '../src/vault/release.ts';
 import { readReservation } from '../src/vault/reservations.ts';
@@ -21,8 +22,16 @@ after(() => w.close());
 
 type Fetch = typeof fetch;
 const path = (url: unknown) => new URL(String(url)).pathname;
-const release = (body: unknown, fetchImpl: Fetch = fetch) =>
-  handleRelease({ db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned, outbound: createOutboundClient(w.vaultDb, w.clock, fetchImpl), releaseKey: w.keys.release }, body);
+const release = (body: unknown, fetchImpl: Fetch = fetch, timeoutMs?: number, onReservationDecision?: (kind: string) => void) =>
+  handleRelease(
+    {
+      db: w.vaultDb, clock: w.clock, domain: w.domain, pinned: w.pinned,
+      outbound: createOutboundClient(w.vaultDb, w.clock, fetchImpl, timeoutMs === undefined ? {} : { timeoutMs }),
+      releaseKey: w.keys.release,
+      ...(onReservationDecision === undefined ? {} : { onReservationDecision }),
+    },
+    body,
+  );
 const sent = () => (w.vaultDb.prepare('SELECT method, path FROM outbound_requests ORDER BY id').all() as Array<{ method: string; path: string }>).map((c) => ({ method: c.method, path: c.path }));
 const betaDeliveries = () => w.providerDb.beta.prepare('SELECT delivery_id, ack_json FROM deliveries ORDER BY delivery_id').all();
 
@@ -48,23 +57,52 @@ const loseDeliverAnswer: Fetch = async (url, init) => {
   return r;
 };
 
-test('twenty overlapping identical releases while the first /deliver is in flight: one /deliver, one delivery, twenty byte-identical receipts', async () => {
+test('twenty overlapping identical releases while the first /deliver is in flight: one /deliver, one delivery, twenty byte-identical receipts', { timeout: 30_000 }, async () => {
   const { o, body } = await order();
   assert.equal(readReservation(w.vaultDb, o.orderId), undefined, 'starting state: no row');
-  // The first /deliver is held until nineteen acknowledgement lookups have completed, or for 3000 ms.
-  // With the in-flight guard the other nineteen calls wait for the first and make no lookup, so the
-  // timer releases it; without the guard each makes a lookup and the nineteenth releases it.
+  // A barrier: the first /deliver is held until every one of the twenty calls has reached its
+  // reservation decision, so all twenty are in flight at once while it is held. With the in-flight
+  // guard the other nineteen decide 'retry' and wait for the first; without it each makes an
+  // acknowledgement lookup, and the nineteenth lookup also releases it. If the barrier is still shut
+  // after 10 s, every held and later /deliver fails with an assertion error.
+  let decided = 0;
   let lookups = 0;
-  let release1!: () => void;
-  const allLooked = new Promise<void>((r) => (release1 = r));
+  let active = 0;
+  let peakWhileHeld = 0;
+  let open!: () => void;
+  let shut!: NodeJS.Timeout;
+  const barrier = Promise.race([
+    new Promise<void>((r) => (open = r)),
+    new Promise<void>((_, reject) => {
+      shut = setTimeout(() => reject(new AssertionError({ message: `the barrier was still shut after 10 s: ${decided} of 20 calls had reached their reservation decision` })), 10_000);
+    }),
+  ]);
+  barrier.catch(() => undefined);
+  const onDecision = () => {
+    if (++decided === 20) open();
+  };
   const slow: Fetch = async (url, init) => {
-    if (path(url) === '/deliver') await Promise.race([allLooked, new Promise((r) => setTimeout(r, 3000))]);
+    if (path(url) === '/deliver') {
+      await barrier;
+      peakWhileHeld = active;
+    }
     const res = await fetch(url, init);
-    if (path(url).endsWith('/ack') && ++lookups === 19) release1();
+    if (path(url).endsWith('/ack') && ++lookups === 19) open();
     return res;
   };
+  const tracked = async () => {
+    active++;
+    try {
+      return await release(body, slow, 120_000, onDecision);
+    } finally {
+      active--;
+    }
+  };
   const before = { sent: sent().length, deliveries: betaDeliveries().length };
-  const out = await Promise.all(Array.from({ length: 20 }, () => release(body, slow)));
+  const out = await Promise.all(Array.from({ length: 20 }, tracked)).finally(() => clearTimeout(shut));
+  assert.equal(decided, 20);
+  assert.ok(peakWhileHeld > 1, `${peakWhileHeld} calls were in flight while the first /deliver was held`);
+  assert.equal(peakWhileHeld, 20);
   assert.deepEqual(out.map((r) => r.status), Array(20).fill(200), out.map((r) => r.body).join('\n'));
   assert.equal(new Set(out.map((r) => r.body)).size, 1, 'responses differ');
   const calls = sent().slice(before.sent);
@@ -102,8 +140,8 @@ test('after the mandate has expired, an identical retry of a RESERVED order whos
   const row = readReservation(w.vaultDb, o.orderId)!;
   assert.equal(row.state, 'DELIVERED');
   const stored = (held as Array<{ delivery_id: string; ack_json: string }>).find((d) => d.delivery_id === row.deliveryId)!;
-  assert.deepEqual(JSON.parse(row.ackJson!), JSON.parse(stored.ack_json), 'the recovered acknowledgement is the provider\'s stored one');
-  assert.equal(again.body, `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`);
+  assert.deepEqual(signedToWire('DeliveryAck', row.ack!), JSON.parse(stored.ack_json), 'the recovered acknowledgement is the provider\'s stored one');
+  assert.equal(again.body, JSON.stringify({ receipt: signedToWire('ReleaseReceipt', row.receipt!), ack: signedToWire('DeliveryAck', row.ack!) }));
 });
 
 test('after the mandate has expired, an identical retry of a RESERVED order whose provider holds nothing is refused 403 MANDATE_EXPIRED and sends no field', async () => {

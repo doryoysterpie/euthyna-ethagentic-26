@@ -1,0 +1,24 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..29fa89d7 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -246,9 +246,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
+     }
+   }
+   // Each callback is a function when given, so a malformed one fails here, not after the broadcast.
+-  for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
+-    if (args[name] !== undefined && typeof args[name] !== 'function') throw new InvalidSettleInput(`settle: ${name} is not a function`);
+-  }
+   return manifest;
+ }
+ 
+@@ -292,6 +289,9 @@ export async function settle(args: {
+   const env = envelopeOf(bundle);
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const chainId = await pub.getChainId();
++  for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
++    if ((args as Record<string, unknown>)[name] !== undefined && typeof (args as Record<string, unknown>)[name] !== 'function') throw new InvalidSettleInput(`settle: ${name} is not a function`);
++  }
+   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
+   const chain = chainFor(chainId, rpcUrl);
+   // One deadline bounds every step from the first block read to the broadcast: the wait for chain

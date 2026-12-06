@@ -1,0 +1,15 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..5730f421 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -63,8 +63,8 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
+ export function winningQuoteOf(bundle: WireAuditBundle) {
+   const domain = bundleDomain(bundle);
+   const acceptance = parseSigned('OrderAcceptance', bundle.records.acceptance);
+-  const quotes = (['alpha', 'beta'] as const).map((name) => ({ name, quote: parseSigned('QuoteEnvelope', bundle.records[name]) }));
+-  for (const { name, quote } of quotes) {
++  for (const name of ['alpha', 'beta'] as const) {
++    const quote = parseSigned('QuoteEnvelope', bundle.records[name]);
+     if (digestOf(domain, 'QuoteEnvelope', quote.message) === acceptance.message.selectedQuoteHash) return { name, quote };
+   }
+   throw new Error('the acceptance selects neither quote in the bundle');

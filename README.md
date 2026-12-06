@@ -27,25 +27,34 @@ With the stack down:
 docker compose down
 rm -rf docker/secrets
 pnpm keys:generate
-pnpm stack:up
+EUTHYNA_DEPLOYMENT_DIR=<the deployment directory> pnpm stack:up
 ```
 
 A killed writer may leave a staging directory. A new generation reclaims staging owned by a dead process before publishing. With an existing key set, generation refuses before cleanup. If the generator reports unconfirmed durability, the set has been published.
 
 ### Running the stack
 
+With Anvil running on port 8545:
+
 ```bash
 nvm use
 pnpm install
 pnpm keys:generate
+pnpm --filter @euthyna/shared build
+(cd contracts && forge soldeer install && forge build)
+node apps/services/scripts/build-verifier.ts
 pnpm test
+unset EUTHYNA_DEPLOYMENT_DIR
+dir="$(node apps/services/scripts/deploy-local.ts)" && export EUTHYNA_DEPLOYMENT_DIR="$dir"
 docker compose build
 pnpm stack:up
 pnpm check:isolation
 docker compose down -v
 ```
 
-`pnpm stack:up` refuses unless `docker/secrets` is a directory, then runs `docker compose up -d --wait`. Compose loads `docker/domain.env` and `docker/secrets/<service>.env` into each service’s environment. It mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+The directory is exported only when `deploy-local.ts` exits 0; after a failed deploy the variable stays unset and `pnpm stack:up` refuses. `deploy-local.ts` writes the deployment manifest and `chain.env` into a new directory, `.deployments/<chainId>-<vault>`, and prints its path. Before it sends any transaction it refuses a deployment path that already exists and creates a staging directory beside it; the staging directory is renamed to the deployment directory only after the deployment succeeds and both files read back, so a redeploy to a restarted Anvil that gives the same vault address needs another `--out-root`. A deployment or write that fails removes what it created. `pnpm stack:up` refuses unless `docker/secrets` is a directory and `EUTHYNA_DEPLOYMENT_DIR` names a directory holding `manifest.json` and `chain.env`, neither empty, with `chain.env` exactly what `deploy-local.ts` writes for that manifest; only then does it run `docker compose up -d --wait`. The signing domain comes from `chain.env` alone; the services have no default for it. Compose loads `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.env` into each service’s environment. Compose mounts `docker/secrets/addresses.json` read-only at `/app/docker/addresses.json`. The payout key file stays on the host.
+
+The order runner takes the same deployment directory: `node apps/services/scripts/run-order.ts order1 --deployment "$EUTHYNA_DEPLOYMENT_DIR"`.
 
 `pnpm check:isolation` checks the running stack in this order:
 

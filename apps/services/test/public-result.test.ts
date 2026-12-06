@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MISMATCH, outcomeCommit } from '@euthyna/shared';
+import { getAddress } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { StoredRecordError } from '../src/store.ts';
 import { handleResult } from '../src/vault/status.ts';
 import { recordedRelease } from './recorded-release.ts';
 
@@ -64,8 +66,7 @@ test('the result parser rejects invalid verdict codes and salts before recording
 
 test('the result requires a delivered reservation with its receipt and payment route', t => {
   for (const [change, status, code] of [
-    ["UPDATE reservations SET state = 'RESERVED'", 404, 'NO_RECEIPT'],
-    ['UPDATE reservations SET receipt_json = NULL', 404, 'NO_RECEIPT'],
+    ["UPDATE reservations SET state = 'RESERVED', ack_json = NULL, receipt_json = NULL", 404, 'NO_RECEIPT'],
     ['UPDATE reservations SET agreed_fee = NULL', 409, 'AGREED_FEE_UNKNOWN'],
     ['UPDATE reservations SET agreed_fee = agreed_fee + 1', 403, 'FEE_MISMATCH'],
     ['DELETE FROM routes', 403, 'RECIPIENT_MISMATCH'],
@@ -75,6 +76,41 @@ test('the result requires a delivered reservation with its receipt and payment r
     t.after(() => f.deps.db.close());
     f.deps.db.exec(change);
     refuses(f, status, code);
+  }
+});
+
+// The route's payout address and the result's payout recipient are compared in their checksummed
+// forms, each read by the one strict reader: a row holding the pinned address upper case or
+// checksummed accepts the result, and one holding a bad checksum, zero or a marker refuses it.
+test('the result route compares the pinned payout address in checksummed form', t => {
+  const payoutOf = (f: ResultCase) => (f.deps.db.prepare('SELECT payout_address AS p FROM routes WHERE provider_signer = ?')
+    .get((f.deps.db.prepare('SELECT provider_signer AS s FROM reservations').get() as { s: string }).s.toLowerCase()) as { p: string }).p;
+  const setPayout = (f: ResultCase, value: string) => f.deps.db.prepare('UPDATE routes SET payout_address = ?').run(value);
+  for (const form of [getAddress, (a: string) => `0x${a.slice(2).toUpperCase()}`, (a: string) => a.toLowerCase()]) {
+    const f = deliveredResult('order4.json');
+    t.after(() => f.deps.db.close());
+    setPayout(f, form(payoutOf(f)));
+    assert.equal(handleResult(f.deps, f.orderId, f.input).status, 200, 'the pinned payout address was refused');
+  }
+  const flip = (a: string) => { const c = getAddress(a); const i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch)); return c.slice(0, i) + (c[i] === c[i]!.toLowerCase() ? c[i]!.toUpperCase() : c[i]!.toLowerCase()) + c.slice(i + 1); };
+  for (const bad of [flip, () => `0x${'0'.repeat(40)}`, () => 'PAYOUT-MARKER']) {
+    const f = deliveredResult('order4.json');
+    t.after(() => f.deps.db.close());
+    setPayout(f, bad(payoutOf(f)));
+    refuses(f, 403, 'RECIPIENT_MISMATCH');
+  }
+});
+
+// The reservation writer never stores a RESERVED row holding a receipt or a DELIVERED row without
+// one; the reader (reservations.ts) refuses either as a stored record outside its shape, and no
+// payment is recorded.
+test('a reservation row its writer cannot produce is refused as a stored record, with no payment recorded', t => {
+  for (const change of ["UPDATE reservations SET state = 'RESERVED'", 'UPDATE reservations SET receipt_json = NULL', 'UPDATE reservations SET ack_json = NULL']) {
+    const f = deliveredResult('order4.json');
+    t.after(() => f.deps.db.close());
+    f.deps.db.exec(change);
+    assert.throws(() => handleResult(f.deps, f.orderId, f.input), StoredRecordError, change);
+    assert.equal(f.deps.db.prepare('SELECT COUNT(*) AS n FROM payables_status').get()?.n, 0, change);
   }
 });
 

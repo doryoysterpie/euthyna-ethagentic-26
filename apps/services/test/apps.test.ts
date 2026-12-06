@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseFields } from '../src/provider/parsers.ts';
 import { findOrCreateDelivery } from '../src/provider/store.ts';
+import { storedSigned } from '../src/store.ts';
+import { signedRecordJson } from './order-fixture.ts';
 import { startWorld } from './world.ts';
 
 const SECRET_VALUE = 'ACCT-7731-DISTINCTIVE';
 const SECRET_SALT = '0x5a175a175a175a175a175a175a175a175a175a175a175a175a175a175a175a17';
 
-test('the ack route returns the stored acknowledgement byte for byte and no field value or salt', async () => {
+test('the ack route returns the stored acknowledgement as the record parser reads it, and no field value or salt', async () => {
   const w = await startWorld();
   try {
-    const ackJson = '{"deliveryId":"0xd1","ackedAt":"1800000000"}';
+    const ackJson = signedRecordJson('DeliveryAck', 'deliveryAck', { ackedAt: 1_800_000_000n }, w.keys.alpha);
     findOrCreateDelivery(w.providerDb.alpha, '0xd1', () => ({
-      orderId: '0x01',
-      fieldsJson: JSON.stringify([{ name: 'payee_account_ref', value: SECRET_VALUE, salt: SECRET_SALT }]),
-      ackJson,
+      orderId: `0x${'01'.repeat(32)}`,
+      fields: { quoteHash: `0x${'aa'.repeat(32)}`, fields: parseFields([{ index: 8, name: 'payee_account_ref', value: SECRET_VALUE, fieldValueSalt: SECRET_SALT }]) },
+      ack: storedSigned('DeliveryAck', ackJson),
     }));
     const res = await w.call(`${w.urls.alpha}/deliveries/0xD1/ack`, 'GET');
     assert.equal(res.status, 200);

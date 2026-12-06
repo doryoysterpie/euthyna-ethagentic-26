@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
+index 7e4928b0..23218c1a 100644
+--- a/apps/services/src/vault/reservations.ts
++++ b/apps/services/src/vault/reservations.ts
+@@ -118,7 +118,7 @@ export function countReservations(db: DatabaseSync): number {
+  */
+ export function reserve(db: DatabaseSync, clock: Clock, req: ReservationRequest): ReservationOutcome {
+   // Read before the transaction: a signer the strict reader refuses writes nothing.
+-  const providerSigner = strictAddress(req.providerSigner, 'the reservation\'s provider signer is not an address');
++  const providerSigner = req.providerSigner;
+   return writeTransaction(db, (): ReservationOutcome => {
+     const existing = readReservation(db, req.orderId);
+     if (existing !== undefined) {

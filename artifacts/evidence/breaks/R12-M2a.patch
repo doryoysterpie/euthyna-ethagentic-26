@@ -1,0 +1,12 @@
+diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
+index fe4fe72d..0880f1a6 100644
+--- a/packages/shared/src/address.ts
++++ b/packages/shared/src/address.ts
+@@ -11,7 +11,6 @@ export function strictAddress(value: unknown, message: string): Address {
+   const digits = value.slice(2)
+   const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase()
+   if (!singleCase && !isAddress(value, { strict: true })) throw new Error(message)
+-  if (/^0+$/.test(digits)) throw new Error(message)
+   return getAddress(`0x${digits.toLowerCase()}`)
+ }
+ 

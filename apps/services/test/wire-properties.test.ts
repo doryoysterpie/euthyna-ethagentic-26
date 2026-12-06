@@ -6,12 +6,14 @@ import { test } from 'node:test';
 import fc from 'fast-check';
 import { recordTypes, type RecordName } from '@euthyna/shared';
 import { getAddress } from 'viem';
+import { MAX_SECONDS } from '../src/clock.ts';
 import { messageToWire, parseMessage, parseSigned, WireError } from '../src/records/wire.ts';
 
 type Field = { readonly name: string; readonly type: string };
 const NAMES = Object.keys(recordTypes) as RecordName[];
 const fieldsOf = (name: RecordName) => recordTypes[name] as unknown as readonly Field[];
-const MAX = { uint64: (1n << 64n) - 1n, uint256: (1n << 256n) - 1n } as const;
+// Every uint64 field is a time, bounded at MAX_SECONDS.
+const MAX = { uint64: MAX_SECONDS, uint256: (1n << 256n) - 1n } as const;
 const RUNS = { numRuns: 300 };
 
 /** Hex of `bytes` bytes with each letter in random case. */
@@ -20,9 +22,17 @@ const hex = (bytes: number) =>
     ([b, upper]) => `0x${[...Buffer.from(b).toString('hex')].map((c, i) => (upper[i] ? c.toUpperCase() : c)).join('')}`,
   );
 
+/** A valid address as the strict reader accepts it: nonzero, written all lower case, all upper case or with its EIP-55 checksum. */
+const address = fc
+  .tuple(fc.uint8Array({ minLength: 20, maxLength: 20 }).filter((b) => b.some((x) => x !== 0)), fc.constantFrom('lower', 'upper', 'checksum'))
+  .map(([b, form]) => {
+    const digits = Buffer.from(b).toString('hex');
+    return form === 'lower' ? `0x${digits}` : form === 'upper' ? `0x${digits.toUpperCase()}` : getAddress(`0x${digits}`);
+  });
+
 const valueOf = (type: string): fc.Arbitrary<unknown> => {
   switch (type) {
-    case 'address': return hex(20);
+    case 'address': return address;
     case 'bytes32': return hex(32);
     case 'uint64': return fc.bigInt({ min: 0n, max: MAX.uint64 }).map(String);
     case 'uint256': return fc.bigInt({ min: 0n, max: MAX.uint256 }).map(String);
@@ -66,7 +76,7 @@ test('any key outside the record type is refused, including __proto__ and constr
     fc.pre(!fieldsOf(name).some((f) => f.name === k));
     const raw = { ...message };
     Object.defineProperty(raw, k, { value: v, enumerable: true, configurable: true, writable: true });
-    refuses(() => parseMessage(name, raw), /unknown fields/);
+    assert.throws(() => parseMessage(name, raw), (err: unknown) => err instanceof WireError && err.message === `${name}: unknown field`);
   }), RUNS);
 });
 
@@ -119,6 +129,18 @@ test('address refuses any length other than 40 hex digits', () => {
   const badLength = fc.integer({ min: 0, max: 40 }).filter((n) => n !== 20).chain((n) => hex(n));
   fc.assert(fc.property(withField(['address']), badLength, ({ name, message, field }, bad) => {
     refuses(() => parseMessage(name, { ...message, [field.name]: bad }), /not an address/);
+  }), RUNS);
+});
+
+// The strict reader refuses a mixed-case address whose case is not its EIP-55 checksum, and zero.
+test('address refuses a mixed case that is not the checksum, and zero', () => {
+  const badCase = fc
+    .tuple(fc.uint8Array({ minLength: 20, maxLength: 20 }), fc.array(fc.boolean(), { minLength: 40, maxLength: 40 }))
+    .map(([b, upper]) => `0x${[...Buffer.from(b).toString('hex')].map((c, i) => (upper[i] ? c.toUpperCase() : c)).join('')}`)
+    .filter((v) => /[a-f]/.test(v.slice(2)) && /[A-F]/.test(v) && v !== getAddress(v));
+  fc.assert(fc.property(withField(['address']), badCase, ({ name, message, field }, bad) => {
+    refuses(() => parseMessage(name, { ...message, [field.name]: bad }), /not an address/);
+    refuses(() => parseMessage(name, { ...message, [field.name]: `0x${'0'.repeat(40)}` }), /not an address/);
   }), RUNS);
 });
 

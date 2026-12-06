@@ -1,9 +1,10 @@
 // bankctl as a command: set-policy writes the validated policy file with mode 0600, create-order
-// signs and stores an order in the vault store, and a missing command prints its usage.
+// signs and stores an order in the vault store, show-policy prints the policy file's policy or null,
+// and a missing command prints its usage.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -81,6 +82,134 @@ test('no command, or an unknown one, prints the usage and exits 2', () => {
   for (const args of [[], ['nope']]) {
     const r = run(args);
     assert.equal(r.status, 2);
-    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl create-order < invoice.json');
+    assert.equal(r.stderr.trim(), 'usage: bankctl set-policy < policy.json | bankctl show-policy | bankctl create-order < invoice.json');
   }
+});
+
+test('show-policy prints null before any policy is set, and the policy set, field for field, after set-policy', () => {
+  const { run } = setup();
+  const before = run(['show-policy']);
+  assert.equal(before.status, 0, before.stderr);
+  assert.equal(before.stdout, 'null\n');
+  assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+  const after = run(['show-policy']);
+  assert.equal(after.status, 0, after.stderr);
+  assert.deepEqual(JSON.parse(after.stdout), POLICY);
+});
+
+const MARKER = 'policy-file-marker';
+
+for (const [what, make] of [
+  ['a directory', (file: string) => mkdirSync(file)],
+  ['unreadable (mode 000)', (file: string) => { writeFileSync(file, JSON.stringify(POLICY)); chmodSync(file, 0o000); }],
+] as const) {
+  test(`show-policy when the policy file is ${what}: exit 1 with a fixed message, nothing on stdout, never null`, () => {
+    const { run, env } = setup();
+    make(env.BANK_POLICY_FILE);
+    const r = run(['show-policy']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'bankctl: show-policy: the bank policy file cannot be read\n');
+  });
+}
+
+for (const [what, text] of [
+  ['text that is not JSON', `{"maxFee": "${MARKER}",`],
+  ['a policy with an undeclared property', JSON.stringify({ ...POLICY, note: MARKER })],
+  ['a policy missing a field', JSON.stringify({ allowedFields: POLICY.allowedFields, maxFee: POLICY.maxFee })],
+] as const) {
+  test(`show-policy when the policy file holds ${what}: exit 1 with a fixed message, nothing on stdout, nothing quoted`, () => {
+    const { run, env } = setup();
+    writeFileSync(env.BANK_POLICY_FILE, text);
+    const r = run(['show-policy']);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'bankctl: show-policy: the bank policy file does not hold a valid policy\n');
+  });
+}
+
+test('set-policy refuses a policy with an undeclared property and writes nothing', () => {
+  const { run, env } = setup();
+  const r = run(['set-policy'], JSON.stringify({ ...POLICY, note: MARKER }));
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.ok(!r.stderr.includes(MARKER), 'the policy was quoted');
+  assert.equal(existsSync(env.BANK_POLICY_FILE), false);
+});
+
+test('show-policy prints the declared fields only, in a fixed order', () => {
+  const { run, env } = setup();
+  writeFileSync(env.BANK_POLICY_FILE, JSON.stringify({ mandateTtlSeconds: 3600, maxFee: '5000000', allowedFields: POLICY.allowedFields }));
+  const r = run(['show-policy']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${JSON.stringify(POLICY)}\n`);
+});
+
+for (const [what, args, policy, input, said] of [
+  ['set-policy given text that is not JSON', ['set-policy'], undefined, '{"maxFee": "bankctl-marker",', 'bankctl: the input is not JSON'],
+  ['create-order given an invoice that is not JSON', ['create-order'], POLICY, '{"vendor_name": "bankctl-marker",', 'bankctl: the input is not JSON'],
+  ['create-order with a policy file that is not JSON', ['create-order'], '{"maxFee": "bankctl-marker",', '{}', 'bankctl: create-order: the bank policy file does not hold a valid policy'],
+] as const) {
+  test(`${what}: exit 1 with a fixed message, without quoting the text`, () => {
+    const { env, run } = setup();
+    if (policy !== undefined) writeFileSync(env.BANK_POLICY_FILE, typeof policy === 'string' ? policy : JSON.stringify(policy));
+    const r = run([...args], input);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+  });
+}
+
+const CONFIG_MARKER = 'bankctlconfigmarker';
+for (const [what, change, said] of [
+  ['a RECORD_VERIFYING_CONTRACT that is not an address', { RECORD_VERIFYING_CONTRACT: `0x${CONFIG_MARKER}` }, 'bankctl: RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address'],
+  ['a RECORD_VERIFYING_CONTRACT whose mixed case fails its checksum', { RECORD_VERIFYING_CONTRACT: '0x5fbDB2315678afecb367f032d93F642f64180aa3' }, 'bankctl: RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address'],
+  ['no RECORD_CHAIN_ID', { RECORD_CHAIN_ID: undefined }, 'bankctl: RECORD_CHAIN_ID must be set'],
+  ['no RECORD_VERIFYING_CONTRACT', { RECORD_VERIFYING_CONTRACT: undefined }, 'bankctl: RECORD_VERIFYING_CONTRACT must be set'],
+  ['an addresses file holding a value that is not an address', { ADDRESSES: { bankAuthority: CONFIG_MARKER } }, 'bankctl: the addresses file does not hold the pinned addresses'],
+  ['a malformed bank key', { BANK_AUTHORITY_PRIVATE_KEY: CONFIG_MARKER }, 'bankctl: BANK_AUTHORITY_PRIVATE_KEY is missing or malformed'],
+  ['a test clock offset that is not an integer', { TEST_CLOCK_OFFSET_SECONDS: CONFIG_MARKER }, 'bankctl: TEST_CLOCK_OFFSET_SECONDS must be an integer number of seconds'],
+] as const) {
+  test(`create-order with ${what}: exit 1 with a fixed message, nothing quoted, and no vault store created`, () => {
+    const { dataRoot, env, run } = setup();
+    assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+    for (const [k, v] of Object.entries(change)) {
+      if (k === 'ADDRESSES') writeFileSync(env.ADDRESSES_FILE, JSON.stringify({ ...JSON.parse(readFileSync(env.ADDRESSES_FILE, 'utf8')), ...(v as object) }));
+      else if (v === undefined) delete (env as Record<string, string | undefined>)[k];
+      else (env as Record<string, string>)[k] = v as string;
+    }
+    const r = run(['create-order'], JSON.stringify(fixture.invoice));
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+    assert.ok(!r.stderr.includes(CONFIG_MARKER), 'the value was quoted');
+    assert.ok(!existsSync(storePath(dataRoot, 'vault-release')), 'the vault store was created');
+  });
+}
+
+// Standard input is read by parseStrictJson: an integer JSON.parse would round, or a member held
+// twice, is refused before anything is signed or stored, with a fixed message quoting nothing.
+for (const [what, edit, said] of [
+  ['an integer above 2^53 (9007199254740993, which JSON.parse reads as ...992) in a line item', (t: string) => t.replace(/"line_items":\[\{/, '"line_items":[{"quantity":9007199254740993,'), 'bankctl: the JSON text holds an inexact number'],
+  ['a member held twice', (t: string) => t.replace(/^\{/, '{"vendor_id":"bankctlmarker",'), 'bankctl: the JSON text holds a duplicate member'],
+] as const) {
+  test(`create-order with ${what}: exit 1, a fixed message, and no vault store created`, () => {
+    const { dataRoot, run } = setup();
+    assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+    const text = edit(JSON.stringify(fixture.invoice));
+    assert.notEqual(text, JSON.stringify(fixture.invoice), 'the edit changed nothing');
+    const r = run(['create-order'], text);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+    assert.ok(!existsSync(storePath(dataRoot, 'vault-release')), 'the vault store was created');
+  });
+}
+
+test('set-policy with a mandateTtlSeconds above 2^53: exit 1, a fixed message, and no policy file written', () => {
+  const { env, run } = setup();
+  const r = run(['set-policy'], JSON.stringify(POLICY).replace('"mandateTtlSeconds":3600', '"mandateTtlSeconds":9007199254740993'));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'bankctl: the JSON text holds an inexact number\n');
+  assert.ok(!existsSync(env.BANK_POLICY_FILE), 'the policy file was written');
 });

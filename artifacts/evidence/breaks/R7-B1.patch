@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..f9193617 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -126,7 +126,7 @@ export class ChainBehindResult extends Error {}
+  * from the wall clock, so a wall-clock step forward or backward neither shortens nor lengthens a wait.
+  */
+ export function monotonicMs(): number {
+-  return performance.now();
++  return Date.now();
+ }
+ 
+ /**

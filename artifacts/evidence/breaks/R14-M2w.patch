@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..36588207 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -403,7 +403,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+   const payoutRecipient = strictAddressWord(payoutWord, 'the read-back payout recipient is not an address');
+   const [, fromWord, toWord] = transfers[0]!.log.topics;
+   const from = strictAddressWord(fromWord, 'the read-back transfer sender is not an address');
+-  const to = strictAddressWord(toWord, 'the read-back transfer recipient is not an address');
++  const to = (transfers[0]?.args as unknown as { to: Address }).to;
+   return {
+     settled,
+     anchoredEvidence,

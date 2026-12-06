@@ -1,4 +1,4 @@
-import { MATCH, MISMATCH, outcomeCommit } from '@euthyna/shared';
+import { MATCH, MISMATCH, outcomeCommit, sameAddress } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { ClockOutOfRange, readClock } from '../clock.ts';
 import { digestOf, parseSigned, signedBy } from '../records/wire.ts';
@@ -36,8 +36,8 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
   }
 
   const row = readReservation(deps.db, orderId);
-  if (row === undefined || row.state !== 'DELIVERED' || row.receiptJson === null) return json(404, { code: 'NO_RECEIPT' });
-  const receipt = parseSigned('ReleaseReceipt', JSON.parse(row.receiptJson));
+  if (row === undefined || row.state !== 'DELIVERED' || row.receipt === null) return json(404, { code: 'NO_RECEIPT' });
+  const { receipt } = row;
   const r = result.message;
   if (!signedBy(deps.domain, 'VerificationResult', result, row.providerSigner)) return json(401, { code: 'BAD_SIGNATURE' });
   if (r.orderId !== orderId || r.releaseReceiptHash !== digestOf(deps.domain, 'ReleaseReceipt', receipt.message)) {
@@ -50,7 +50,7 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
   // A reservation carried over from a store written before schema versions has no recorded fee.
   if (row.agreedFee === null) return json(409, { code: 'AGREED_FEE_UNKNOWN' });
   if (r.invoicedFee !== row.agreedFee) return json(403, { code: 'FEE_MISMATCH' });
-  if (lookupRoute(deps.db, row.providerSigner)?.payoutAddress !== r.payoutRecipient.toLowerCase()) {
+  if (!sameAddress(lookupRoute(deps.db, row.providerSigner)?.payoutAddress, r.payoutRecipient)) {
     return json(403, { code: 'RECIPIENT_MISMATCH' });
   }
   if (r.completedAt < receipt.message.releasedAt) return json(403, { code: 'TIMESTAMP_ORDER' });

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 877d6d05..a3566aa0 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -153,7 +153,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
+ async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
+   let cancel: () => void = () => undefined;
+   const late = new Promise<never>((_, reject) => {
+-    cancel = atDeadline(deadline, () => reject(new ChainBehindResult(message)));
++    cancel = atDeadline(monotonicMs() + (deadline - monotonicMs()) / 20, () => reject(new ChainBehindResult(message)));
+   });
+   const bounded = work.catch((err: unknown) => {
+     throw monotonicMs() >= deadline ? new ChainBehindResult(message) : err;

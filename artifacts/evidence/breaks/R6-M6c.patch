@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
+index 9a040441..f178d9f1 100644
+--- a/apps/services/src/config.ts
++++ b/apps/services/src/config.ts
+@@ -59,8 +59,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
+   // Both values come from the deployment's chain.env; neither has a default. The shared domain type
+   // holds the chain ID as a number, so the exact decimal text is checked against 1..2^53 - 1 before
+   // it is converted: no value is rounded on the way in.
+-  const text = env.RECORD_CHAIN_ID;
+-  if (text === undefined) throw new Error('RECORD_CHAIN_ID must be set');
++  const text = env.RECORD_CHAIN_ID ?? '31337';
+   if (!/^[1-9][0-9]*$/.test(text) || BigInt(text) > BigInt(Number.MAX_SAFE_INTEGER)) {
+     throw new Error('RECORD_CHAIN_ID must be a decimal integer from 1 to 2^53 - 1');
+   }

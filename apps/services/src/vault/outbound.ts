@@ -1,4 +1,8 @@
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { DatabaseSync } from 'node:sqlite';
+import { strictAddress } from '@euthyna/shared';
+import type { Address } from 'viem';
 import { readClock, type Clock } from '../clock.ts';
 import { writeTransaction } from '../store.ts';
 import { lookupRoute } from './routes.ts';
@@ -32,6 +36,18 @@ export interface OutboundResponse {
 }
 
 export class UnknownRouteError extends Error {}
+
+/**
+ * The provider signer a caller names, read by the one strict reader (a bad mixed-case checksum, zero
+ * and anything that is not an address are refused). The message is fixed and never quotes the value.
+ */
+function readSigner(value: unknown): Address {
+  try {
+    return strictAddress(value, 'the provider signer is not an address');
+  } catch {
+    throw new UnknownRouteError('the provider signer is not an address');
+  }
+}
 
 /** The send's deadline had passed when its clock was read: the row is REFUSED and nothing was sent. */
 export class DeadlinePassed extends Error {}
@@ -67,10 +83,46 @@ function stopAt(step: string): void {
   if (process.env.OUTBOUND_STOP_AT === step) process.kill(process.pid, 'SIGKILL');
 }
 
+/**
+ * The outbound client's default transport. Each call opens its own connection, with no agent, so no
+ * pooled connection that sat idle while a send was held is ever reused, and the provider closes the
+ * connection after its answer (`connection: close`). A redirect is refused, as `redirect: 'error'`
+ * refuses it for fetch. Only what `send` passes is read from `init`: method, headers, a string body
+ * and the abort signal.
+ */
+export const connectionPerSend = ((input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  const open = url.protocol === 'http:' ? httpRequest : url.protocol === 'https:' ? httpsRequest : undefined;
+  if (open === undefined) return Promise.reject(new TypeError(`outbound protocol not supported: ${url.protocol}`));
+  return new Promise<Response>((resolve, reject) => {
+    const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined), connection: 'close' };
+    const req = open(url, { method: init.method ?? 'GET', headers, agent: false, signal: init.signal ?? undefined }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        res.destroy();
+        reject(new TypeError('outbound redirect refused'));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        try {
+          resolve(new Response(status === 204 ? null : Buffer.concat(chunks), { status }));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(typeof init.body === 'string' ? init.body : undefined);
+  });
+}) as typeof fetch;
+
 export function createOutboundClient(
   db: DatabaseSync,
   clock: Clock,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = connectionPerSend,
   { timeoutMs = 10_000 }: OutboundClientOptions = {},
 ): OutboundClient {
   const insert = db.prepare(
@@ -80,8 +132,8 @@ export function createOutboundClient(
   db.exec("UPDATE outbound_requests SET state = 'INDETERMINATE' WHERE state = 'PENDING'");
   return {
     async send(providerSigner, method, path, body, options = {}) {
-      const route = lookupRoute(db, providerSigner);
-      if (route === undefined) throw new UnknownRouteError(`no route for provider signer ${providerSigner}`);
+      const route = lookupRoute(db, readSigner(providerSigner));
+      if (route === undefined) throw new UnknownRouteError('no route for the provider signer');
       if (!path.startsWith('/') || path.startsWith('//')) throw new Error(`outbound path must be absolute: ${path}`);
       const base = new URL(route.baseUrl);
       const url = new URL(path, base);
@@ -139,7 +191,7 @@ export function createOutboundClient(
           ? db.prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'DISPATCHED'").get()
           : db
               .prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'DISPATCHED' AND provider_signer = ?")
-              .get(providerSigner.toLowerCase())
+              .get(readSigner(providerSigner).toLowerCase())
       ) as { n: number };
       return Number(row.n);
     },

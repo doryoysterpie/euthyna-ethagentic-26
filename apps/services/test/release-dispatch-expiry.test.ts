@@ -77,7 +77,7 @@ test('a clock crossing the mandate expiry at any point of a release never lets a
       if (row !== undefined) {
         seen.refusedAfterReservation++;
         assert.equal(row.state, 'RESERVED', `start expiry-${k}`);
-        assert.equal(row.receiptJson, null);
+        assert.equal(row.receipt, null);
         assert.equal(logged.length, 1, `start expiry-${k}: refused after its reservation with no REFUSED /deliver row`);
       }
     }

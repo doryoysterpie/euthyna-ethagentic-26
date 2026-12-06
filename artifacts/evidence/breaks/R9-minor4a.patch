@@ -1,0 +1,15 @@
+diff --git a/apps/services/src/clock.ts b/apps/services/src/clock.ts
+index a2a55a60..b7c5fab7 100644
+--- a/apps/services/src/clock.ts
++++ b/apps/services/src/clock.ts
+@@ -50,9 +50,7 @@ export function clockFromEnv(env: NodeJS.ProcessEnv = process.env): Clock {
+   if (!/^-?\d+$/.test(raw)) {
+     throw new Error(`${TEST_CLOCK_VARIABLE} must be an integer number of seconds`);
+   }
+-  const clock = systemClock(BigInt(raw));
+-  readClock(clock);
+-  return clock;
++  return systemClock(BigInt(raw));
+ }
+ 
+ /** A clock fixed at `start`, moved only by `advance`. For tests. */

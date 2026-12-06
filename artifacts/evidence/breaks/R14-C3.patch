@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
+index 5009a72a..5d49d767 100644
+--- a/apps/services/src/provider/service.ts
++++ b/apps/services/src/provider/service.ts
+@@ -190,7 +190,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
+       // provider's pinned address; the signed times are in order and within the quote's life.
+       if (quote.mandateHash !== mandateHash) throw new Refused(403, 'BINDING_MISMATCH');
+       if (acceptance.agreedFee !== quote.fee || quote.fee > mandate.maxFee) throw new Refused(403, 'FEE_MISMATCH');
+-      if (!sameAddress(acceptance.payoutRecipient, deps.identity.payout) || !sameAddress(quote.payoutRecipient, deps.identity.payout)) {
++      if (acceptance.payoutRecipient !== deps.identity.payout || quote.payoutRecipient !== deps.identity.payout) {
+         throw new Refused(403, 'RECIPIENT_MISMATCH');
+       }
+       if (!(mandate.issuedAt <= quote.quotedAt && quote.quotedAt <= acceptance.acceptedAt && acceptance.acceptedAt <= request.requestedAt)) {

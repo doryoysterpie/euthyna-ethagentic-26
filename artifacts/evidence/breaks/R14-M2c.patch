@@ -1,0 +1,12 @@
+diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
+index 28a16653..f4c84355 100644
+--- a/packages/verifier/src/chain.ts
++++ b/packages/verifier/src/chain.ts
+@@ -45,7 +45,6 @@ function cacheAddresses(cache: ReceiptCache): ReceiptCache {
+       from: at(receipt.from, 'receipt.from'),
+       ...(receipt.contractAddress === null || receipt.contractAddress === undefined ? {} :
+         { contractAddress: at(receipt.contractAddress, 'receipt.contractAddress') }),
+-      logs: receipt.logs.map((log, i) => ({ ...log, address: at(log.address, `receipt.logs[${i}].address`) })),
+     },
+   }
+ }
