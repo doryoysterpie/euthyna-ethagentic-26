@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { StrictJsonError } from '../src/chain/strict-json.ts';
 import { verifiedStages } from '../scripts/sepolia-fork-replay.ts';
 
 const report = (last: string) => JSON.stringify({ stage1: { status: 'PASS' }, stage2: { status: 'PASS' }, stage3: { status: last } });
@@ -12,7 +13,7 @@ const report = (last: string) => JSON.stringify({ stage1: { status: 'PASS' }, st
 test('fork verification requires a successful command and all live stages', () => {
   assert.throws(() => verifiedStages(1, report('PASS')), /verification command failed/);
   assert.throws(() => verifiedStages(null, report('PASS')), /verification command failed/);
-  assert.throws(() => verifiedStages(0, ''), SyntaxError);
+  assert.throws(() => verifiedStages(0, ''), (error: unknown) => error instanceof StrictJsonError && error.kind === 'malformed', 'empty verification report must fail strict parsing');
   assert.throws(() => verifiedStages(0, report('CACHED')), /verification stage failed/);
   assert.throws(() => verifiedStages(0, '{}'), /verification stage failed/);
   assert.deepEqual(verifiedStages(0, report('PASS')), ['PASS', 'PASS', 'PASS']);
