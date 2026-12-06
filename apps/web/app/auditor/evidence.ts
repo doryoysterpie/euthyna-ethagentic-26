@@ -2,14 +2,14 @@ import { createPublicClient, http, type Abi, type Hex } from 'viem'
 import { parseManifest, statusLines, verify, type Report } from '@euthyna/verifier'
 
 const directory = process.env.NEXT_PUBLIC_BASE_PATH + '/evidence/'
-export async function file(name: string) {
-  const response = await fetch(directory + name, { redirect: 'error' })
+export async function file(name: string, signal?: AbortSignal) {
+  const response = await fetch(directory + name, { redirect: 'error', signal })
   if (!response.ok) throw Error('Could not load ' + name)
   return response.text()
 }
 export async function loadEvidence() {
   const [rawManifest, rawRpc, rawSettlements] = await Promise.all(
-    ['manifest.json', 'rpc.json', 'settlements.json'].map(file),
+    ['manifest.json', 'rpc.json', 'settlements.json'].map(name => file(name)),
   )
   const manifest = parseManifest(rawManifest)
   const urls: unknown = JSON.parse(rawRpc)
@@ -33,8 +33,29 @@ export async function loadEvidence() {
 }
 export type Evidence = Awaited<ReturnType<typeof loadEvidence>>
 export type Verification = { report: Report; localLine?: string; chainLine?: string; playback?: string }
-async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: Hex, signal?: AbortSignal): Promise<Report> {
-  const started = performance.now()
+async function readBefore(name: string, deadline: number, caller?: AbortSignal): Promise<string> {
+  caller?.throwIfAborted()
+  const remaining = deadline - performance.now()
+  const expired = new Error('Evidence request timed out')
+  if (remaining <= 0) throw expired
+  const timer = new AbortController()
+  const signal = caller ? AbortSignal.any([caller, timer.signal]) : timer.signal
+  const timeout = setTimeout(() => timer.abort(expired), remaining)
+  const stopped = Promise.withResolvers<never>()
+  const onAbort = () => stopped.reject(signal.reason)
+  signal.addEventListener('abort', onAbort, { once: true })
+  try {
+    const text = await Promise.race([file(name, signal), stopped.promise])
+    signal.throwIfAborted()
+    if (performance.now() >= deadline) throw expired
+    return text
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: Hex, started: number, prepareCache: () => void, signal?: AbortSignal): Promise<Report> {
   const rounds = [
     { retryAt: 1000, stopAt: 4000 }, { retryAt: 3000, stopAt: 6000 },
     { retryAt: 7000, stopAt: 7000 }, { retryAt: 8000, stopAt: 8000 },
@@ -61,6 +82,7 @@ async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: 
       if (report && performance.now() < deadline) {
         if (report.stage3.status !== 'UNCONFIRMED') return report
         last = report
+        prepareCache()
         const wait = started + retryAt - performance.now()
         if (round < rounds.length - 1 && wait > 0) {
           clearTimeout(timeout)
@@ -72,6 +94,7 @@ async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: 
       clearTimeout(timeout)
       request.removeEventListener('abort', onAbort)
     }
+    prepareCache()
   }
   signal?.throwIfAborted()
   return last ?? verify(evidence.manifest, bundle, { mode: 'offline' })
@@ -80,19 +103,33 @@ async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: 
 export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, signal?: AbortSignal): Promise<Verification> {
   const name = 'order' + order + '.json',
     tx = evidence.settlements[name]
-  const bundle = await file(sample)
-  signal?.throwIfAborted()
-  const live = await liveReport(evidence, order, bundle, tx, signal)
-  signal?.throwIfAborted()
-  if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
-  const localLine = statusLines(live)[3]
+  const started = performance.now()
+  const deadline = started + 8000
+  const bundle = await readBefore(sample, deadline, signal)
+  const receiptController = new AbortController()
+  const receiptSignal = signal ? AbortSignal.any([signal, receiptController.signal]) : receiptController.signal
+  let saved: Promise<string | undefined> | undefined
+  const prepareCache = () => {
+    saved ??= readBefore('cache/' + name, deadline, receiptSignal).catch(() => undefined)
+  }
   try {
-    const cache = await file('cache/' + name)
-    const report = await verify(evidence.manifest, bundle, { mode: 'cache', tx, cache })
-    const lines = statusLines(report)
-    return { report, localLine, chainLine: lines[2], playback: lines[3] }
-  } catch {
-    return { report: live, localLine }
+    const live = await liveReport(evidence, order, bundle, tx, started, prepareCache, signal)
+    signal?.throwIfAborted()
+    if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
+    const localLine = statusLines(live)[3]
+    prepareCache()
+    const cache = await saved
+    signal?.throwIfAborted()
+    if (cache === undefined) return { report: live, localLine }
+    try {
+      const report = await verify(evidence.manifest, bundle, { mode: 'cache', tx, cache })
+      const lines = statusLines(report)
+      return { report, localLine, chainLine: lines[2], playback: lines[3] }
+    } catch {
+      return { report: live, localLine }
+    }
+  } finally {
+    receiptController.abort()
   }
 }
 

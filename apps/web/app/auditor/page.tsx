@@ -231,7 +231,7 @@ export default function Auditor() {
       <header>
         <div className="bar">
           <a className="brand" href="#orders">
-            <span aria-hidden="true">✓</span> Settlement auditor
+            Euthyna auditor
           </a>
           <nav aria-label="Sections">
             <a href="#orders">Orders</a>

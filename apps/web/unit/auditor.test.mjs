@@ -353,8 +353,14 @@ test('a live reply after the deadline cannot replace the cached result', async (
     files['sample.json'] = 'bundle'
     files['cache/order1.json'] = 'saved receipt'
     statusLines.mockReturnValue(['', '', '', ''])
+    let reads = 0
     verify.mockImplementation(async (_manifest, _bundle, input) => {
       if (input.mode === 'rpc') {
+        if (++reads === 1) {
+          now = 1100
+          return { stage3: { status: 'UNCONFIRMED' } }
+        }
+        await new Promise(resolve => setTimeout(resolve, 0))
         now = 8001
         return { stage3: { status: 'PASS' } }
       }
@@ -393,4 +399,38 @@ test('the two orders start on different configured endpoints', async () => {
   const reads = Object.fromEntries(verify.mock.calls.map(([, , input]) => [input.tx, input.urls]))
   expect(reads[four][0], 'concurrent orders must start on different endpoints').not.toBe(reads[one][0])
   expect(reads).toEqual({ [one]: source.urls, [four]: ['second', 'third', 'first'] })
+})
+
+test.each(['bundle', 'cache'])('a stalled static %s ends the inspection within eight seconds', async asset => {
+  vi.useFakeTimers()
+  try {
+    const stalled = asset === 'bundle' ? 'sample.json' : 'cache/order1.json'
+    let reached = false
+    let requestSignal
+    fetchFile.mockImplementation(async (url, init) => {
+      if (url !== root + stalled) return new Response('bundle')
+      reached = true
+      requestSignal = init?.signal
+      return new Promise(() => {})
+    })
+    const unavailable = { stage3: { status: 'UNCONFIRMED' } }
+    verify.mockResolvedValue(unavailable)
+    statusLines.mockReturnValue(['', '', '', ''])
+    let outcome
+    const source = { ...evidence, urls: [] }
+    const inspection = inspect(source, 1, 'sample.json').then(
+      value => { outcome = value.report.stage3.status },
+      () => { outcome = 'refused' },
+    )
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(reached, 'the stalled static request must be reached').toBe(true)
+    expect(outcome).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome, 'the stalled static ' + asset + ' must finish by eight seconds')
+      .toBe(asset === 'bundle' ? 'refused' : 'UNCONFIRMED')
+    expect(requestSignal?.aborted).toBe(true)
+    await inspection
+  } finally {
+    vi.useRealTimers()
+  }
 })
