@@ -16,4 +16,7 @@ jobs:
         with:
           node-version: 26.14.0
           package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @euthyna/shared build
       - run: node --test apps/services/test/acceptance-command.test.ts
