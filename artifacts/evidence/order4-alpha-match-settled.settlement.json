@@ -1,16 +1,16 @@
 {
   "scenario": "order4",
   "chainId": 31337,
-  "txHash": "0x606101d58d913d665ce6aefd3dadb4cd1a1091ebfabc243aa362a71819332440",
-  "blockNumber": "115",
+  "txHash": "0xb14afc58952ebbd70047fc28492dbb8a951f17fe631a104e1cd84d8458d0437a",
+  "blockNumber": "260",
   "winner": "alpha",
   "bankStatus": "CHECK_MATCHED",
   "settled": true,
-  "anchoredEvidence": "0xe294a9086ed8e799476e18598a0fa48f99c2373dbb3c07e04c7cc893f9cd108d",
-  "recomputedEvidence": "0xe294a9086ed8e799476e18598a0fa48f99c2373dbb3c07e04c7cc893f9cd108d",
+  "anchoredEvidence": "0x1a96de9e9bac15a0fe2892965d3c10d3001b51a4ed2cf345b5841f34a7ac9713",
+  "recomputedEvidence": "0x1a96de9e9bac15a0fe2892965d3c10d3001b51a4ed2cf345b5841f34a7ac9713",
   "event": {
-    "orderId": "0xc2b68b093279a1c21b721a93e27cf2e68253040fa124944ee0757f327b33c98b",
-    "evidenceBundleHash": "0xe294a9086ed8e799476e18598a0fa48f99c2373dbb3c07e04c7cc893f9cd108d",
+    "orderId": "0xefc2f7570cb6175563263b7486f16848250698b978146d08d81096cfb5d7799a",
+    "evidenceBundleHash": "0x1a96de9e9bac15a0fe2892965d3c10d3001b51a4ed2cf345b5841f34a7ac9713",
     "payoutRecipient": "0xc4eD756a40C64F2942B7F50B32dCd1D1053e5783",
     "agreedFee": "3000000"
   },

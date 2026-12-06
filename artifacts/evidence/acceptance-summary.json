@@ -90,7 +90,7 @@
     },
     {
       "case": "T3",
-      "status": "PASS",
+      "status": "PARTLY COVERED",
       "parts": [
         {
           "case": "T3",
@@ -131,7 +131,7 @@
         },
         {
           "case": "T4",
-          "part": "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction",
+          "part": "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery; transaction absence asserted by runner, not read from the chain",
           "ok": true
         }
       ],

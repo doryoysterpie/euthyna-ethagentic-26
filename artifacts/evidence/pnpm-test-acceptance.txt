@@ -1,7 +1,8 @@
-producing commit: b403f4283e0b30d326e75d12f44d10e649f78b6d
+producing commit: b8f917f4d825a82848e92d4699117b0f79774959
+run started: 2026-12-06T13:41:31Z
 PASS    T1
 PASS    T2
-PASS    T3
+PARTLY COVERED T3
           not covered: no signed ReleaseRefusal record: the refusal is a 403 response
 PASS    T4
           not covered: no buyer-signed NO_ELIGIBLE_PROVIDER record: the decision is the runner outcome and its rationale
@@ -31,5 +32,5 @@ PASS    E12-runner
 PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
-service tests: tests 959, pass 959, fail 0
-acceptance: 30 cases run, 30 pass, 0 fail, 0 not run
+service tests: tests 1150, pass 1150, fail 0
+acceptance: 30 cases run, 29 pass, 1 partly covered, 0 fail, 0 not run
