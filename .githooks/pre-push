@@ -31,7 +31,7 @@ def main():
                     if found.returncode == 0:
                         bases.append(found.stdout.decode().strip())
             ranges = [tip] + (["--not", *bases] if bases else [])
-        subprocess.run([os.fspath(scan), *ranges], check=True)
+        subprocess.run([os.fspath(scan), "--local-names", *ranges], check=True)
 
 
 try:

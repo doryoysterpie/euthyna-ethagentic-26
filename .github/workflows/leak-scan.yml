@@ -17,22 +17,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if [[ -n "$BASE" ]]; then
-            base=$(git merge-base origin/main "$BASE")
-            scripts/leak-scan --identity-range "$BASE..$TIP" "$base..$TIP"
-          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]]; then
-            scripts/leak-scan "$BEFORE..$TIP"
-          elif base=$(git merge-base origin/main "$TIP"); then
-            if [[ "$base" == "$TIP" ]]; then
-              scripts/leak-scan "$TIP^!"
-            else
-              scripts/leak-scan "$base..$TIP"
-            fi
-          else
-            scripts/leak-scan "$TIP"
-          fi
+        run: bash scripts/check-published-commits
+      - run: python3 -m pip install --target "$RUNNER_TEMP/scan-python" 'PyYAML==6.0.3'
       - name: Exercise the leak gates
+        env:
+          PYTHONPATH: ${{ runner.temp }}/scan-python
         run: python3 -B -m unittest discover -s scripts -p 'test_leak_scan.py'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -42,3 +31,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @euthyna/shared build
       - run: node --test apps/services/test/evidence.test.ts apps/services/test/freeze-privacy.test.ts
+      - name: Build the services image
+        run: docker build --file docker/Dockerfile .

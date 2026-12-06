@@ -6,10 +6,15 @@ function git(...args) {
   return spawnSync('git', args, { encoding: 'utf8' });
 }
 
+function checkHook() {
+  try { accessSync('.githooks/pre-push', constants.X_OK); }
+  catch { throw new Error('the pre-push hook is missing or is not executable'); }
+}
+
 function prepare() {
-  if (!existsSync('.git')) return;
+  if (process.env.INSTALL_LEAK_HOOKS !== '1' || !existsSync('.git')) return;
   const hooks = git('config', '--get', 'core.hooksPath');
-  if (hooks.status === 0 && hooks.stdout.trim() === '.githooks') return;
+  if (hooks.status === 0 && hooks.stdout.trim() === '.githooks') return checkHook();
   if (hooks.status !== 0 && hooks.status !== 1) throw new Error('could not read core.hooksPath');
   const folder = git('rev-parse', '--git-path', 'hooks');
   if (folder.status !== 0 || !folder.stdout.trim()) throw new Error('could not locate Git hooks');
@@ -22,6 +27,7 @@ function prepare() {
   if (hooks.status === 0 || active) {
     throw new Error('existing Git hooks found; integrate the pre-push check before setting core.hooksPath');
   }
+  checkHook();
   if (git('config', '--local', 'core.hooksPath', '.githooks').status !== 0) {
     throw new Error('could not set core.hooksPath');
   }

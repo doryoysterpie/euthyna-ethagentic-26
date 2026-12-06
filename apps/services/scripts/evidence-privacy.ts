@@ -2,9 +2,10 @@ import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 
-const rules: Record<'home' | 'email' | 'hostname' | 'refusal', string> = JSON.parse(
+const rules: Record<'home' | 'email' | 'hostname' | 'refusal' | 'publicSyntax', string> = JSON.parse(
   readFileSync(new URL('../../../scripts/privacy-rules.json', import.meta.url), 'utf8'),
 );
+const publicSyntax = new RegExp(rules.publicSyntax, 'g');
 const home = new RegExp(rules.home);
 const hostname = new RegExp(rules.hostname);
 const email = new RegExp(rules.email, 'g');
@@ -40,11 +41,12 @@ export function scrubOutput(text: string, repository: string): string {
 }
 
 export function checkEvidencePrivacy(directory: string): void {
-  const username = userInfo().username;
+  const username = process.env.CI === 'true' ? undefined : userInfo().username;
   const check = (text: string) => {
     const plain = normalized(text);
-    if (home.test(plain) || plain.includes(username) || (plain.toLowerCase().includes('.local') && hostname.test(plain)) ||
-        (plain.includes('@') && Array.from(plain.matchAll(email)).some(([address]) => !refusal.test(address.replace(/^['`]+/, ''))))) {
+    const identifiers = plain.replace(publicSyntax, ' ');
+    if (home.test(plain) || (username !== undefined && plain.includes(username)) || (plain.toLowerCase().includes('.local') && hostname.test(identifiers)) ||
+        (plain.includes('@') && Array.from(identifiers.matchAll(email)).some(([address]) => !refusal.test(address.replace(/^['`]+/, ''))))) {
       throw new LocalIdentifierError();
     }
   };

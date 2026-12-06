@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check added lines in each commit selected by git rev-list."""
 import json
+import os
 from pathlib import Path
 import re
 from urllib.parse import unquote_to_bytes
@@ -27,10 +28,16 @@ def normalized(line):
         line = decoded
 
 
-def category(line):
+public_syntax = re.compile(rules["publicSyntax"].encode())
+
+
+def category(line, names=()):
     line = normalized(line)
     if home.search(line):
         return "home directory"
+    if any(re.search(rb"(?<![\w-])" + re.escape(name) + rb"(?![\w-])", line, re.I) for name in names if name):
+        return "local account name"
+    line = public_syntax.sub(b" ", line)
     for address in email.findall(line) if b"@" in line else ():
         if not refusal.fullmatch(address.lstrip(b"'`")) and not noreply(address):
             return "email address"
@@ -40,6 +47,19 @@ def category(line):
 
 
 def main(revisions):
+    names = ()
+    if revisions[:1] == ["--local-names"]:
+        revisions = revisions[1:]
+        display = subprocess.run(["git", "config", "--get", "user.name"], capture_output=True)
+        if display.returncode not in (0, 1):
+            raise ValueError("could not read commit settings")
+        if os.name == "posix":
+            import pwd
+            account = pwd.getpwuid(os.getuid()).pw_name
+        else:
+            from getpass import getuser
+            account = getuser()
+        names = (os.fsencode(account), display.stdout.strip())
     identity_range = None
     if revisions[:1] == ["--identity-range"]:
         if len(revisions) < 3 or revisions[1].startswith("-"):
@@ -59,7 +79,7 @@ def main(revisions):
             if commit in identities and not noreply(address):
                 print("leak-scan: " + role + " email must use GitHub noreply", file=sys.stderr)
                 return 1
-        hit = category(message)
+        hit = category(message, names)
         if hit:
             print("leak-scan: commit message contains " + hit, file=sys.stderr)
             return 1
@@ -74,7 +94,7 @@ def main(revisions):
                 elif line.startswith(b"@@"):
                     in_hunk = True
                 elif in_hunk and line.startswith(b"+") and hit is None:
-                    hit = category(line[1:])
+                    hit = category(line[1:], names)
             if diff.wait():
                 raise ValueError("commit diff unavailable")
             if hit:

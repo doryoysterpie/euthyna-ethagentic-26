@@ -66,16 +66,17 @@ esac
   return { dir, identity, bin, from, to, contracts, log };
 }
 
-function freeze(s: ReturnType<typeof setUp>, sampleExit = '') {
+function freeze(s: ReturnType<typeof setUp>, sampleExit = '', ci = false) {
   return spawnSync(process.execPath, ['--import', s.identity, script, '--from', s.from, '--to', s.to, '--acceptance-log', s.log], {
-    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, CONTRACTS_DIR: s.contracts, SAMPLE_EXIT: sampleExit },
+    env: { ...process.env, CI: ci ? 'true' : '', PATH: `${s.bin}:${process.env.PATH}`, CONTRACTS_DIR: s.contracts, SAMPLE_EXIT: sampleExit },
     encoding: 'utf8',
   });
 }
 
 
 for (const [name, value] of [['home directory', ['', 'Users', 'fixture'].join('/')],
-  ['username', fixtureUsername], ['email', 'fixture' + '@' + 'example.org']]) {
+  ['lowercase home', ['', 'users', 'sample'].join('/')], ['named home', '~' + 'sample'],
+  ['root home', ['', 'root', 'sample'].join('/')], ['username', fixtureUsername], ['email', 'fixture' + '@' + 'example.org']]) {
   test('freezing refuses a structured payload containing a ' + name, t => {
     const state = setUp();
     t.after(() => rmSync(state.dir, { recursive: true, force: true }));
@@ -86,6 +87,14 @@ for (const [name, value] of [['home directory', ['', 'Users', 'fixture'].join('/
     assert.deepEqual(readdirSync(state.to), ['kept.txt']);
   });
 }
+
+test('hosted evidence checks never use the runner account as an identifier', t => {
+  const state = setUp();
+  t.after(() => rmSync(state.dir, { recursive: true, force: true }));
+  writeFileSync(join(state.from, 'deployment-manifest.anvil.json'), JSON.stringify({ note: fixtureUsername }));
+  const result = freeze(state, '', true);
+  assert.equal(result.status, 0, 'runner account was treated as a local identifier');
+});
 
 test('the two isolated contract runs and captured logs use scrubbed locations', t => {
   const state = setUp();
