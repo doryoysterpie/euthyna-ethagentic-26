@@ -275,7 +275,9 @@ export async function settle(args: {
   const { rpcUrl, relayerKey, bundle } = args;
   // Every input is checked before the first request: the URL, the key, the manifest and the options
   // (checkSettleInputs), every vault entry this run uses, the getters read after the broadcast
-  // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below).
+  // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below). Both
+  // quotes are read strictly, by the verifier's parser and then by the record reader (envelopeOf): the
+  // losing quote is refused like the winning one, though only the winning one is sent to the vault.
   const manifest = checkSettleInputs(args);
   const vaultAbi = vaultInterface(args.vaultAbi);
   const account = privateKeyToAccount(relayerKey);
