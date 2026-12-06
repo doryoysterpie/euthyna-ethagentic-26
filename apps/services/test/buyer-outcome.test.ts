@@ -46,7 +46,12 @@ function badChecksum(value: string): string {
 
 test('an answer whose verifying contract is written all upper case passes, as the strict reader accepts it', () => {
   const upper = changed((a: any) => { a.bundle.domain.verifyingContract = `0x${a.bundle.domain.verifyingContract.slice(2).toUpperCase()}`; });
-  assert.equal(parseBuyerOutcome(upper).outcome, 'SETTLEABLE');
+  const parsed = parseBuyerOutcome(upper);
+  assert.equal(parsed.outcome, 'SETTLEABLE');
+  // What is returned, and so what AuditBundle.json holds, is the checksummed form.
+  const contract = (upper as any).bundle.domain.verifyingContract as string;
+  assert.notEqual(contract, getAddress(contract), 'the case is not upper case');
+  assert.equal(parsed.outcome === 'SETTLEABLE' && parsed.bundle.domain.verifyingContract, getAddress(contract));
 });
 
 for (const [what, edit, part] of [

@@ -86,13 +86,16 @@ export function parseBuyerOutcome(value: unknown): BuyerOutcome {
   salt(r.resultOutcomeSalt, 'bundle.openings.result.resultOutcomeSalt');
   const d = exactly(bundle.domain, ['name', 'version', 'chainId', 'verifyingContract'], 'bundle.domain');
   if (d.name !== 'SettlementVault' || d.version !== '1' || typeof d.chainId !== 'number' || !Number.isSafeInteger(d.chainId) || d.chainId <= 0) fail('bundle.domain');
-  // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+  // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are
+  // refused, and the checksummed form it returns is what this parser returns in place of the raw one.
+  let verifyingContract;
   try {
-    strictAddress(d.verifyingContract, 'bundle.domain.verifyingContract');
+    verifyingContract = strictAddress(d.verifyingContract, 'bundle.domain.verifyingContract');
   } catch {
-    fail('bundle.domain.verifyingContract');
+    return fail('bundle.domain.verifyingContract');
   }
   if (typeof bundle.decisionRationale !== 'string') fail('bundle.decisionRationale');
   if (o.bankStatus !== BANK_STATUS_FOR_VERDICT[r.verdictCode as 1 | 2]) fail('bankStatus');
-  return value as BuyerOutcome & { outcome: 'SETTLEABLE' };
+  const outcome = value as BuyerOutcome & { outcome: 'SETTLEABLE' };
+  return { ...outcome, bundle: { ...outcome.bundle, domain: { ...outcome.bundle.domain, verifyingContract } } };
 }
