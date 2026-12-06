@@ -36,6 +36,26 @@ test('create-order signs a mandate that commits to the stored invoice, salts and
   assert.equal(new Set(Object.values(order.salts)).size, 9);
 });
 
+test('create-order for a zero or malformed buyer or vault is refused, and no mandate row is written', () => {
+  const { db, policy, deps } = setup();
+  const rows = () => Number((db.prepare('SELECT COUNT(*) AS n FROM mandates').get() as { n: number }).n);
+  const zero = `0x${'0'.repeat(40)}`;
+  for (const bad of [zero, 'ORDER-ADDRESS-MARKER'] as `0x${string}`[]) {
+    for (const [what, over] of [['buyer', { buyerAgent: bad }], ['vault', { domain: { ...domain, verifyingContract: bad } }]] as const) {
+      let refused: unknown;
+      try {
+        createOrder({ ...deps, ...over }, policy, parseInvoice(fixture.invoice));
+      } catch (err) {
+        refused = err;
+      }
+      assert.equal(rows(), 0, `a mandate row was written for ${what} ${bad}`);
+      assert.ok(refused instanceof Error && !refused.message.includes(bad), `${what} ${bad} was not refused, or the message quotes it`);
+    }
+  }
+  createOrder(deps, policy, parseInvoice(fixture.invoice));
+  assert.equal(rows(), 1, 'the valid order was not stored');
+});
+
 test('the mandate view carries no field value and no value salt', () => {
   const { db, policy, deps } = setup();
   const { orderId } = createOrder(deps, policy, parseInvoice(fixture.invoice));

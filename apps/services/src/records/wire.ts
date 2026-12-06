@@ -149,6 +149,30 @@ export function recoverSigner(digest: Hex, signature: Hex): Address {
   return strictAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`, 'the recovered signer is not an address');
 }
 
+/**
+ * The message with every address field read by the one strict reader, in checksummed form; a bad
+ * mixed-case checksum, zero or a value that is not an address throws WireError naming the field only.
+ */
+function readAddressFields<N extends RecordName>(name: N, message: RecordMessage<N>): RecordMessage<N> {
+  const out: Record<string, unknown> = { ...message };
+  for (const field of fieldsOf(name)) if (field.type === 'address') out[field.name] = parseField(name, field, out[field.name]);
+  return out as RecordMessage<N>;
+}
+
+/** The domain with its verifying contract read by the one strict reader; otherwise WireError. */
+function readDomain(domain: RecordDomain): RecordDomain {
+  try {
+    return { ...domain, verifyingContract: strictAddress(domain.verifyingContract, 'domain') };
+  } catch {
+    throw new WireError('domain.verifyingContract: not an address');
+  }
+}
+
+/**
+ * Signs a record. Every integer field, every address field and the domain's verifying contract are
+ * checked first, so a record or domain holding a malformed or zero address is never signed. The
+ * message returned is the one signed, its addresses in checksummed form.
+ */
 export function signRecord<N extends RecordName>(
   domain: RecordDomain,
   name: N,
@@ -156,7 +180,8 @@ export function signRecord<N extends RecordName>(
   privateKey: Hex,
 ): Signed<N> {
   checkIntegerFields(name, message);
-  return { message, signature: signDigest(privateKey, digestOf(domain, name, message)) };
+  const read = readAddressFields(name, message);
+  return { message: read, signature: signDigest(privateKey, digestOf(readDomain(domain), name, read)) };
 }
 
 /**

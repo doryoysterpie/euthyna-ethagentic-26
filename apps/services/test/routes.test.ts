@@ -99,6 +99,28 @@ test('lookupRoute and recipientMatches accept the same addresses checksummed, lo
   }
 });
 
+// The stored row is read as strictly as the caller's input.
+test('a stored route whose payout or signer is malformed or zero is no route and no match, and a stored payout in any single case matches', () => {
+  const setPayout = (db: DatabaseSync, value: string) => db.prepare('UPDATE routes SET payout_address = ? WHERE provider_signer = ?').run(value, ALPHA.signer.toLowerCase());
+  for (const [form, bad] of MALFORMED) {
+    const db = store();
+    setPayout(db, bad(ALPHA.payout));
+    assert.equal(lookupRoute(db, ALPHA.signer), undefined, `stored payout as ${form}`);
+    for (const payout of [ALPHA.payout, bad(ALPHA.payout)]) assert.equal(recipientMatches(db, ALPHA.signer, payout), false, `recipientMatches: stored payout as ${form}`);
+    assert.equal(lookupRoute(db, BETA.signer)?.payoutAddress, BETA.payout.toLowerCase(), 'the other route was lost');
+    // The query matches the signer's exact text, so only a stand-in store can return another one.
+    const row = { provider_signer: bad(ALPHA.signer), base_url: 'http://provider-alpha:8080', payout_address: ALPHA.payout.toLowerCase() };
+    const standIn = { prepare: () => ({ get: () => row }) } as unknown as DatabaseSync;
+    assert.equal(lookupRoute(standIn, ALPHA.signer), undefined, `stored signer as ${form}`);
+  }
+  for (const form of [getAddress, (a: string) => a.toLowerCase(), (a: string) => `0x${a.slice(2).toUpperCase()}`]) {
+    const db = store();
+    setPayout(db, form(ALPHA.payout));
+    assert.equal(recipientMatches(db, ALPHA.signer, ALPHA.payout, ALPHA.payout), true);
+    assert.equal(recipientMatches(db, ALPHA.signer, BETA.payout), false);
+  }
+});
+
 test('seedRoutes given a route with a malformed signer or payout: refused, and the table is left as it was', () => {
   const db = store();
   const before = db.prepare('SELECT * FROM routes ORDER BY provider_signer').all();

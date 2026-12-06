@@ -95,11 +95,44 @@ test('signedBy given a record signed over a message holding a malformed address:
     const message = { ...base, buyerAgent: bad(base.buyerAgent) as typeof base.buyerAgent };
     let signed;
     try {
-      signed = signRecord(fixture.domain, 'Mandate', message, key);
+      // signRecord refuses these messages, so the digest is signed directly.
+      signed = { message, signature: signDigest(key, digestOf(fixture.domain, 'Mandate', message)) };
     } catch {
       continue; // A message the encoder itself refuses cannot be signed, so there is nothing to check.
     }
     assert.equal(signedBy(fixture.domain, 'Mandate', signed, signer), false, `mandate.buyerAgent as ${form}`);
+  }
+});
+
+// Every address field of every record kind, and the domain's verifying contract, is read before signing.
+test('signRecord refuses a malformed or zero address in any address field or in the domain, naming the field and never the value', () => {
+  const key = generatePrivateKey();
+  const refused = (where: string, value: string) => (err: unknown) => err instanceof WireError && err.message === `${where}: not an address` && !err.message.includes(value);
+  const covered = new Set<string>();
+  for (const [record, kind] of Object.entries(KINDS)) {
+    const { message } = parseSigned(kind, toWire(kind, fixture.records[record]));
+    assert.deepEqual(signRecord(fixture.domain, kind, message, key).message, message, `${record}: the control`);
+    for (const [form, bad] of BAD_FORMS) {
+      const contract = bad(fixture.domain.verifyingContract);
+      assert.throws(() => signRecord({ ...fixture.domain, verifyingContract: contract as `0x${string}` }, kind, message, key), refused('domain.verifyingContract', contract), `${record}: verifying contract as ${form}`);
+      for (const f of recordTypes[kind] as unknown as { name: string; type: string }[]) {
+        if (f.type !== 'address') continue;
+        covered.add(`${kind}.${f.name}`);
+        const value = bad((message as unknown as Record<string, string>)[f.name]!);
+        assert.throws(() => signRecord(fixture.domain, kind, { ...message, [f.name]: value } as never, key), refused(`${kind}.${f.name}`, value), `${kind}.${f.name} as ${form}`);
+      }
+    }
+  }
+  for (const field of ['Mandate.buyerAgent', 'QuoteEnvelope.payoutRecipient', 'OrderAcceptance.payoutRecipient', 'VerificationResult.payoutRecipient']) assert.ok(covered.has(field), `${field} was not covered`);
+});
+
+test('signRecord signs the same digest for an address checksummed, lower case and upper case', () => {
+  const key = generatePrivateKey();
+  const { message } = parseSigned('Mandate', toWire('Mandate', fixture.records.mandate));
+  const expected = signRecord(fixture.domain, 'Mandate', message, key);
+  for (const form of [(a: string) => a.toLowerCase(), (a: string) => `0x${a.slice(2).toUpperCase()}`]) {
+    const domain = { ...fixture.domain, verifyingContract: form(fixture.domain.verifyingContract) as `0x${string}` };
+    assert.deepEqual(signRecord(domain, 'Mandate', { ...message, buyerAgent: form(message.buyerAgent) as `0x${string}` }, key), expected);
   }
 });
 

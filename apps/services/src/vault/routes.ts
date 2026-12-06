@@ -49,16 +49,21 @@ export function seedRoutes(db: DatabaseSync, routes: readonly Route[]): void {
   });
 }
 
-/** The route for `providerSigner`, or undefined when it has none or the strict reader refuses it. */
+/**
+ * The route for `providerSigner`, or undefined when it has none, or when the strict reader refuses
+ * `providerSigner` or either address in the stored row. Both addresses are returned in lower case.
+ */
 export function lookupRoute(db: DatabaseSync, providerSigner: string): Route | undefined {
   const signer = keyOrNone(providerSigner, 'provider signer');
   if (signer === undefined) return undefined;
   const row = db
     .prepare('SELECT provider_signer, base_url, payout_address FROM routes WHERE provider_signer = ?')
     .get(signer) as { provider_signer: string; base_url: string; payout_address: string } | undefined;
-  return row === undefined
-    ? undefined
-    : { providerSigner: row.provider_signer, baseUrl: row.base_url, payoutAddress: row.payout_address };
+  if (row === undefined) return undefined;
+  const storedSigner = keyOrNone(row.provider_signer, 'stored route signer');
+  const payoutAddress = keyOrNone(row.payout_address, 'stored route payout address');
+  if (storedSigner === undefined || payoutAddress === undefined) return undefined;
+  return { providerSigner: storedSigner, baseUrl: row.base_url, payoutAddress };
 }
 
 /**

@@ -87,7 +87,9 @@ export interface CreateOrderDeps {
 
 /**
  * Draws the salts, commits to the invoice and the allowed fields, signs the Mandate, stores it. The
- * clock read and the expiry must lie in 0..2^63 - 1 (MAX_SECONDS); otherwise it throws before signing and stores nothing.
+ * clock read and the expiry must lie in 0..2^63 - 1 (MAX_SECONDS), and signRecord must accept the buyer
+ * and the vault's address; otherwise it throws before signing and stores nothing. The signed Mandate
+ * goes through storedSigned before the write.
  */
 export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: Invoice): { orderId: Hex; mandateHash: Hex } {
   const orderId = random32();
@@ -105,7 +107,9 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: 
     expiry: issuedAt + policy.mandateTtlSeconds,
   };
   const mandate = signRecord(deps.domain, 'Mandate', message, deps.bankKey);
-  const mandateHash = digestOf(deps.domain, 'Mandate', message);
+  const mandateHash = digestOf(deps.domain, 'Mandate', mandate.message);
+  const mandateJson = JSON.stringify(signedToWire('Mandate', mandate));
+  storedSigned('Mandate', mandateJson);
   writeTransaction(deps.db, () => {
     deps.db
       .prepare(
@@ -115,7 +119,7 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice: 
       .run(
         orderId,
         mandateHash,
-        JSON.stringify(signedToWire('Mandate', mandate)),
+        mandateJson,
         JSON.stringify({ names: policy.allowedFields, mandatePolicySalt }),
         JSON.stringify(invoice),
         JSON.stringify(salts),
