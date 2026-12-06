@@ -106,6 +106,7 @@ test('the control server reports both states, changes the requested endpoint and
 
   await check('GET', '/state', 200, initial);
   await check('POST', '/set', 200, changed, change);
+  await check('POST', '/set', 400, { error: 'state must be one of up, down, stall' }, 'null');
   for (const [method, path] of [['POST', '/state'], ['GET', '/set'], ['GET', '/unknown'], ['POST', '/unknown']] as const) {
     await check(method, path, 404, { error: 'not found' }, method === 'POST' ? refusedChange : undefined);
   }
@@ -150,4 +151,32 @@ test('the command prints the control reply and propagates a refused state change
     assert.ok(result.stdout === (code ? '{"error":"refused"}\n' : '[]\n'), 'command did not print the control reply');
     assert.ok(result.stderr === '', 'unexpected command error output');
   }
+});
+
+test('invalid commands and a missing upstream exit with their usage message', async () => {
+  const script = fileURLToPath(new URL('../scripts/rpc-switch.ts', import.meta.url));
+  for (const [command, message] of [
+    ['unknown-command', 'usage: rpc-switch.ts <serve|set|show> (see the header of this file)'],
+    ['serve', 'serve requires --upstream URL'],
+  ] as const) {
+    const result = await new Promise<{ code: number | string; stdout: string; stderr: string }>(resolve => {
+      execFile(process.execPath, [script, command, '--control', '0', '--ports', '0'], { timeout: 5000 },
+        (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+    });
+    assert.ok(result.code === 2, 'invalid invocation must exit 2');
+    assert.ok(result.stdout === '', 'invalid invocation wrote a success response');
+    assert.ok(result.stderr === message + '\n', 'invalid invocation must print its fixed diagnostic');
+  }
+});
+
+test('a switched-down endpoint returns its fixed plain-text response', async t => {
+  const sw = await startRpcSwitch('http://127.0.0.1:1', [0]);
+  t.after(() => sw.close());
+  sw.set(1, 'down');
+  const response = await fetch(sw.urls[0]!, { method: 'POST', body: 'sample', signal: AbortSignal.timeout(5000) });
+  assert.ok(response.status === 503, 'down endpoint must return 503');
+  assert.ok(response.headers.get('content-type') === 'text/plain', 'down endpoint must identify plain text');
+  assert.ok(await response.text() === 'endpoint switched down\n', 'down endpoint must return its fixed response');
+  const [endpoint] = sw.view();
+  assert.ok(endpoint?.received === 1 && endpoint.forwarded === 0, 'down request must be counted once and stay local');
 });
