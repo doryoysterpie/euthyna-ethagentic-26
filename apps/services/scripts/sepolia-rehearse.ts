@@ -17,6 +17,7 @@
 // written. COMPOSE_PROJECT_NAME (default euthyna-lane-a; `euthyna` is refused) and EUTHYNA_IMAGE
 // (default euthyna-services:lane-a) choose the stack; CONTRACTS_DIR and VERIFYCTL as in acceptance.ts.
 
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -100,7 +101,7 @@ async function rpcCall(url: string, method: string, params: unknown[]): Promise<
   if (!res.ok) throw new Error(`${method}: HTTP ${res.status}`);
   let body: { result?: unknown; error?: { code?: unknown } };
   try {
-    body = (await res.json()) as typeof body;
+    body = (parseStrictJson(await res.text())) as typeof body;
   } catch {
     throw new Error(`${method}: the answer is not JSON`);
   }
@@ -165,7 +166,7 @@ try {
   if (chainId !== SEPOLIA) throw new Error('not on Sepolia');
 
   // 2. Deploy with DeploySepolia for the committed role and payout addresses.
-  const a = JSON.parse(readFileSync(join(repoRoot, 'docker', 'addresses.json'), 'utf8')) as {
+  const a = parseStrictJson(readFileSync(join(repoRoot, 'docker', 'addresses.json'), 'utf8')) as {
     bankAuthority: Address; releaseAuthority: Address; buyerAgent: Address;
     providers: Record<'alpha' | 'beta', { signer: Address; payout: Address }>;
   };
@@ -191,12 +192,12 @@ try {
   copyFileSync(manifestOut, manifestPath);
   if (mode === 'live') copyFileSync(manifestOut, join(repoRoot, 'deployment-manifest.sepolia.json'));
   rmSync(manifestOut, { force: true });
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { settlementVault: Address; mockUSDC: Address; chainId: number };
+  const manifest = parseStrictJson(readFileSync(manifestPath, 'utf8')) as { settlementVault: Address; mockUSDC: Address; chainId: number };
 
   // 3. Funding: the vault's balance, and the mint transaction from the broadcast record.
   const balance = await pub.readContract({ address: manifest.mockUSDC, abi: erc20Abi, functionName: 'balanceOf', args: [manifest.settlementVault] });
   note('vault balance', balance === MINTED, `usdc.balanceOf(vault) = ${balance}`);
-  const broadcast = JSON.parse(readFileSync(join(contractsDir, 'broadcast', 'DeploySepolia.s.sol', String(SEPOLIA), 'run-latest.json'), 'utf8')) as {
+  const broadcast = parseStrictJson(readFileSync(join(contractsDir, 'broadcast', 'DeploySepolia.s.sol', String(SEPOLIA), 'run-latest.json'), 'utf8')) as {
     transactions: { hash: Hex; function: string | null; contractAddress: Address | null; transactionType: string }[];
   };
   const mint = broadcast.transactions.find((t) => t.function?.startsWith('mint(') && t.contractAddress?.toLowerCase() === manifest.mockUSDC.toLowerCase());

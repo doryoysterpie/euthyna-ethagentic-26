@@ -1,3 +1,4 @@
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ const mintAbi = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable'
 
 export function verifiedStages(status: number | null, output: string): string[] {
   if (status !== 0) throw new ReplayError('verification command failed');
-  const report = JSON.parse(output);
+  const report = parseStrictJson(output) as Record<'stage1' | 'stage2' | 'stage3', { status: string }>;
   const stages = [report.stage1?.status, report.stage2?.status, report.stage3?.status];
   if (!stages.every(stage => stage === 'PASS')) throw new ReplayError('verification stage failed');
   return stages;
@@ -30,11 +31,11 @@ export async function replayFork(upstream: string, evidence: string, verifier: s
   const source = createPublicClient({ transport: http(upstream, { retryCount: 1, timeout: 15_000 }) });
   if (await source.getChainId() !== 11155111) throw new ReplayError('expected Sepolia');
   const manifestPath = join(evidence, 'manifest.json');
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+  const manifest = parseStrictJson(readFileSync(manifestPath, 'utf8')) as {
     chainId: number; mockUSDC: Address; settlementVault: Address;
   };
   if (manifest.chainId !== 11155111) throw new ReplayError('expected Sepolia manifest');
-  const settlements = JSON.parse(readFileSync(join(evidence, 'settlements.json'), 'utf8')) as Record<string, Hex>;
+  const settlements = parseStrictJson(readFileSync(join(evidence, 'settlements.json'), 'utf8')) as Record<string, Hex>;
   const first = await source.getTransaction({ hash: deployments[0][1] });
   if (first.blockNumber === null) throw new ReplayError('missing deployment block');
   const portServer = createServer();
@@ -53,7 +54,7 @@ export async function replayFork(upstream: string, evidence: string, verifier: s
   async function localRpc(method: string, params: unknown[]) {
     const response = await fetch(rpc, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-    const reply = await response.json();
+    const reply = parseStrictJson(await response.text());
     if (!response.ok || !reply || typeof reply !== 'object' || 'error' in reply || !('result' in reply)) {
       throw new ReplayError('local call failed: ' + method);
     }

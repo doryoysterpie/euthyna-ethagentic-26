@@ -1,3 +1,4 @@
+import { parseStrictJson } from './strict-json.ts';
 import { renameSync, rmSync, writeFileSync } from 'node:fs';
 
 // Judgements and output hygiene for scripts/sepolia-rehearse.ts. The run's console lines and its
@@ -51,7 +52,7 @@ export function orderSettled(run: Ran, expect: { winner: string; fee: string }):
   const line = run.stdout.split('\n').find((l) => l.startsWith('{"scenario"'));
   let result: OrderRun | undefined;
   try {
-    result = line === undefined ? undefined : (JSON.parse(line) as OrderRun);
+    result = line === undefined ? undefined : (parseStrictJson(line) as OrderRun);
   } catch {
     result = undefined;
   }
@@ -68,7 +69,7 @@ export function orderSettled(run: Ran, expect: { winner: string; fee: string }):
 /** verifyctl passed all three stages: it exited 0 and its report shows PASS for Stages 1, 2 and 3. */
 export function verifyPassed(run: Ran): { passed: boolean; stages: string } {
   try {
-    const rep = JSON.parse(run.stdout) as Record<'stage1' | 'stage2' | 'stage3', { status?: unknown } | undefined>;
+    const rep = parseStrictJson(run.stdout) as Record<'stage1' | 'stage2' | 'stage3', { status?: unknown } | undefined>;
     const stages = [rep.stage1, rep.stage2, rep.stage3].map((x) => String(x?.status)).join(', ');
     return { passed: run.status === 0 && stages === 'PASS, PASS, PASS', stages };
   } catch {
