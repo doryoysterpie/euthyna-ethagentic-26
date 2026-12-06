@@ -1,3 +1,4 @@
+import { fallbackCauses } from './model.ts';
 import { invoiceFields } from '@euthyna/shared';
 import { parseSigned } from '../records/wire.ts';
 import { BANK_STATUS_FOR_VERDICT } from './checks.ts';
@@ -53,8 +54,8 @@ const RECORDS = {
 } as const;
 
 type Halt = Extract<BuyerOutcome, { outcome: 'NO_ELIGIBLE_PROVIDER' }>;
-type ParsedOutcome = Extract<BuyerOutcome, { outcome: 'SETTLEABLE' }> |
-  (Omit<Halt, 'outboundBefore' | 'outboundAfter'> & Partial<Pick<Halt, 'outboundBefore' | 'outboundAfter'>>);
+type ParsedOutcome = (Omit<Extract<BuyerOutcome, { outcome: 'SETTLEABLE' }>, 'decision'> & Partial<Pick<BuyerOutcome, 'decision'>>) |
+  (Omit<Halt, 'outboundBefore' | 'outboundAfter' | 'decision'> & Partial<Pick<Halt, 'outboundBefore' | 'outboundAfter' | 'decision'>>);
 
 function counts(o: Record<string, unknown>, part: string): void {
   for (const n of [o.outboundBefore, o.outboundAfter]) {
@@ -80,6 +81,16 @@ export function parseBuyerOutcome(value: unknown): ParsedOutcome {
     counts(r, 'refusal');
     if (r.status !== 403 || r.code !== 'FIELD_NOT_PERMITTED') fail('refusal');
     optional.push('refusal');
+  }
+  if ('decision' in input) {
+    const d = input.decision;
+    if (typeof d !== 'object' || d === null || Array.isArray(d)) fail('decision');
+    const decision = exactly(d, ['source', ...('model' in d ? ['model'] : []), ...('detail' in d ? ['detail'] : [])], 'decision');
+    if (decision.source !== 'rule' && decision.source !== 'model') fail('decision');
+    if (decision.source === 'model' && decision.model !== 'used') fail('decision');
+    if (decision.source === 'rule' && 'model' in decision && !Object.hasOwn(fallbackCauses, String(decision.model))) fail('decision');
+    if ('detail' in decision && typeof decision.detail !== 'string') fail('decision');
+    optional.push('decision');
   }
   const kind = input.outcome;
   if (kind === 'NO_ELIGIBLE_PROVIDER') {

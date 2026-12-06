@@ -12,6 +12,7 @@ import { clockFromEnv } from '../clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
 import { parseRole, storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
+import { deterministicProposer, faultyProposer } from './model.ts';
 import { runOrder } from './flow.ts';
 import { migrateBuyerStore } from './release-store.ts';
 
@@ -29,6 +30,12 @@ if (command !== 'run-order' || orderId === undefined || !/^0x[0-9a-fA-F]{64}$/.t
   process.exit(2);
 }
 const firstRequestFields = flags['first-request']?.split(',') as FieldName[] | undefined;
+
+const stub = process.env.BUYER_MODEL_STUB;
+if (stub !== undefined && !['lowest-fee', 'alpha', 'beta', 'fail'].includes(stub)) {
+  console.error('invalid buyer model stub');
+  process.exit(2);
+}
 
 try {
   // Every value of configuration is checked before the store is opened, so a refusal leaves no
@@ -51,6 +58,7 @@ try {
         beta: process.env.PROVIDER_BETA_URL ?? 'http://provider-beta:8080',
       },
       store,
+      ...(stub === undefined ? {} : { proposer: stub === 'fail' ? faultyProposer({ kind: 'malformed', output: null }) : deterministicProposer(stub) }),
     },
     orderId as Hex,
     { ...(firstRequestFields === undefined ? {} : { firstRequestFields }), keepResponses: flags['keep-responses'] },
