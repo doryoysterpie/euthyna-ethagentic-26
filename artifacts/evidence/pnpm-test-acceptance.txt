@@ -1,4 +1,4 @@
-producing commit: b403f4283e0b30d326e75d12f44d10e649f78b6d
+producing commit: 3b4606e9a85ec810b37ac9b390e39d46923790a3
 PASS    T1
 PASS    T2
 PASS    T3
@@ -31,5 +31,6 @@ PASS    E12-runner
 PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
-service tests: tests 959, pass 959, fail 0
-acceptance: 30 cases run, 30 pass, 0 fail, 0 not run
+PASS    T9a-overlap
+service tests: tests 968, pass 968, fail 0
+acceptance: 31 cases run, 31 pass, 0 fail, 0 not run
