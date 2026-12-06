@@ -157,7 +157,7 @@ test('offline reports keep local verification and display the chosen receipt cac
     cached = { stage3: { status: 'CACHED' } }
   files['sample.json'] = 'bundle'
   files['cache/order4.json'] = 'cached receipt'
-  verify.mockResolvedValueOnce(live).mockResolvedValueOnce(cached)
+  verify.mockResolvedValueOnce(live).mockResolvedValueOnce(live).mockResolvedValueOnce(cached)
   statusLines
     .mockReturnValueOnce(['a', 'b', 'c', 'local'])
     .mockReturnValueOnce(['a', 'b', 'chain', 'playback'])
@@ -169,6 +169,7 @@ test('offline reports keep local verification and display the chosen receipt cac
   })
   expect(verify.mock.calls).toEqual([
     [manifest, 'bundle', { mode: 'rpc', tx: four, urls }],
+    [manifest, 'bundle', { mode: 'rpc', tx: four, urls }],
     [manifest, 'bundle', { mode: 'cache', tx: four, cache: 'cached receipt' }],
   ])
   expect(statusLines.mock.calls).toEqual([[live], [cached]])
@@ -179,7 +180,7 @@ test('offline reports preserve the local line when cached evidence cannot be rea
   const live = { stage3: { status: 'UNCONFIRMED' } }
   for (const cache of [undefined, 'invalid']) {
     files['cache/order1.json'] = cache
-    verify.mockReset().mockResolvedValueOnce(live).mockRejectedValueOnce(Error('invalid cache'))
+    verify.mockReset().mockResolvedValueOnce(live).mockResolvedValueOnce(live).mockRejectedValueOnce(Error('invalid cache'))
     statusLines.mockReturnValue(['a', 'b', 'c', 'local'])
     expect(await inspect(evidence, 1, 'sample.json')).toEqual({ report: live, localLine: 'local' })
   }

@@ -482,3 +482,28 @@ header :focus-visible {
     outline-color: #ffe397;
   }
 }
+
+.landing, .landingFooter {
+  max-width: 54rem;
+  margin: auto;
+}
+.landing { padding-bottom: 0; }
+.landingIntro { padding: clamp(2.5rem, 7vw, 5rem) 0 2.5rem; }
+.landingIntro p { max-width: 36rem; margin: 1rem 0 1.5rem; font-size: 1.2rem; }
+.verifyLink {
+  display: inline-block;
+  padding: .75rem 1.1rem;
+  border-radius: .4rem;
+  background: #173d33;
+  color: #f7f9ed;
+  font-weight: 650;
+}
+.landing .card { margin-bottom: 1rem; }
+.landing .card p, .settlements { margin: .8rem 0 0; }
+.settlements { padding-left: 1.5rem; }
+.settlements li + li { margin-top: .65rem; }
+.landing .card a, .landingFooter a { text-decoration: underline; text-underline-offset: .16em; }
+.landingFooter { padding: 0 clamp(1rem, 5vw, 2.5rem) 2rem; }
+@media (prefers-color-scheme: dark) {
+  .verifyLink { background: #d9edc7; color: #173d33; }
+}

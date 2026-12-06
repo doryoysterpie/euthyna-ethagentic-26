@@ -80,6 +80,31 @@ test('independent Anvils use distinct ports and rpc.json serves this run', async
   }
 })
 
+test('a rate-limited receipt stays Checking until its retry passes', async () => {
+  const page = await context.newPage()
+  const resume = Promise.withResolvers()
+  let attempts = 0
+  try {
+    await page.route(url => url.href === new URL(localRpc).href, async route => {
+      const call = route.request().postDataJSON()
+      if (call.method === 'eth_getTransactionReceipt' && call.params[0] === settlements['order1.json']) {
+        attempts++
+        if (attempts === 1) return route.fulfill({ status: 429, body: 'Too many requests' })
+        await resume.promise
+      }
+      return route.continue()
+    })
+    await page.goto(origin + prefix + '/auditor/')
+    await expect.poll(() => attempts, { message: 'the rate-limited receipt must be requested again', timeout: 10000 }).toBeGreaterThan(1)
+    await expect(page.locator('[data-panel="order1"] [data-stage="3"] .status')).toHaveText('Checking')
+    resume.resolve()
+    await expect.poll(async () => states(await ready(page, 'order1', 'order1.json'))).toEqual(['PASS', 'PASS', 'PASS'])
+  } finally {
+    resume.resolve()
+    await page.close()
+  }
+})
+
 test('both settled orders pass all three stages in the static export', async () => {
   const page = await open()
   try {
@@ -608,8 +633,10 @@ test('cold auditor load stays within the transfer and script budgets', async () 
     const endpoints = JSON.parse(await readFile('out/evidence/rpc.json', 'utf8'))
     for (const url of endpoints) await page.route(new URL(url).href, route => route.abort())
     await page.goto(exported.origin + prefix + '/auditor/')
-    for (const order of [1, 4])
-      await expect(page.locator('[data-panel="order' + order + '"] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    for (const order of [1, 4]) {
+      const panel = await ready(page, 'order' + order, 'order' + order + '.json')
+      await expect(panel.locator('[data-stage] .status')).toHaveText(['PASS', 'PASS', 'CACHED'])
+    }
     const baseline = {
       chromium: { total: 867028, largestScript: 318797 },
       firefox: { total: 867520, largestScript: 318797 },
