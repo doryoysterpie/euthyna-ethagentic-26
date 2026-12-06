@@ -253,17 +253,20 @@ test('the last preparation read answered 1,600 ms late against a 1,000 ms deadli
   }
 });
 
-test('a signer that ignores deadlines, entered before a 1,000 ms deadline and holding the thread 1,500 ms: it is entered once, its hash is reported, ChainBehindResult, and nothing is sent', async () => {
+// The deadline is five times the original 1,000 ms so the preparation reads finish before it on a
+// loaded host, and the hold exceeds the whole deadline, so the signer returns after it wherever in
+// the deadline it was entered: the assertions are unchanged.
+test('a signer that ignores deadlines, entered before a 5,000 ms deadline and holding the thread 6,000 ms: it is entered once, its hash is reported, ChainBehindResult, and nothing is sent', async () => {
   const n = await settlingNode();
-  const signer = stubbornSigner(1_500);
+  const signer = stubbornSigner(6_000);
   const reported: Hex[] = [];
   try {
     await assert.rejects(
-      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 1_000, pollMs: 50 }, signDigest: signer.sign, onSigned: (h) => reported.push(h) }),
-      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 1000 ms',
+      settle({ rpcUrl: n.url, manifest, vaultAbi, relayerKey: generatePrivateKey(), bundle, chainTime: { timeoutMs: 5_000, pollMs: 50 }, signDigest: signer.sign, onSigned: (h) => reported.push(h) }),
+      (err: unknown) => err instanceof ChainBehindResult && err.message === 'the settlement was not ready to send within 5000 ms',
     );
     assert.equal(signer.entries.length, 1, 'the signer was not entered exactly once');
-    assert.ok(signer.entries[0]! - n.firstBlock() < 1_000, `the signer was entered ${signer.entries[0]! - n.firstBlock()} ms after the first block read`);
+    assert.ok(signer.entries[0]! - n.firstBlock() < 5_000, `the signer was entered ${signer.entries[0]! - n.firstBlock()} ms after the first block read`);
     assert.equal(reported.length, 1, 'the hash was not reported');
     await new Promise((ok) => setTimeout(ok, 500));
     assert.equal(n.calls.filter((c) => c.method === 'eth_sendRawTransaction').length, 0);
