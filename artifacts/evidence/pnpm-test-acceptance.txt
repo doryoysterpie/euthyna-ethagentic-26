@@ -1,5 +1,5 @@
-producing commit: b8f917f4d825a82848e92d4699117b0f79774959
-run started: 2026-12-06T13:41:31Z
+run started: 2026-12-06T13:49:31Z
+producing commit: 38a3485238b0dfacc1b9f624c916476769d9e96a
 PASS    T1
 PASS    T2
 PARTLY COVERED T3
@@ -32,5 +32,6 @@ PASS    E12-runner
 PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
-service tests: tests 1150, pass 1150, fail 0
-acceptance: 30 cases run, 29 pass, 1 partly covered, 0 fail, 0 not run
+PASS    T9a-overlap
+service tests: tests 1165, pass 1165, fail 0
+acceptance: 31 cases run, 30 pass, 1 partly covered, 0 fail, 0 not run
