@@ -6,6 +6,7 @@ import {
   type MessageDefinition,
   type TypedData,
   zeroAddress,
+  zeroHash,
 } from 'viem'
 
 export const FAMILY_PURCHASING = 1
@@ -36,6 +37,13 @@ export function assertActionFeeAndRecipientForFamily(
   assertValidFamily(family)
   if (family !== FAMILY_PURCHASING && (invoicedFee !== 0n || payoutRecipient.toLowerCase() !== zeroAddress)) {
     throw new RangeError(`Non-zero invoicedFee or payoutRecipient is refused for family ${family}`)
+  }
+}
+
+export function assertArtifactHashForFamily(family: number, artifactHash: Hex): void {
+  assertValidFamily(family)
+  if (family !== FAMILY_REPORTING && artifactHash.toLowerCase() !== zeroHash) {
+    throw new RangeError(`Non-zero artifactHash is refused for family ${family}`)
   }
 }
 
@@ -144,10 +152,125 @@ export const FIXTURE_DOMAIN: RecordDomain = {
   verifyingContract: FIXTURE_VERIFYING_CONTRACT,
 }
 
-export function hashRecord<N extends RecordName>(
+export interface CheckedRecord<N extends RecordName> {
+  domain: RecordDomain
+  types: { readonly [K in N]: (typeof recordTypes)[N] }
+  primaryType: N
+  message: RecordMessage<N>
+  digest: Hex
+}
+
+const declaredFieldSets = Object.fromEntries(
+  (Object.keys(recordTypes) as RecordName[]).map(name => [
+    name,
+    new Set(recordTypes[name].map(field => field.name)),
+  ]),
+) as Record<RecordName, Set<string>>
+
+export function assertExactRecordKeys<N extends RecordName>(
+  primaryType: N,
+  message: Record<string, unknown>,
+): asserts message is RecordMessage<N> {
+  const expected = declaredFieldSets[primaryType]
+  const keys = Object.keys(message)
+  for (const key of keys) {
+    if (!expected.has(key)) throw new TypeError(`Undeclared ${primaryType} field: ${key}`)
+  }
+  for (const key of expected) {
+    if (!Object.hasOwn(message, key)) throw new TypeError(`Missing ${primaryType} field: ${key}`)
+  }
+}
+
+export function assertSignedEnvelopeKeys<N extends RecordName>(
+  primaryType: N,
+  envelope: Record<string, unknown>,
+): void {
+  const keys = Object.keys(envelope)
+  if (keys.length !== 2 || !Object.hasOwn(envelope, 'message') || !Object.hasOwn(envelope, 'signature')) {
+    throw new TypeError(`Undeclared or missing key on signed ${primaryType} envelope`)
+  }
+  const msg = envelope.message
+  if (msg === null || typeof msg !== 'object' || Array.isArray(msg)) {
+    throw new TypeError(`Invalid message object on signed ${primaryType} envelope`)
+  }
+  assertExactRecordKeys(primaryType, msg as Record<string, unknown>)
+}
+
+function hashRecord<N extends RecordName>(
   domain: RecordDomain,
   primaryType: N,
   message: RecordMessage<NoInfer<N>>,
 ): Hex {
   return hashTypedData<TypedData, string>({ domain, types: recordTypes, primaryType, message })
+}
+
+function buildChecked<N extends RecordName>(
+  domain: RecordDomain,
+  primaryType: N,
+  message: RecordMessage<NoInfer<N>>,
+): CheckedRecord<N> {
+  assertExactRecordKeys(primaryType, message as unknown as Record<string, unknown>)
+  const types = { [primaryType]: recordTypes[primaryType] } as { readonly [K in N]: (typeof recordTypes)[N] }
+  const digest = hashRecord(domain, primaryType, message)
+  return { domain, types, primaryType, message, digest }
+}
+
+export function buildMandate(domain: RecordDomain, message: Mandate): CheckedRecord<'Mandate'> {
+  assertExactRecordKeys('Mandate', message as unknown as Record<string, unknown>)
+  assertValidFamily(message.family)
+  assertMandateFeeForFamily(message.family, message.maxFee)
+  return buildChecked(domain, 'Mandate', message)
+}
+
+export function buildQuoteEnvelope(domain: RecordDomain, message: QuoteEnvelope): CheckedRecord<'QuoteEnvelope'> {
+  return buildChecked(domain, 'QuoteEnvelope', message)
+}
+
+export function buildOrderAcceptance(domain: RecordDomain, message: OrderAcceptance): CheckedRecord<'OrderAcceptance'> {
+  return buildChecked(domain, 'OrderAcceptance', message)
+}
+
+export function buildReleaseRequest(domain: RecordDomain, message: ReleaseRequest): CheckedRecord<'ReleaseRequest'> {
+  return buildChecked(domain, 'ReleaseRequest', message)
+}
+
+export function buildDeliveryAck(domain: RecordDomain, message: DeliveryAck): CheckedRecord<'DeliveryAck'> {
+  return buildChecked(domain, 'DeliveryAck', message)
+}
+
+export function buildReleaseReceipt(domain: RecordDomain, message: ReleaseReceipt): CheckedRecord<'ReleaseReceipt'> {
+  return buildChecked(domain, 'ReleaseReceipt', message)
+}
+
+export function buildActionRecord(
+  domain: RecordDomain,
+  mandate: Mandate,
+  message: ActionRecord,
+): CheckedRecord<'ActionRecord'> {
+  assertExactRecordKeys('Mandate', mandate as unknown as Record<string, unknown>)
+  assertExactRecordKeys('ActionRecord', message as unknown as Record<string, unknown>)
+  assertValidFamily(mandate.family)
+  assertActionFeeAndRecipientForFamily(mandate.family, message.invoicedFee, message.payoutRecipient)
+  assertArtifactHashForFamily(mandate.family, message.artifactHash)
+  return buildChecked(domain, 'ActionRecord', message)
+}
+
+export function buildCountersign(domain: RecordDomain, message: Countersign): CheckedRecord<'Countersign'> {
+  return buildChecked(domain, 'Countersign', message)
+}
+
+export function buildReleaseApproval(
+  domain: RecordDomain,
+  message: ReleaseApproval,
+): CheckedRecord<'ReleaseApproval'> {
+  return buildChecked(domain, 'ReleaseApproval', message)
+}
+
+export function buildReleaseRefusal(
+  domain: RecordDomain,
+  message: ReleaseRefusal,
+): CheckedRecord<'ReleaseRefusal'> {
+  assertExactRecordKeys('ReleaseRefusal', message as unknown as Record<string, unknown>)
+  assertValidRefusalReasonCode(message.reasonCode)
+  return buildChecked(domain, 'ReleaseRefusal', message)
 }

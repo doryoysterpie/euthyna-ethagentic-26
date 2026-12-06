@@ -1,4 +1,4 @@
-import { encodeAbiParameters, encodePacked, keccak256, parseAbiParameters, type Hex } from 'viem'
+import { encodeAbiParameters, encodePacked, keccak256, parseAbiParameters, stringToHex, type Hex } from 'viem'
 import {
   TAG_DELIVERY,
   TAG_EVIDENCE,
@@ -9,12 +9,16 @@ import {
   TAG_VAL,
   canonicalSortedUniqueJson,
   canonicalValue,
-  hashText,
   schemas,
   type FieldName,
   type SchemaName,
   type SchemaRecord,
 } from './canonical.js'
+
+function hashText(text: string): Hex {
+  if (!text.isWellFormed()) throw new TypeError('Unpaired surrogate')
+  return keccak256(stringToHex(text))
+}
 
 function hashWords(...words: Hex[]): Hex {
   return keccak256(encodeAbiParameters(words.map(() => ({ type: 'bytes32' } as const)), words))
@@ -84,7 +88,16 @@ export type VerdictCode =
   | typeof HOLD_WITHDRAWAL
   | typeof DRAFT_WRITTEN
 
+export function isValidVerdictCode(verdictCode: number): verdictCode is VerdictCode {
+  return Number.isInteger(verdictCode) && verdictCode >= MATCH && verdictCode <= DRAFT_WRITTEN
+}
+
+export function assertValidVerdictCode(verdictCode: number): asserts verdictCode is VerdictCode {
+  if (!isValidVerdictCode(verdictCode)) throw new RangeError(`Invalid verdictCode: ${verdictCode}`)
+}
+
 export function outcomeCommit(taskId: Hex, resultOutcomeSalt: Hex, verdictCode: VerdictCode): Hex {
+  assertValidVerdictCode(verdictCode)
   return keccak256(
     encodeAbiParameters(parseAbiParameters('bytes32, bytes32, bytes32, uint8'), [
       TAG_OUTCOME,
@@ -106,6 +119,10 @@ export function deliveryId(taskId: Hex, releaseRequestHash: Hex): Hex {
 
 export function humanRoleHash(roleName: string): Hex {
   return hashText(roleName)
+}
+
+export function draftArtifactHash(draft: string): Hex {
+  return hashText(draft)
 }
 
 export function registerEntryHash(name: string, role: string, status: string, asOfDate: bigint): Hex {

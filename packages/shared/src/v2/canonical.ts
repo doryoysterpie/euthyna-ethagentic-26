@@ -45,6 +45,22 @@ export const decimalAmountFields = {
   transaction: new Set<string>(['txn_amount']),
 } as const
 
+export const lineItemMoneyKeys = [
+  'unit_price',
+  'amount',
+  'price',
+  'total',
+  'line_total',
+  'subtotal',
+  'tax',
+  'tax_amount',
+  'fee',
+  'discount',
+] as const
+
+const lineItemMoneyKeySet = new Set<string>(lineItemMoneyKeys)
+const moneyKeyPattern = /(?:^|_)(?:price|amount|total|subtotal|tax|fee|cost|discount|balance)$/i
+
 export function assertCanonicalDecimalString(value: string, field = 'amount'): string {
   unicodeString(value)
   if (!DECIMAL_AMOUNT_PATTERN.test(value)) {
@@ -75,21 +91,52 @@ export type SchemaRecordMap = {
 }
 export type SchemaRecord<S extends SchemaName> = SchemaRecordMap[S]
 
-export function hashText(text: string) {
+function hashUtf8(text: string) {
   return keccak256(stringToHex(text))
 }
 
-export const TAG_VAL = hashText('SV_VAL_V1')
-export const TAG_RECORD = hashText('SV_RECORD_V1')
-export const TAG_FIELDS = hashText('SV_FIELDS_V1')
-export const TAG_OUTCOME = hashText('SV_OUTCOME_V1')
-export const TAG_QUOTES = hashText('SV_QUOTES_V1')
-export const TAG_DELIVERY = hashText('SV_DELIVERY_V1')
-export const TAG_EVIDENCE = hashText('SV_EVIDENCE_V1')
+export const TAG_VAL = hashUtf8('SV_VAL_V1')
+export const TAG_RECORD = hashUtf8('SV_RECORD_V1')
+export const TAG_FIELDS = hashUtf8('SV_FIELDS_V1')
+export const TAG_OUTCOME = hashUtf8('SV_OUTCOME_V1')
+export const TAG_QUOTES = hashUtf8('SV_QUOTES_V1')
+export const TAG_DELIVERY = hashUtf8('SV_DELIVERY_V1')
+export const TAG_EVIDENCE = hashUtf8('SV_EVIDENCE_V1')
 
 function unicodeString(value: string): string {
   if (!value.isWellFormed()) throw new TypeError('Unpaired surrogate')
   return value
+}
+
+function isPlainObject(value: object): value is JsonObject {
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function validateLineItemMoneyFields(value: Json): void {
+  if (value === null || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Sparse array')
+      validateLineItemMoneyFields(value[i] as Json)
+    }
+    return
+  }
+  const object = value as JsonObject
+  for (const key of Object.keys(object)) {
+    const entry = object[key]
+    if (entry === undefined) throw new TypeError('Undefined JSON value')
+    if (lineItemMoneyKeySet.has(key)) {
+      if (typeof entry !== 'string') {
+        throw new TypeError(`Expected canonical decimal string for money key ${key}`)
+      }
+      assertCanonicalDecimalString(entry, key)
+    } else if (moneyKeyPattern.test(key)) {
+      throw new TypeError(`Money key missing from lineItemMoneyKeys: ${key}`)
+    } else {
+      validateLineItemMoneyFields(entry)
+    }
+  }
 }
 
 export function canonicalJson(value: Json): string {
@@ -98,15 +145,23 @@ export function canonicalJson(value: Json): string {
     if (!Number.isFinite(value)) throw new TypeError('Non-finite number')
     return JSON.stringify(value)
   }
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']'
-  const object = value as JsonObject
+  if (typeof value === 'boolean' || value === null) return JSON.stringify(value)
+  if (typeof value !== 'object') throw new TypeError('Unsupported JSON value')
+  if (Array.isArray(value)) {
+    const parts: string[] = []
+    for (let i = 0; i < value.length; i++) {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Sparse array')
+      parts.push(canonicalJson(value[i] as Json))
+    }
+    return '[' + parts.join(',') + ']'
+  }
+  if (!isPlainObject(value)) throw new TypeError('Non-plain JSON object')
   return (
     '{' +
-    Object.keys(object)
+    Object.keys(value)
       .sort()
       .map(key => {
-        const entry = object[key]
+        const entry = value[key]
         if (entry === undefined) throw new TypeError('Undefined JSON value')
         return JSON.stringify(unicodeString(key)) + ':' + canonicalJson(entry)
       })
@@ -121,7 +176,10 @@ export function canonicalValue<S extends SchemaName>(
   field: FieldName<S>,
 ): string {
   if (schema === 'invoice' && field === 'line_items') {
-    return canonicalJson((record as InvoiceRecord).line_items)
+    const items = (record as InvoiceRecord).line_items
+    if (!Array.isArray(items)) throw new TypeError('Expected array for line_items')
+    validateLineItemMoneyFields(items)
+    return canonicalJson(items)
   }
   const value = (record as Record<string, unknown>)[field]
   if (typeof value !== 'string') throw new TypeError(`Expected string value for field ${field}`)

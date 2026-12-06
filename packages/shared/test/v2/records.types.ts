@@ -1,6 +1,9 @@
 import type {
   ActionRecord,
+  Bytes,
+  CheckedRecord,
   Countersign,
+  CountersignedEnvelopeV2,
   DeliveryAck,
   FamilyCode,
   Mandate,
@@ -14,12 +17,23 @@ import type {
   ReleaseRefusalReason,
   ReleaseRefusalReasonCode,
   ReleaseRequest,
+  SettlementEnvelopeV2,
   TaskTimestamps,
   VerdictCode,
 } from '../../src/v2/index.js'
-import { hashRecord } from '@euthyna/shared/v2'
+import { buildActionRecord, buildMandate, buildReleaseRefusal } from '@euthyna/shared/v2'
 
 type Assert<T extends true> = T
+type Leaves<T> = T extends Uint8Array ? number : T extends object ? { [K in keyof T]: Leaves<T[K]> }[keyof T] : T
+
+type NoStringsSettlement = Assert<Extract<Leaves<SettlementEnvelopeV2>, string> extends never ? true : false>
+type NoStringsCountersigned = Assert<Extract<Leaves<CountersignedEnvelopeV2>, string> extends never ? true : false>
+type SettlementSignatures = SettlementEnvelopeV2[keyof SettlementEnvelopeV2]['signature']
+type CountersignedSignatures = CountersignedEnvelopeV2[keyof CountersignedEnvelopeV2]['signature']
+type SignatureWidth = Assert<
+  SettlementSignatures extends Bytes<65> ? (CountersignedSignatures extends Bytes<65> ? true : false) : false
+>
+
 type AllTenRecords = Assert<
   RecordName extends
     | 'Mandate'
@@ -61,10 +75,14 @@ type RefusalReasons = Assert<
 export type {
   ActionRecord,
   AllTenRecords,
+  CheckedRecord,
   Countersign,
+  CountersignedEnvelopeV2,
   DeliveryAck,
   FamilyCodes,
   Mandate,
+  NoStringsCountersigned,
+  NoStringsSettlement,
   OrderAcceptance,
   QuoteEnvelope,
   ReasonNumbers,
@@ -74,7 +92,9 @@ export type {
   ReleaseReceipt,
   ReleaseRefusal,
   ReleaseRequest,
+  SettlementEnvelopeV2,
+  SignatureWidth,
   TaskTimestamps,
   VerdictCodes,
 }
-export { hashRecord }
+export { buildActionRecord, buildMandate, buildReleaseRefusal }

@@ -20,6 +20,8 @@ function pair(left: TimestampKey, right: TimestampKey): TimestampPair {
   return [left, right]
 }
 
+const strictPairs = new Set<string>(['requestedAt:approvedAt', 'approvedAt:authorizedAt'])
+
 export function requiredTimestampPairs(times: TaskTimestamps): TimestampPair[] {
   const pairs: TimestampPair[] = []
 
@@ -60,8 +62,9 @@ export function validateTimestamps(times: TaskTimestamps): TimestampPair | null 
   for (const [left, right] of requiredTimestampPairs(times)) {
     const leftValue = times[left]
     const rightValue = times[right]
-    if (leftValue !== undefined && rightValue !== undefined && leftValue > rightValue) {
-      return [left, right]
+    if (leftValue !== undefined && rightValue !== undefined) {
+      const broken = strictPairs.has(`${left}:${right}`) ? leftValue >= rightValue : leftValue > rightValue
+      if (broken) return [left, right]
     }
   }
   return null

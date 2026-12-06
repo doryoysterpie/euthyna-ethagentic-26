@@ -76,33 +76,57 @@
     },
     "report-1": {
       "mandate": {
-        "typescript": "0x929cc93742cfdf052889f36e58dbe774e067fc1889e0be93108d3d015cb13d19",
-        "foundry": "0x929cc93742cfdf052889f36e58dbe774e067fc1889e0be93108d3d015cb13d19"
+        "typescript": "0xfee196a1347c0b9914d627186bc3b1919a09c1a3daa6667975777810dc7d00a1",
+        "foundry": "0xfee196a1347c0b9914d627186bc3b1919a09c1a3daa6667975777810dc7d00a1"
       },
       "releaseRequest": {
-        "typescript": "0xed735f2438558504669273674963db88382fd89ead0add16680aa9276867cfb9",
-        "foundry": "0xed735f2438558504669273674963db88382fd89ead0add16680aa9276867cfb9"
+        "typescript": "0x121c81a91e5fc8f3657f3cae2400c9bdd512c3404406f9b942a73512a11514d8",
+        "foundry": "0x121c81a91e5fc8f3657f3cae2400c9bdd512c3404406f9b942a73512a11514d8"
       },
       "deliveryAck": {
-        "typescript": "0x30c2e03cb79c082260474ab43ce208f29acc6bf81baf765766632cb87f4636c0",
-        "foundry": "0x30c2e03cb79c082260474ab43ce208f29acc6bf81baf765766632cb87f4636c0"
+        "typescript": "0x5cbae4c11c17be1cb97686a3ad65c5e661f8b19b4dc1b0cc559b952fa4344c2d",
+        "foundry": "0x5cbae4c11c17be1cb97686a3ad65c5e661f8b19b4dc1b0cc559b952fa4344c2d"
       },
       "releaseReceipt": {
-        "typescript": "0xae342f499d54129a1dd9830dbe39fb6a194565b10fc759bcf7ad17681cd74224",
-        "foundry": "0xae342f499d54129a1dd9830dbe39fb6a194565b10fc759bcf7ad17681cd74224"
+        "typescript": "0x39cc8a24893353e1ac5aaaa3bc6b8c7ae3a3fed3541aa3a6861a2e5cfd10081a",
+        "foundry": "0x39cc8a24893353e1ac5aaaa3bc6b8c7ae3a3fed3541aa3a6861a2e5cfd10081a"
       },
       "actionRecord": {
-        "typescript": "0x6d6d7e9cd419da3b19cfdd9a1fc7cb5a150593526a883354c22cd3304bf89c84",
-        "foundry": "0x6d6d7e9cd419da3b19cfdd9a1fc7cb5a150593526a883354c22cd3304bf89c84"
+        "typescript": "0x14d886ab14c94313385f927029a941032ff436f927590ba9f9606c254ab92f1e",
+        "foundry": "0x14d886ab14c94313385f927029a941032ff436f927590ba9f9606c254ab92f1e"
       },
       "countersign": {
-        "typescript": "0x7e87046c310799677a2b1d98cb4090f6a26d8806cb2d4b74c2e847bf7ba0bdda",
-        "foundry": "0x7e87046c310799677a2b1d98cb4090f6a26d8806cb2d4b74c2e847bf7ba0bdda"
+        "typescript": "0x8c531794eef8bc29707ba851a7525ca9e332c6ebd856a669f0a4b00c71a232bb",
+        "foundry": "0x8c531794eef8bc29707ba851a7525ca9e332c6ebd856a669f0a4b00c71a232bb"
       },
       "evidenceBundleHash": {
-        "typescript": "0x95673da145ed8c477938fc8ecbf1da7012d8cbd716c671434e48937f0490e79a",
-        "foundry": "0x95673da145ed8c477938fc8ecbf1da7012d8cbd716c671434e48937f0490e79a"
+        "typescript": "0x61fabe26204af4394425c7ce5360984b88fc4f095a6fb9a38b3b948139a01755",
+        "foundry": "0x61fabe26204af4394425c7ce5360984b88fc4f095a6fb9a38b3b948139a01755"
       }
+    }
+  },
+  "auxiliaryVectors": {
+    "releaseApproval": {
+      "signer": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "approvedItems": 1,
+        "approvedAt": 1800005015
+      },
+      "signature": "0xe4e5fe9639ed28cc35ffed6f0f4afa393802449308e0a00d1adf9825be7f34507ac7ac0c2a8c24096cf30d107124e60d830d156441004fe5b56416af893426241c",
+      "expectedDigest": "0xbd50b0f1457aa69ae8e7f3e29247a8715cba4117db14a0afeface051385a5217"
+    },
+    "releaseRefusal": {
+      "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "reasonCode": 7,
+        "refusedAt": 1800005015
+      },
+      "signature": "0xb22215a70f5d3dbbbb94bbce60b4693c34a0b8a7f42ab45d30e8a33f1899a66b155df4ba758c8ada5188f173115d0b4bf6ab338a9b61376d244778370880621a1b",
+      "expectedDigest": "0x0bbfaded18bb138f9d710bed58d022c3f7004865efb6b8dd68a6abcfc2b0e118"
     }
   }
 }

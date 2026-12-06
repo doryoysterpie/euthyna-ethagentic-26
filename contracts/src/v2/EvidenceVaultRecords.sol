@@ -30,16 +30,18 @@ library EvidenceVaultRecords {
     uint8 internal constant REFUSAL_MANDATE_EXPIRED = 12;
     uint8 internal constant REFUSAL_ORDER_RESERVED = 13;
 
-    error InvalidFamily(uint8 family);
-    error InvalidReasonCode(uint8 reasonCode);
-    error NonZeroFeeForFamily(uint8 family);
-    error NonZeroRecipientForFamily(uint8 family);
-
     uint8 internal constant VERDICT_MATCH = 1;
     uint8 internal constant VERDICT_MISMATCH = 2;
     uint8 internal constant VERDICT_RELEASE_WITHDRAWAL = 3;
     uint8 internal constant VERDICT_HOLD_WITHDRAWAL = 4;
     uint8 internal constant VERDICT_DRAFT_WRITTEN = 5;
+
+    error InvalidFamily(uint8 family);
+    error InvalidReasonCode(uint8 reasonCode);
+    error InvalidVerdictCode(uint8 verdictCode);
+    error NonZeroFeeForFamily(uint8 family);
+    error NonZeroRecipientForFamily(uint8 family);
+    error NonZeroArtifactHashForFamily(uint8 family);
 
     string internal constant DOMAIN_NAME = "EvidenceVault";
     string internal constant DOMAIN_VERSION = "1";
@@ -205,84 +207,132 @@ library EvidenceVaultRecords {
         );
     }
 
-    function structHash(MandateV2 memory message) internal pure returns (bytes32) {
+    function _structHash(MandateV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(MANDATE_TYPEHASH, message));
     }
 
-    function structHash(QuoteEnvelopeV2 memory message) internal pure returns (bytes32) {
+    function _structHash(QuoteEnvelopeV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(QUOTE_ENVELOPE_TYPEHASH, message));
     }
 
-    function structHash(OrderAcceptanceV2 memory message) internal pure returns (bytes32) {
+    function _structHash(OrderAcceptanceV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(ORDER_ACCEPTANCE_TYPEHASH, message));
     }
 
-    function structHash(ReleaseRequestV2 memory message) internal pure returns (bytes32) {
+    function _structHash(ReleaseRequestV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(RELEASE_REQUEST_TYPEHASH, message));
     }
 
-    function structHash(DeliveryAckV2 memory message) internal pure returns (bytes32) {
+    function _structHash(DeliveryAckV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(DELIVERY_ACK_TYPEHASH, message));
     }
 
-    function structHash(ReleaseReceiptV2 memory message) internal pure returns (bytes32) {
+    function _structHash(ReleaseReceiptV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(RELEASE_RECEIPT_TYPEHASH, message));
     }
 
-    function structHash(ActionRecordV2 memory message) internal pure returns (bytes32) {
+    function _structHash(ActionRecordV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(ACTION_RECORD_TYPEHASH, message));
     }
 
-    function structHash(CountersignV2 memory message) internal pure returns (bytes32) {
+    function _structHash(CountersignV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(COUNTERSIGN_TYPEHASH, message));
     }
 
-    function structHash(ReleaseApprovalV2 memory message) internal pure returns (bytes32) {
+    function _structHash(ReleaseApprovalV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(RELEASE_APPROVAL_TYPEHASH, message));
     }
 
-    function structHash(ReleaseRefusalV2 memory message) internal pure returns (bytes32) {
+    function _structHash(ReleaseRefusalV2 memory message) private pure returns (bytes32) {
         return keccak256(abi.encode(RELEASE_REFUSAL_TYPEHASH, message));
     }
 
-    function digest(bytes32 domain, MandateV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, MandateV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, QuoteEnvelopeV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, QuoteEnvelopeV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, OrderAcceptanceV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, OrderAcceptanceV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, ReleaseRequestV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, ReleaseRequestV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, DeliveryAckV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, DeliveryAckV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, ReleaseReceiptV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, ReleaseReceiptV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, ActionRecordV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, ActionRecordV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, CountersignV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, CountersignV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, ReleaseApprovalV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, ReleaseApprovalV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
     }
 
-    function digest(bytes32 domain, ReleaseRefusalV2 memory message) internal pure returns (bytes32) {
-        return MessageHashUtils.toTypedDataHash(domain, structHash(message));
+    function _digest(bytes32 domain, ReleaseRefusalV2 memory message) private pure returns (bytes32) {
+        return MessageHashUtils.toTypedDataHash(domain, _structHash(message));
+    }
+
+    function buildMandate(bytes32 domain, MandateV2 memory message) internal pure returns (bytes32) {
+        requireValidMandateFee(message.family, message.maxFee);
+        return _digest(domain, message);
+    }
+
+    function buildQuoteEnvelope(bytes32 domain, QuoteEnvelopeV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildOrderAcceptance(bytes32 domain, OrderAcceptanceV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildReleaseRequest(bytes32 domain, ReleaseRequestV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildDeliveryAck(bytes32 domain, DeliveryAckV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildReleaseReceipt(bytes32 domain, ReleaseReceiptV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildActionRecord(bytes32 domain, MandateV2 memory mandate, ActionRecordV2 memory message)
+        internal
+        pure
+        returns (bytes32)
+    {
+        requireValidActionSettlement(mandate.family, message.invoicedFee, message.payoutRecipient);
+        requireValidArtifactHash(mandate.family, message.artifactHash);
+        return _digest(domain, message);
+    }
+
+    function buildCountersign(bytes32 domain, CountersignV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildReleaseApproval(bytes32 domain, ReleaseApprovalV2 memory message) internal pure returns (bytes32) {
+        return _digest(domain, message);
+    }
+
+    function buildReleaseRefusal(bytes32 domain, ReleaseRefusalV2 memory message) internal pure returns (bytes32) {
+        requireValidReasonCode(message.reasonCode);
+        return _digest(domain, message);
     }
 
     function fieldLeaf(
@@ -313,6 +363,7 @@ library EvidenceVaultRecords {
     }
 
     function outcomeCommit(bytes32 taskId, bytes32 resultOutcomeSalt, uint8 verdictCode) internal pure returns (bytes32) {
+        requireValidVerdictCode(verdictCode);
         return keccak256(abi.encode(TAG_OUTCOME, taskId, resultOutcomeSalt, verdictCode));
     }
 
@@ -368,6 +419,14 @@ library EvidenceVaultRecords {
         if (!isValidReasonCode(reasonCode)) revert InvalidReasonCode(reasonCode);
     }
 
+    function isValidVerdictCode(uint8 verdictCode) internal pure returns (bool) {
+        return verdictCode >= VERDICT_MATCH && verdictCode <= VERDICT_DRAFT_WRITTEN;
+    }
+
+    function requireValidVerdictCode(uint8 verdictCode) internal pure {
+        if (!isValidVerdictCode(verdictCode)) revert InvalidVerdictCode(verdictCode);
+    }
+
     function requireValidMandateFee(uint8 family, uint256 maxFee) internal pure {
         requireValidFamily(family);
         if (family != FAMILY_PURCHASING && maxFee != 0) revert NonZeroFeeForFamily(family);
@@ -379,6 +438,11 @@ library EvidenceVaultRecords {
             if (invoicedFee != 0) revert NonZeroFeeForFamily(family);
             if (payoutRecipient != address(0)) revert NonZeroRecipientForFamily(family);
         }
+    }
+
+    function requireValidArtifactHash(uint8 family, bytes32 artifactHash) internal pure {
+        requireValidFamily(family);
+        if (family != FAMILY_REPORTING && artifactHash != bytes32(0)) revert NonZeroArtifactHashForFamily(family);
     }
 
     function evidenceBundleHash(bytes32 taskId, EvidenceDigests memory d) internal pure returns (bytes32) {

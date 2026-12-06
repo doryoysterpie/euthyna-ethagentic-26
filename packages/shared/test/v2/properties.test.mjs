@@ -4,7 +4,6 @@ import fc from 'fast-check'
 import { bytesToHex } from 'viem'
 import {
   canonicalSortedUniqueJson,
-  canonicalValue,
   commitFieldSet,
   consideredQuotesRoot,
   decimalAmountFields,
@@ -22,9 +21,9 @@ import {
 } from '../../src/v2/index.ts'
 
 const readJson = relPath => JSON.parse(readFileSync(new URL(relPath, import.meta.url), 'utf8'))
-const order1 = readJson('../../fixtures/v2/order-1.json')
-const screen1 = readJson('../../fixtures/v2/screen-1.json')
-const report1 = readJson('../../fixtures/v2/report-1.json')
+const order1Inputs = readJson('../../fixtures/v2/order-1.test-inputs.json')
+const screen1Inputs = readJson('../../fixtures/v2/screen-1.test-inputs.json')
+const report1Inputs = readJson('../../fixtures/v2/report-1.test-inputs.json')
 
 const word = fc.uint8Array({ minLength: 32, maxLength: 32 })
 
@@ -66,9 +65,9 @@ test('changing one input byte changes each affected v2 commitment across all thr
       )
 
       const schemaCases = [
-        ['invoice', order1.invoice, invoiceFields],
-        ['withdrawal', screen1.withdrawal, withdrawalFields],
-        ['transaction', report1.transaction, transactionFields],
+        ['invoice', order1Inputs.invoice, invoiceFields],
+        ['withdrawal', screen1Inputs.withdrawal, withdrawalFields],
+        ['transaction', report1Inputs.transaction, transactionFields],
       ]
       for (const [schema, record, fields] of schemaCases) {
         const salts = Object.fromEntries(fields.map(name => [name, a]))
@@ -99,7 +98,7 @@ test('changing one input byte changes each affected v2 commitment across all thr
   )
 }, 30000)
 
-test('timestamp validation accepts exactly the ordered v2 tuples including optional approval and countersign', () => {
+test('timestamp validation accepts exactly the ordered v2 tuples with strict approval bounds', () => {
   const keys = [
     'issuedAt',
     'quotedAt',
@@ -122,7 +121,16 @@ test('timestamp validation accepts exactly the ordered v2 tuples including optio
       for (const values of cases) {
         const times = Object.fromEntries([...keys, 'quoteExpiry', 'expiry'].map((k, i) => [k, values[i]]))
         const ordered =
-          values.slice(1, 10).every((v, i) => values[i] <= v) &&
+          times.issuedAt <= times.quotedAt &&
+          times.quotedAt <= times.acceptedAt &&
+          times.acceptedAt <= times.requestedAt &&
+          times.requestedAt < times.approvedAt &&
+          times.approvedAt < times.authorizedAt &&
+          times.authorizedAt <= times.ackedAt &&
+          times.ackedAt <= times.releasedAt &&
+          times.releasedAt <= times.completedAt &&
+          times.completedAt <= times.signedAt &&
+          times.acceptedAt <= times.quoteExpiry &&
           times.authorizedAt <= times.quoteExpiry &&
           times.authorizedAt <= times.expiry
         expect(validateTimestamps(times) === null).toBe(ordered)
@@ -134,9 +142,9 @@ test('timestamp validation accepts exactly the ordered v2 tuples including optio
 test('leaf indices and counts enforce each schema length', () => {
   const id = '0x' + '00'.repeat(32)
   for (const [schema, record, fields] of [
-    ['invoice', order1.invoice, invoiceFields],
-    ['withdrawal', screen1.withdrawal, withdrawalFields],
-    ['transaction', report1.transaction, transactionFields],
+    ['invoice', order1Inputs.invoice, invoiceFields],
+    ['withdrawal', screen1Inputs.withdrawal, withdrawalFields],
+    ['transaction', report1Inputs.transaction, transactionFields],
   ]) {
     for (const index of [-1, fields.length]) {
       expect(() => fieldLeaf(schema, id, index, id, record)).toThrow(`Unknown ${schema} field index`)
