@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TESTED_SHA: e8393d6220da0ce603f8c63fbb89d995ea9bdd81
+  TESTED_SHA: b32500e350e32e5a9e7f2e947ba62cfc50bcc0ca
   SHARDS: "20"
   # apply-breaks.ts reads vitest's summary line, which vitest colours on a runner unless this is set.
   NO_COLOR: "1"
