@@ -1,8 +1,8 @@
 diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
-index 3affcedd..d646863d 100644
+index 28a16653..e6f1ec60 100644
 --- a/packages/verifier/src/chain.ts
 +++ b/packages/verifier/src/chain.ts
-@@ -154,7 +154,7 @@ export async function chainStage(given: Order, input: ChainInput): Promise<Chain
+@@ -165,7 +165,7 @@ export async function chainStage(given: Order, input: ChainInput): Promise<Chain
    if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
    if (input.mode === 'cache') {
      try {

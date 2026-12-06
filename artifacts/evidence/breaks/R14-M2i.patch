@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index a0196dca..6e187f66 100644
+index 38a26a9f..1c345e1a 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
-@@ -168,7 +168,7 @@ export function signRecord<N extends RecordName>(
+@@ -193,7 +193,7 @@ export function signRecord<N extends RecordName>(
   */
  export function signedBy<N extends RecordName>(domain: RecordDomain, name: N, signed: Signed<N>, expected: string): boolean {
    try {

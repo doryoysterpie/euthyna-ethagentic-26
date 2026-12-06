@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 4364b5d4..908888c7 100644
+index 469d20b7..54485d93 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -413,7 +413,7 @@ export interface SettlementExpectation {
+@@ -422,7 +422,7 @@ export interface SettlementExpectation {
   * acceptance's agreed fee. It relies on the records only after requireLocalStages has passed.
   */
  export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): SettlementExpectation {

@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/settle-rpc.test.ts b/apps/services/test/settle-rpc.test.ts
-index 422bff3b..68923050 100644
+index 13191d50..131a54c0 100644
 --- a/apps/services/test/settle-rpc.test.ts
 +++ b/apps/services/test/settle-rpc.test.ts
 @@ -161,6 +161,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th

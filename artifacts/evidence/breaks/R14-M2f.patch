@@ -1,10 +1,10 @@
 diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
-index 5268f055..17a6f180 100644
+index 6e4956bf..046ff3e4 100644
 --- a/apps/services/src/vault/routes.ts
 +++ b/apps/services/src/vault/routes.ts
-@@ -51,7 +51,7 @@ export function seedRoutes(db: DatabaseSync, routes: readonly Route[]): void {
- 
- /** The route for `providerSigner`, or undefined when it has none or the strict reader refuses it. */
+@@ -54,7 +54,7 @@ export function seedRoutes(db: DatabaseSync, routes: readonly Route[]): void {
+  * `providerSigner` or either address in the stored row. Both addresses are returned in lower case.
+  */
  export function lookupRoute(db: DatabaseSync, providerSigner: string): Route | undefined {
 -  const signer = keyOrNone(providerSigner, 'provider signer');
 +  const signer = providerSigner.toLowerCase();

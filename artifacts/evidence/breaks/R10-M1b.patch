@@ -11,7 +11,7 @@ index 3434125a..2f8ca1b2 100644
    };
    return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };
 diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
-index 7529ab01..76f8eef3 100644
+index fe4fe72d..0880f1a6 100644
 --- a/packages/shared/src/address.ts
 +++ b/packages/shared/src/address.ts
 @@ -11,7 +11,6 @@ export function strictAddress(value: unknown, message: string): Address {

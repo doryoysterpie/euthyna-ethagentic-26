@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/buyer-flow-checks.test.ts b/apps/services/test/buyer-flow-checks.test.ts
-index 48f83047..8d9e4c88 100644
+index 9632431d..a1871440 100644
 --- a/apps/services/test/buyer-flow-checks.test.ts
 +++ b/apps/services/test/buyer-flow-checks.test.ts
 @@ -355,8 +355,8 @@ test('no compliant quote: NO_ELIGIBLE_PROVIDER, nothing stored in the buyer stor

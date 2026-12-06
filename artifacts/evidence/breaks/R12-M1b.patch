@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 4364b5d4..50b495a9 100644
+index 469d20b7..f7270397 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -198,7 +198,7 @@ export async function waitForChainTime(
+@@ -203,7 +203,7 @@ export async function waitForChainTime(
   * InvalidArtifact before the chain is read, and no lookup after the broadcast can resolve to it.
   */
  export function vaultInterface(abi: unknown): Abi {

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index c988ed4e..0191d924 100644
+index 1eac84fa..305e222c 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
-@@ -293,5 +293,4 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
+@@ -285,5 +285,4 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
    times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
    // SettlementVault settles only in a block with completedAt <= block.timestamp <= the mandate's
    // expiry, so a result completed after the expiry can never be settled.

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index c988ed4e..f47d98b3 100644
+index 1eac84fa..a333de36 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
-@@ -206,7 +206,7 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
+@@ -198,7 +198,7 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
    check(a.consideredQuotesRoot === consideredQuotesRoot(digests), 'LINK_MISMATCH', 'acceptance.consideredQuotesRoot');
    check(a.agreedFee === q.fee, 'FEE_MISMATCH', 'acceptance.agreedFee');
    check(a.agreedFee <= mandate.message.maxFee, 'FEE_ABOVE_CAP', 'acceptance.agreedFee');

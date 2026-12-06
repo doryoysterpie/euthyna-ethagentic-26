@@ -1,13 +1,13 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 4364b5d4..e649f09f 100644
+index 469d20b7..1757e200 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -375,7 +375,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+@@ -381,7 +381,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
  
    // Each log's emitter is read by the one strict reader: one it refuses is neither contract's log.
    const events = receipt.logs
 -    .filter((l) => sameAddress(l.address, manifest.settlementVault))
 +    .filter((l) => l.address.toLowerCase() === manifest.settlementVault.toLowerCase())
-     .map((l) => decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }))
+     .map((l) => ({ log: l, ...decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) }))
      .filter((e) => e.eventName === 'OrderSettled');
    const transfers = receipt.logs

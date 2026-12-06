@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 4364b5d4..e0e54da2 100644
+index 469d20b7..b1c9800a 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -270,7 +270,7 @@ export async function settle(args: {
+@@ -275,7 +275,7 @@ export async function settle(args: {
    // Every input is checked before the first request: the URL, the key, the manifest and the options
    // (checkSettleInputs), every vault entry this run uses, the getters read after the broadcast
    // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below).

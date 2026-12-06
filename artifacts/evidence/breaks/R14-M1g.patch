@@ -1,8 +1,8 @@
 diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
-index 3affcedd..103ac550 100644
+index 28a16653..d30c45e4 100644
 --- a/packages/verifier/src/chain.ts
 +++ b/packages/verifier/src/chain.ts
-@@ -150,7 +150,7 @@ export type ChainInput =
+@@ -161,7 +161,7 @@ export type ChainInput =
  
  /** Stage 3 for `given`, whose manifest and bundle are read again by orderContext before any mode is chosen. */
  export async function chainStage(given: Order, input: ChainInput): Promise<ChainResult> {

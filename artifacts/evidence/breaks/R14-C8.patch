@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index c988ed4e..45bf45ad 100644
+index 1eac84fa..a8c9d753 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
-@@ -142,7 +142,7 @@ export function eligible(pinned: Pinned, m: MandateView, q: Quoted, now: bigint)
+@@ -139,7 +139,7 @@ export function eligible(pinned: Pinned, m: MandateView, q: Quoted, now: bigint)
    return (
      q.quote.message.fee <= m.mandate.message.maxFee &&
      q.requiredFields.every((n) => m.allowedFields.includes(n)) &&

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index a0196dca..a11d2e0c 100644
+index 38a26a9f..ef4c645d 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
 @@ -86,7 +86,7 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index c988ed4e..2afea159 100644
+index 1eac84fa..323028be 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
-@@ -289,7 +289,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
+@@ -281,7 +281,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
    check(m.checkCompleted, 'CHECK_INCOMPLETE', 'result.checkCompleted');
    check(m.invoicedFee === c.acceptance.message.agreedFee, 'FEE_MISMATCH', 'result.invoicedFee');
    check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
