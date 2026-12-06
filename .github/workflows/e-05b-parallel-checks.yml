@@ -14,6 +14,8 @@ concurrency:
 env:
   TESTED_SHA: ae3731a75fdee7d8efe773f639104dc7daa8b17b
   SHARDS: "20"
+  # apply-breaks.ts reads vitest's summary line, which vitest colours on a runner unless this is set.
+  NO_COLOR: "1"
 
 defaults:
   run:
@@ -64,6 +66,17 @@ jobs:
           node apps/services/scripts/build-verifier.ts
           git status --porcelain --untracked-files=no
           test -z "$(git status --porcelain --untracked-files=no)"
+      - name: What the runner's own Compose says
+        if: matrix.name == 'keys'
+        run: docker compose config --no-env-resolution --format json > /dev/null || echo "exit $?"
+      - name: Install Docker Compose 5.7.1, the version the key tests pass with
+        run: |
+          docker compose version
+          mkdir -p "$HOME/.docker/cli-plugins"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docker-compose" https://github.com/docker/compose/releases/download/v5.7.1/docker-compose-linux-x86_64
+          echo "af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf  $RUNNER_TEMP/docker-compose" | sha256sum --check
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version | tee /dev/stderr | grep -qF v5.7.1
       - name: Run
         run: ${{ matrix.run }}
 
@@ -178,6 +191,14 @@ jobs:
           node apps/services/scripts/build-verifier.ts
           git status --porcelain --untracked-files=no
           test -z "$(git status --porcelain --untracked-files=no)"
+      - name: Install Docker Compose 5.7.1, the version the key tests pass with
+        run: |
+          docker compose version
+          mkdir -p "$HOME/.docker/cli-plugins"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docker-compose" https://github.com/docker/compose/releases/download/v5.7.1/docker-compose-linux-x86_64
+          echo "af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf  $RUNNER_TEMP/docker-compose" | sha256sum --check
+          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version | tee /dev/stderr | grep -qF v5.7.1
       - name: Run this shard's breaks
         env:
           SHARD: ${{ matrix.shard }}
