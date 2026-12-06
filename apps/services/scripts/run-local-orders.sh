@@ -18,14 +18,7 @@ pnpm test:keys
 (cd contracts && forge test)
 export COMPOSE_PROJECT_NAME="accept-$run_id"
 export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
-stop_stack() {
-  docker compose rm -sfv && docker compose down -v --rmi local || return 1
-  local remaining
-  remaining=$(docker image ls -q --filter "reference=$EUTHYNA_IMAGE") || return 1
-  if [[ -n "$remaining" ]]; then
-    docker image rm "$EUTHYNA_IMAGE"
-  fi
-}
+source apps/services/scripts/demo-cleanup.sh
 trap stop_stack EXIT
 pnpm test:acceptance --out "$run_dir/acceptance" >"$run_dir/acceptance.log"
 tail -n 1 "$run_dir/acceptance.log"

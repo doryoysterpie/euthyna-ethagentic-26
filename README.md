@@ -33,8 +33,9 @@ export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
   unset EUTHYNA_DEPLOYMENT_DIR
   dir="$(node apps/services/scripts/deploy-local.ts)" && export EUTHYNA_DEPLOYMENT_DIR="$dir"
   test -n "$EUTHYNA_DEPLOYMENT_DIR"
+  source apps/services/scripts/demo-cleanup.sh
+  trap stop_stack EXIT
   docker compose up --build -d --wait
-  trap 'docker compose down -v' EXIT
   pnpm check:isolation
   orders="$(mktemp -d)"
   node apps/services/scripts/run-order.ts order1 --deployment "$dir" --out "$orders"
@@ -43,7 +44,7 @@ export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
     tx="$(node -p 'require(process.argv[1]).txHash' "$order/settlement.json")"
     node packages/verifier/bin/verifyctl.js verify --manifest "$dir/manifest.json" --bundle "$order/AuditBundle.json" --tx "$tx" --rpc http://127.0.0.1:8545
   done
-  docker compose down -v
+  stop_stack
   trap - EXIT
 )
 ```
@@ -62,19 +63,34 @@ Compose loads `$EUTHYNA_DEPLOYMENT_DIR/chain.env` and `docker/secrets/<service>.
 
 ### Rotating the keys
 
-To replace the local keys, keep Anvil running. Bring the stack down before removing the old set. Deploy again so the vault uses the new addresses.
+To replace the local keys, keep Anvil running. Bring the stack down before removing the old set. Use the same Compose project name as the first run. If the checkout has several deployments, set `EUTHYNA_DEPLOYMENT_DIR` to the one used by that project.
 
 ```bash
 (
   set -e
-  docker compose down
+  : "${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME to the project used for the first run.}"
+  export EUTHYNA_IMAGE="local-services:$COMPOSE_PROJECT_NAME"
+  if [[ -z ${EUTHYNA_DEPLOYMENT_DIR:-} ]]; then
+    previous=(.deployments/*/manifest.json)
+    if [[ ${#previous[@]} != 1 || ! -f ${previous[0]} ]]; then
+      printf '%s\n' 'Set EUTHYNA_DEPLOYMENT_DIR to the previous deployment directory.' >&2
+      exit 1
+    fi
+    export EUTHYNA_DEPLOYMENT_DIR="$PWD/${previous[0]%/manifest.json}"
+  fi
+  test -f "$EUTHYNA_DEPLOYMENT_DIR/manifest.json"
+  printf '%s\n' 'Using the previous deployment for key rotation.'
+  source apps/services/scripts/demo-cleanup.sh
+  stop_stack
   rm -rf docker/secrets
   pnpm keys:generate
   unset EUTHYNA_DEPLOYMENT_DIR
   dir="$(node apps/services/scripts/deploy-local.ts)" && export EUTHYNA_DEPLOYMENT_DIR="$dir"
   test -n "$EUTHYNA_DEPLOYMENT_DIR"
+  trap stop_stack EXIT
   pnpm stack:up
-  docker compose down -v
+  stop_stack
+  trap - EXIT
 )
 ```
 
