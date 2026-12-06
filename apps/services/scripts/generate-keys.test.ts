@@ -521,3 +521,7 @@ test('no output of any run in this file holds a run of 64 hexadecimal digits, wi
   const count = outputs.reduce((n, o) => n + (o.match(HEX64)?.length ?? 0), 0);
   assert.ok(count === 0, `${count} runs of 64 hexadecimal digits in the output of ${outputs.length / 2} runs`);
 });
+
+test('the fresh clone contains the tracked domain settings', withRoot(root => {
+  assert.ok(existsSync(join(root, 'docker', 'domain.env')), 'tracked domain file missing');
+}));
