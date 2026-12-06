@@ -133,6 +133,21 @@ test('the isolation transcript preserves checks without container filenames', ()
     .replace('/usr/local/bin/node', '<IMAGE_FILE>').replace('/usr/lib/libsample.so', '<IMAGE_FILE>'));
 });
 
+test('the freezer refuses an ancestor with different producing code', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+  const code = ['--', '.', ':(exclude)artifacts/evidence'];
+  const changed = execFileSync('git', ['log', '-1', '--format=%H', 'HEAD', ...code], { encoding: 'utf8' }).trim();
+  const ancestor = execFileSync('git', ['rev-parse', changed + '^'], { encoding: 'utf8' }).trim();
+  assert.equal(spawnSync('git', ['diff', '--quiet', ancestor, 'HEAD', ...code]).status, 1, 'fixture needs a code change');
+  const path = join(s.from, 'acceptance-summary.json');
+  const summary = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(s.log, readFileSync(s.log, 'utf8').replace(summary.producingCommit, ancestor));
+  writeFileSync(path, JSON.stringify({ ...summary, producingCommit: ancestor }));
+  assert.equal(freeze(s).status, 1, 'different producing code accepted');
+  untouched(s);
+});
+
 for (const field of ['producing commit', 'service count']) {
   test('the freezer refuses a mismatched ' + field, t => {
     const s = setUp();

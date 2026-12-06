@@ -78,7 +78,8 @@ const { producingCommit, serviceTotals } = summary;
 const lines = transcript.trimEnd().split(/\r?\n/);
 if (typeof producingCommit !== 'string' || !/^[0-9a-f]{40}$/.test(producingCommit) ||
     lines.filter(line => line.startsWith('producing commit: ')).join('\n') !== 'producing commit: ' + producingCommit ||
-    spawnSync('git', ['merge-base', '--is-ancestor', producingCommit, 'HEAD'], { cwd: repoRoot }).status !== 0) {
+    spawnSync('git', ['merge-base', '--is-ancestor', producingCommit, 'HEAD'], { cwd: repoRoot }).status !== 0 ||
+    spawnSync('git', ['diff', '--quiet', producingCommit, 'HEAD', '--', '.', ':(exclude)artifacts/evidence'], { cwd: repoRoot }).status !== 0) {
   throw new Error('invalid frozen producing commit');
 }
 if (lines.at(-2) !== 'service tests: ' + serviceTotals) throw new Error('invalid frozen service count');
