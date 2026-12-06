@@ -384,3 +384,13 @@ test('a healthy first verification can finish after the first backoff interval',
     vi.useRealTimers()
   }
 })
+
+test('the two orders start on different configured endpoints', async () => {
+  files['sample.json'] = 'bundle'
+  const source = { ...evidence, urls: ['first', 'second', 'third'] }
+  verify.mockResolvedValue({ stage3: { status: 'PASS' } })
+  await Promise.all([inspect(source, 1, 'sample.json'), inspect(source, 4, 'sample.json')])
+  const reads = Object.fromEntries(verify.mock.calls.map(([, , input]) => [input.tx, input.urls]))
+  expect(reads[four][0], 'concurrent orders must start on different endpoints').not.toBe(reads[one][0])
+  expect(reads).toEqual({ [one]: source.urls, [four]: ['second', 'third', 'first'] })
+})

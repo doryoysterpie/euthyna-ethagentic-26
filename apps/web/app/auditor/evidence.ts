@@ -33,7 +33,7 @@ export async function loadEvidence() {
 }
 export type Evidence = Awaited<ReturnType<typeof loadEvidence>>
 export type Verification = { report: Report; localLine?: string; chainLine?: string; playback?: string }
-async function liveReport(evidence: Evidence, bundle: string, tx: Hex, signal?: AbortSignal): Promise<Report> {
+async function liveReport(evidence: Evidence, order: 1 | 4, bundle: string, tx: Hex, signal?: AbortSignal): Promise<Report> {
   const started = performance.now()
   const rounds = [
     { retryAt: 1000, stopAt: 4000 }, { retryAt: 3000, stopAt: 6000 },
@@ -53,7 +53,7 @@ async function liveReport(evidence: Evidence, bundle: string, tx: Hex, signal?: 
     const onAbort = () => stopped.resolve(undefined)
     request.addEventListener('abort', onAbort, { once: true })
     try {
-      const next = round % evidence.urls.length
+      const next = (round + (order === 4 ? 1 : 0)) % evidence.urls.length
       const urls = [...evidence.urls.slice(next), ...evidence.urls.slice(0, next)]
       const read = verify(evidence.manifest, bundle, { mode: 'rpc', tx, urls, signal: request })
       const report = await Promise.race([stopped.promise, read])
@@ -82,7 +82,7 @@ export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, 
     tx = evidence.settlements[name]
   const bundle = await file(sample)
   signal?.throwIfAborted()
-  const live = await liveReport(evidence, bundle, tx, signal)
+  const live = await liveReport(evidence, order, bundle, tx, signal)
   signal?.throwIfAborted()
   if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
   const localLine = statusLines(live)[3]
