@@ -357,6 +357,13 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
 /** The settleOrder call decoded from raw calldata, with bigints as decimal strings, for saving beside the bundle. */
 export function decodeSettleCalldata(vaultAbi: Abi, calldata: Hex): { functionName: string; args: unknown } {
   const decoded = decodeFunctionData({ abi: vaultAbi, data: calldata });
-  const plain = JSON.parse(JSON.stringify(decoded.args, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))) as unknown;
-  return { functionName: decoded.functionName, args: plain };
+  return { functionName: decoded.functionName, args: decimalStrings(decoded.args) };
+}
+
+/** A copy of decoded ABI values with each bigint written as its decimal string; read from no text. */
+function decimalStrings(v: unknown): unknown {
+  if (typeof v === 'bigint') return v.toString();
+  if (Array.isArray(v)) return v.map(decimalStrings);
+  if (typeof v === 'object' && v !== null) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decimalStrings(x)]));
+  return v;
 }

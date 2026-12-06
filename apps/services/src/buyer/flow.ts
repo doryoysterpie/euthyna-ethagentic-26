@@ -8,6 +8,7 @@ import {
 } from '@euthyna/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Hex } from 'viem';
+import { parseStrictJson } from '../chain/strict-json.ts';
 import type { Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedToWire, signRecord } from '../records/wire.ts';
@@ -120,7 +121,7 @@ async function send(url: string, text?: string): Promise<{ status: number; json:
   const answer = await res.text();
   let json: unknown = null;
   try {
-    json = answer === '' ? null : JSON.parse(answer);
+    json = answer === '' ? null : parseStrictJson(answer);
   } catch {
     // An answer that is not JSON is read as no answer; the check or the refusal that follows names it without quoting it.
   }
@@ -225,11 +226,11 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
   // From here the run works from the stored body, on a first run and after a restart alike.
   const stored = readStoredRelease(deps.store, orderId)!;
   if (stored.context === undefined) throw new BuyerError('release: a body is stored for this order without its context');
-  const context = JSON.parse(stored.context) as StoredContext;
+  const context = parseStrictJson(stored.context) as StoredContext;
   if (stored.provider !== context.winner) throw new BuyerError('release: the stored provider and context disagree');
   const ctx = releaseContext(domain, pinned, context.winner, stored.body);
   if (digestOf(domain, 'Mandate', ctx.mandate.message) !== m.digest) throw new BuyerError('release: the stored body is for another mandate');
-  const sent = JSON.parse(stored.body) as { quotes: unknown[] };
+  const sent = parseStrictJson(stored.body) as { quotes: unknown[] };
   const quotes = {} as Record<ProviderName, Quoted>;
   PROVIDERS.forEach((name, i) => {
     quotes[name] = checkQuote(domain, pinned, name, m, { quote: sent.quotes[i], opening: context.openings[name] });

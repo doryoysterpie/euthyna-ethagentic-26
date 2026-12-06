@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { parseStrictJson } from '../chain/strict-json.ts';
 import { isFieldName } from '../records/leaves.ts';
 import { StoredRecordError, storedJson } from '../store.ts';
 import { parseReleaseBody } from '../vault/release-checks.ts';
@@ -31,7 +32,7 @@ function isOpening(v: unknown): boolean {
 function checkRelease(release: StoredRelease): StoredRelease {
   if (!PROVIDERS.has(release.provider)) throw new StoredRecordError();
   try {
-    parseReleaseBody(JSON.parse(release.body));
+    parseReleaseBody(parseStrictJson(release.body));
   } catch {
     throw new StoredRecordError();
   }

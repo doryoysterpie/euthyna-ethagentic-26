@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -338,20 +338,16 @@ test('bankctl set-policy refuses maxFee 2^256 and mandateTtlSeconds 0, 2^53 and 
   }
 });
 
-test('bankctl create-order with the test clock offset past either bound exits 1 and stores no order', () => {
+test('bankctl create-order with the test clock offset past either bound exits 1 with a fixed message, before the vault store is created', () => {
   const { dir, env } = bankEnv();
   assert.equal(runBankctl(env, 'set-policy', { allowedFields: ALLOWED, maxFee: '5000000', mandateTtlSeconds: 3600 }).status, 0);
   // Offsets that put every clock reading from 1 to 2^62 - 1 seconds outside 0..2^63 - 1, so the time
-  // the child process takes to start never matters.
-  for (const offset of [-(1n << 62n), MAX_SECONDS]) {
+  // the child process takes to start never matters. 2^63 is the audited value.
+  for (const offset of [-(1n << 62n), MAX_SECONDS, 1n << 63n]) {
     const r = runBankctl({ ...env, TEST_CLOCK_OFFSET_SECONDS: offset.toString() }, 'create-order', fixture.invoice);
     assert.equal(r.status, 1, `offset ${offset}: ${r.stdout}`);
-    assert.match(r.stderr, /outside 0\.\.9223372036854775807/, `offset ${offset}`);
-  }
-  const db = new DatabaseSync(join(dir, 'vault', 'vault.sqlite'));
-  try {
-    assert.equal(Number((db.prepare('SELECT COUNT(*) AS n FROM mandates').get() as { n: number }).n), 0, 'an order was stored');
-  } finally {
-    db.close();
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, 'bankctl: the clock reads a time outside 0..2^63 - 1\n', `offset ${offset}`);
+    assert.deepEqual(readdirSync(join(dir, 'vault')).filter((f) => f.startsWith('vault.sqlite')), [], `offset ${offset}: the vault store was created`);
   }
 });

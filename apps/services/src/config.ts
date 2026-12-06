@@ -2,15 +2,22 @@ import { readFileSync } from 'node:fs';
 import type { RecordDomain } from '@euthyna/shared';
 import { getAddress, isAddress, type Address, type Hex } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
+import { parseStrictJson } from './chain/strict-json.ts';
 
 // Public addresses every service pins, the signing domain, and private keys read from the
 // environment. A key whose address differs from the pinned address stops the service. Every
 // refusal is a fixed message that quotes no value it read.
 
-/** Throws `message` unless `value` is a 20-byte hex address, single-case or with a correct checksum. */
+/**
+ * Throws `message` unless `value` is a 20-byte hex address whose 40 digits are single-case (every
+ * letter lower case, or every letter upper case) or carry a correct EIP-55 checksum.
+ */
 function address(value: unknown, message: string): Address {
-  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value) || !isAddress(value)) throw new Error(message);
-  return getAddress(value);
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error(message);
+  const digits = value.slice(2);
+  const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase();
+  if (!singleCase && !isAddress(value, { strict: true })) throw new Error(message);
+  return getAddress(`0x${digits.toLowerCase()}`);
 }
 
 export interface ProviderIdentity {
@@ -35,7 +42,7 @@ export function loadPinned(path: string): Pinned {
     providers?: Partial<Record<'alpha' | 'beta', { signer?: unknown; payout?: unknown }>>;
   };
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8')) as typeof raw;
+    raw = parseStrictJson(readFileSync(path, 'utf8')) as typeof raw;
   } catch {
     throw new Error(PINNED_INVALID);
   }

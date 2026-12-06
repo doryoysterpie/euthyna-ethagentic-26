@@ -1,5 +1,6 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import type { RecordName } from '@euthyna/shared';
+import { parseStrictJson } from './chain/strict-json.ts';
 import { parseSigned, type Signed } from './records/wire.ts';
 
 // Each service holds exactly one connection to its own store. node:sqlite is synchronous,
@@ -49,10 +50,10 @@ export class StoredRecordError extends Error {
   }
 }
 
-/** Parses stored JSON text; throws StoredRecordError, never the parser's message, on text that is not JSON. */
+/** Parses stored JSON text strictly (parseStrictJson); throws StoredRecordError, never the parser's message, on text it refuses. */
 export function storedJson(text: string): unknown {
   try {
-    return JSON.parse(text);
+    return parseStrictJson(text);
   } catch {
     throw new StoredRecordError();
   }
@@ -65,7 +66,7 @@ export function storedJson(text: string): unknown {
  */
 export function storedSigned<N extends RecordName>(name: N, text: string): Signed<N> {
   try {
-    return parseSigned(name, JSON.parse(text));
+    return parseSigned(name, parseStrictJson(text));
   } catch {
     throw new StoredRecordError();
   }

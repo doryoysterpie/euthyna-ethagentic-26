@@ -16,6 +16,7 @@ import {
 } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import type { ChainManifest } from './manifest.ts';
+import { parseStrictJson } from './strict-json.ts';
 
 // Contract ABIs and bytecode come from the Foundry build output of contracts/ (an input path),
 // so the runner never carries its own copy of the contract interface. After each deployment the
@@ -47,7 +48,7 @@ export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC
     deployedBytecode?: { object?: unknown; immutableReferences?: Record<string, { start: number; length: number }[]> };
   };
   try {
-    raw = JSON.parse(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), 'utf8'));
+    raw = parseStrictJson(readFileSync(join(outDir, `${name}.sol`, `${name}.json`), 'utf8')) as typeof raw;
   } catch {
     throw new InvalidArtifact(`${name}: the artifact cannot be read as JSON`);
   }

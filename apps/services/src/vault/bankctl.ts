@@ -7,7 +7,8 @@
 // Output carries the order id and the Mandate digest only.
 
 import { readFileSync } from 'node:fs';
-import { clockFromEnv } from '../clock.ts';
+import { parseStrictJson, StrictJsonError } from '../chain/strict-json.ts';
+import { clockFromEnv, readClock } from '../clock.ts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../config.ts';
 import { writeFileAtomic } from '../files.ts';
 import { storePath } from '../roles.ts';
@@ -19,12 +20,17 @@ const dataRoot = process.env.DATA_DIR ?? '/data';
 const policyFile = process.env.BANK_POLICY_FILE ?? `${dataRoot}/vault/bank-policy.json`;
 const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json';
 
-/** Standard input read as JSON; the parser's own message, which quotes the input, is never printed. */
+/**
+ * Standard input read by parseStrictJson. A refusal is a fixed message naming the kind of fault (a
+ * member held twice, an inexact number, or text that is not JSON) and never quotes the input, so an
+ * integer JSON.parse would round, such as 9007199254740993, is refused instead of stored rounded.
+ */
 function stdinJson(): unknown {
   const text = readFileSync(0, 'utf8');
   try {
-    return JSON.parse(text);
-  } catch {
+    return parseStrictJson(text);
+  } catch (err) {
+    if (err instanceof StrictJsonError && err.kind !== 'malformed') throw err;
     throw new Error('the input is not JSON');
   }
 }
@@ -52,7 +58,7 @@ function main(command: string | undefined): void {
       }
       let policy: { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
       try {
-        const raw = JSON.parse(text) as { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
+        const raw = parseStrictJson(text) as { allowedFields: unknown; maxFee: unknown; mandateTtlSeconds: unknown };
         parseBankPolicy(raw);
         policy = raw;
       } catch {
@@ -65,7 +71,7 @@ function main(command: string | undefined): void {
     case 'create-order': {
       let policy;
       try {
-        policy = parseBankPolicy(JSON.parse(readFileSync(policyFile, 'utf8')));
+        policy = parseBankPolicy(parseStrictJson(readFileSync(policyFile, 'utf8')));
       } catch {
         throw new Error('create-order: the bank policy file does not hold a valid policy');
       }
@@ -76,6 +82,7 @@ function main(command: string | undefined): void {
       const domain = domainFromEnv();
       const bankKey = keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority);
       const clock = clockFromEnv();
+      readClock(clock);
       const db = openStore(storePath(dataRoot, 'vault-release'));
       migrateVaultStore(db);
       const created = createOrder({ db, clock, domain, buyerAgent: pinned.buyerAgent, bankKey }, policy, invoice);

@@ -150,7 +150,7 @@ export function readOrder(db: DatabaseSync, orderId: string): StoredOrder | unde
   }
   let invoice: Invoice;
   try {
-    invoice = parseInvoice(JSON.parse(row.invoice_json));
+    invoice = parseInvoice(storedJson(row.invoice_json));
   } catch {
     throw new StoredRecordError();
   }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { domainFromEnv, keyFromEnv, loadPinned } from '../src/config.ts';
+import { parseRole } from '../src/roles.ts';
 
 const address = () => privateKeyToAddress(generatePrivateKey());
 
@@ -49,4 +50,30 @@ test('RECORD_CHAIN_ID is checked as exact decimal text: 1 and 2^53 - 1 are taken
   for (const text of ['0', '-1', '9007199254740992', '9007199254740993', '18446744073709551616', '01', '1.0', '1e3', '0x1', ' 1', '1 ', '+1', '']) {
     assert.throws(() => domainFromEnv({ RECORD_VERIFYING_CONTRACT: contract, RECORD_CHAIN_ID: text }), /RECORD_CHAIN_ID must be a decimal integer from 1 to 2\^53 - 1/, JSON.stringify(text));
   }
+});
+
+// The address rule the messages state: single-case digits (every letter lower case, or every letter
+// upper case) or a correct EIP-55 checksum. Each form is read as the same checksummed address.
+test('an address written all lower case, all upper case or checksummed is accepted as the same address; one mixed case with a wrong checksum is refused', () => {
+  const a = address();
+  const digits = a.slice(2);
+  const env = (v: string) => ({ RECORD_CHAIN_ID: '31337', RECORD_VERIFYING_CONTRACT: v });
+  for (const form of [a, `0x${digits.toLowerCase()}`, `0x${digits.toUpperCase()}`]) {
+    assert.equal(domainFromEnv(env(form)).verifyingContract, a, form);
+  }
+  // A checksummed address with one letter's case flipped, so its case is mixed and its checksum wrong.
+  const i = [...digits].findIndex((c) => /[a-fA-F]/.test(c));
+  assert.ok(i >= 0, 'the address has no letter');
+  const c = digits[i]!;
+  const flipped = `0x${digits.slice(0, i)}${c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()}${digits.slice(i + 1)}`;
+  const mixed = flipped.slice(2) !== flipped.slice(2).toLowerCase() && flipped.slice(2) !== flipped.slice(2).toUpperCase();
+  if (mixed) assert.throws(() => domainFromEnv(env(flipped)), { message: 'RECORD_VERIFYING_CONTRACT must be a checksummed or single-case 20-byte hex address' });
+  const path = join(mkdtempSync(join(tmpdir(), 'pinned-')), 'addresses.json');
+  const upper = `0x${digits.toUpperCase()}`;
+  writeFileSync(path, JSON.stringify({ bankAuthority: upper, releaseAuthority: upper, buyerAgent: upper, providers: { alpha: { signer: upper, payout: upper }, beta: { signer: upper, payout: upper } } }));
+  assert.equal(loadPinned(path).bankAuthority, a);
+});
+
+test('an unknown SERVICE_ROLE is refused with a fixed message that does not quote it', () => {
+  assert.throws(() => parseRole('rolemarker'), (err: unknown) => err instanceof Error && err.message === 'SERVICE_ROLE must be one of vault-release, buyer-agent, provider-alpha, provider-beta');
 });

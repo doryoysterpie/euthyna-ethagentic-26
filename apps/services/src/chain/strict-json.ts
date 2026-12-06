@@ -103,3 +103,14 @@ export function checkStrictJson(text: string): void {
   space();
   if (i !== text.length) fail();
 }
+
+/**
+ * The one JSON reader for text from outside the process: request bodies, standard input, files and
+ * stored rows. It runs the strict pass and only then JSON.parse, so a member held twice or a number
+ * JSON.parse would round is refused instead of read. A test (test/strict-json-only.test.ts) refuses
+ * any other JSON.parse call in src or scripts.
+ */
+export function parseStrictJson(text: string): unknown {
+  checkStrictJson(text);
+  return JSON.parse(text);
+}

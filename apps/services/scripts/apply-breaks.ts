@@ -10,15 +10,17 @@
 // packages/verifier is followed, after it is applied and after it is reversed, by a rebuild of the
 // verifier (npx tsc -p tsconfig.json there). Each line printed is: id, exit status, tests, failures,
 // CAUGHT or NOT CAUGHT, and the command, quoted for a POSIX shell. The exit status is 0 only when
-// every break applied, was caught and reversed.
+// every break applied, was caught and reversed. An id not in the index, or a selection of no break,
+// exits 1 before anything is applied.
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 
 const root = resolve(import.meta.dirname, '..', '..', '..');
 const dir = join(root, 'artifacts', 'evidence', 'breaks');
-const index = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')) as {
+const index = parseStrictJson(readFileSync(join(dir, 'index.json'), 'utf8')) as {
   head: string;
   cwd: string;
   breaks: { id: string; label: string; patch: string; files: string[]; cmd: string[] }[];
@@ -42,10 +44,15 @@ const rebuildVerifier = () => {
 };
 
 const wanted = new Set(process.argv.slice(2));
+const known = new Set(index.breaks.map((b) => b.id));
+const selected = index.breaks.filter((b) => wanted.size === 0 || wanted.has(b.id));
+if ([...wanted].some((id) => !known.has(id)) || selected.length === 0) {
+  console.error('apply-breaks: an id given is not in the index, or no break is selected');
+  process.exit(1);
+}
 let ok = true;
 console.log(`head ${index.head}`);
-for (const b of index.breaks) {
-  if (wanted.size > 0 && !wanted.has(b.id)) continue;
+for (const b of selected) {
   const patch = join(dir, b.patch);
   const shown = b.cmd.map(quote).join(' ');
   if (git('apply', patch).status !== 0) {

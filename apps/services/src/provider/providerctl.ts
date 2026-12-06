@@ -5,6 +5,7 @@
 //   providerctl check-count                prints how many checks this provider has run
 
 import type { DatabaseSync } from 'node:sqlite';
+import { parseStrictJson, StrictJsonError } from '../chain/strict-json.ts';
 import { clockFromEnv } from '../clock.ts';
 import { parseRole, storePath } from '../roles.ts';
 import { openStore } from '../store.ts';
@@ -23,11 +24,15 @@ if (command !== 'set-policy' && command !== 'show-policy' && command !== 'check-
   process.exit(2);
 }
 
-/** Standard input read as JSON; the parser's own message, which quotes the input, is never printed. */
+/**
+ * Standard input read by parseStrictJson. A refusal is a fixed message naming the kind of fault (a
+ * member held twice, an inexact number, or text that is not JSON) and never quotes the input.
+ */
 function stdinJson(): unknown {
   try {
-    return JSON.parse(readFileSync(0, 'utf8'));
-  } catch {
+    return parseStrictJson(readFileSync(0, 'utf8'));
+  } catch (err) {
+    if (err instanceof StrictJsonError && err.kind !== 'malformed') throw err;
     throw new Error('the input is not JSON');
   }
 }

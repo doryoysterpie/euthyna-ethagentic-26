@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
+import { loadPinned } from '../config.ts';
 import { writeTransaction } from '../store.ts';
 
 // The release service's own route table: provider signer -> fixed service address and pinned
@@ -13,12 +13,13 @@ export interface Route {
 
 const norm = (address: string): string => address.toLowerCase();
 
-/** Builds the routes from the committed public addresses file and the compose service names. */
+/**
+ * Builds the routes from the committed public addresses file, read and checked by loadPinned, and the
+ * compose service names.
+ */
 export function routesFromAddressesFile(path: string, baseUrls: Readonly<Record<string, string>>): Route[] {
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-    providers: Record<string, { signer: string; payout: string }>;
-  };
-  return Object.entries(parsed.providers).map(([name, p]) => {
+  const { providers } = loadPinned(path);
+  return Object.entries(providers).map(([name, p]) => {
     const baseUrl = baseUrls[name];
     if (baseUrl === undefined) throw new Error('no service address configured for provider');
     return { providerSigner: p.signer, baseUrl, payoutAddress: p.payout };

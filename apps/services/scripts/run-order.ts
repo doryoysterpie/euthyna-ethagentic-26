@@ -46,7 +46,7 @@ import { fieldNameNeedles, invoiceValueNeedles, saltNeedles, unscannableLeaves, 
 import { loadManifest, type Manifest } from '../src/chain/manifest.ts';
 import { discardStage, nameRun, publishRun, stageRun, type Stage } from '../src/chain/outputs.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
-import { checkStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
+import { parseStrictJson, StrictJsonError } from '../src/chain/strict-json.ts';
 import { readsAsVerifyctl } from '../src/chain/verifier.ts';
 import { ChainBehindResult, decodeSettleCalldata, readBack, settle } from '../src/chain/settle.ts';
 import { parseInvoice } from '../src/vault/orders.ts';
@@ -131,13 +131,15 @@ function answer(text: string): Record<string, unknown> {
   if (text === '') throw new Stop('the answer is empty');
   let value: unknown;
   try {
-    value = JSON.parse(text);
-  } catch {
-    throw new Stop('the answer is not JSON');
+    value = parseStrictJson(text);
+  } catch (err) {
+    if (!(err instanceof StrictJsonError) || err.kind === 'malformed') throw new Stop('the answer is not JSON');
+    if (!readsAsVerifyctl(text)) throw new Stop('the answer is not JSON as verifyctl reads it');
+    throw new Stop(err.kind === 'duplicate member' ? 'the answer holds a member name twice' : 'the answer holds a number that does not read back exactly');
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Stop('the answer is not a JSON object');
-  // JSON.parse keeps the last of two values for one key; verifyctl's reader refuses the text, so the
-  // run never checks or saves a value the text also contradicts.
+  // The strict reader refuses a member held twice; verifyctl's reader is checked as well, so the run
+  // never checks or saves a value verifyctl would read differently.
   if (!readsAsVerifyctl(text)) throw new Stop('the answer is not JSON as verifyctl reads it');
   return value as Record<string, unknown>;
 }
@@ -149,17 +151,16 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {
   } catch {
     throw new Stop('the file cannot be read');
   }
-  // Every member and every number is read as written before JSON.parse, which keeps only the last of
-  // two members with one name: a member name held twice at any depth, or a number whose text is not
-  // what it reads back as (an integer beyond 2^53, a trailing zero, an exponent), would reach the
-  // vault as another value, and is refused.
+  // Every member and every number is read as written (parseStrictJson): a member name held twice at
+  // any depth, or a number whose text is not what it reads back as (an integer beyond 2^53, a
+  // trailing zero, an exponent), would reach the vault as another value, and is refused.
+  let raw: unknown;
   try {
-    checkStrictJson(text);
+    raw = parseStrictJson(text);
   } catch (err) {
     if (!(err instanceof StrictJsonError) || err.kind === 'malformed') throw new Stop('the file is not JSON');
     throw new Stop(err.kind === 'duplicate member' ? 'the file holds a member name twice' : 'the file holds a number that does not read back exactly');
   }
-  const raw: unknown = JSON.parse(text);
   let invoice: Invoice;
   try {
     invoice = parseInvoice(raw);
@@ -294,7 +295,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
     // Each file read back must parse as JSON, and the settlement facts must name this transaction.
     const readsBack = (file: string, text: string): boolean => {
       try {
-        const v = JSON.parse(text) as { txHash?: unknown };
+        const v = parseStrictJson(text) as { txHash?: unknown };
         return file !== 'settlement.json' || v.txHash === settlement.txHash;
       } catch {
         return false;

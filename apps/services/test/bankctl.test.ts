@@ -186,3 +186,30 @@ for (const [what, change, said] of [
     assert.ok(!existsSync(storePath(dataRoot, 'vault-release')), 'the vault store was created');
   });
 }
+
+// Standard input is read by parseStrictJson: an integer JSON.parse would round, or a member held
+// twice, is refused before anything is signed or stored, with a fixed message quoting nothing.
+for (const [what, edit, said] of [
+  ['an integer above 2^53 (9007199254740993, which JSON.parse reads as ...992) in a line item', (t: string) => t.replace(/"line_items":\[\{/, '"line_items":[{"quantity":9007199254740993,'), 'bankctl: the JSON text holds an inexact number'],
+  ['a member held twice', (t: string) => t.replace(/^\{/, '{"vendor_id":"bankctlmarker",'), 'bankctl: the JSON text holds a duplicate member'],
+] as const) {
+  test(`create-order with ${what}: exit 1, a fixed message, and no vault store created`, () => {
+    const { dataRoot, run } = setup();
+    assert.equal(run(['set-policy'], JSON.stringify(POLICY)).status, 0);
+    const text = edit(JSON.stringify(fixture.invoice));
+    assert.notEqual(text, JSON.stringify(fixture.invoice), 'the edit changed nothing');
+    const r = run(['create-order'], text);
+    assert.equal(r.status, 1);
+    assert.equal(r.stdout, '');
+    assert.equal(r.stderr, `${said}\n`);
+    assert.ok(!existsSync(storePath(dataRoot, 'vault-release')), 'the vault store was created');
+  });
+}
+
+test('set-policy with a mandateTtlSeconds above 2^53: exit 1, a fixed message, and no policy file written', () => {
+  const { env, run } = setup();
+  const r = run(['set-policy'], JSON.stringify(POLICY).replace('"mandateTtlSeconds":3600', '"mandateTtlSeconds":9007199254740993'));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, 'bankctl: the JSON text holds an inexact number\n');
+  assert.ok(!existsSync(env.BANK_POLICY_FILE), 'the policy file was written');
+});

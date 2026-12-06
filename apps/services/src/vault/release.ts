@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { invoiceFields, type DeliveryAck, type RecordDomain, type ReleaseReceipt } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { parseStrictJson } from '../chain/strict-json.ts';
 import { ClockOutOfRange, type Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { allLeaves } from '../records/leaves.ts';
@@ -66,7 +67,7 @@ async function once(db: DatabaseSync, orderId: Hex, attempt: () => Promise<HttpR
 /** The `code` of a JSON refusal body, or undefined when the body is not one. */
 function codeOf(text: string): unknown {
   try {
-    const v = JSON.parse(text) as unknown;
+    const v = parseStrictJson(text);
     return typeof v === 'object' && v !== null ? (v as { code?: unknown }).code : undefined;
   } catch {
     return undefined;
@@ -150,7 +151,7 @@ async function deliver(deps: ReleaseDeps, checked: CheckedRelease, row: Reservat
 function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow, ackText: string, sentAt: bigint): HttpResult {
   let ack: Signed<'DeliveryAck'>;
   try {
-    ack = parseSigned('DeliveryAck', JSON.parse(ackText));
+    ack = parseSigned('DeliveryAck', parseStrictJson(ackText));
   } catch {
     return json(502, { code: 'BAD_ACK' });
   }

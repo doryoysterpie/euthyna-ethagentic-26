@@ -10,6 +10,7 @@ import {
   type RecordDomain,
 } from '@euthyna/shared';
 import type { Hex } from 'viem';
+import { parseStrictJson } from '../chain/strict-json.ts';
 import { MAX_SECONDS } from '../clock.ts';
 import type { Pinned } from '../config.ts';
 import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts';
@@ -163,7 +164,7 @@ export interface ReleaseContext {
 export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'alpha' | 'beta', bodyText: string): ReleaseContext {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(bodyText);
+    parsed = parseStrictJson(bodyText);
   } catch {
     throw new CheckFailure('MALFORMED', 'release body');
   }
