@@ -82,6 +82,7 @@ test('independent Anvils use distinct ports and rpc.json serves this run', async
 
 test('three rate-limited receipts stay Checking until the fourth read passes', async () => {
   const page = await context.newPage()
+  const fourthReceipt = Promise.withResolvers()
   const resume = Promise.withResolvers()
   let attempts = 0
   try {
@@ -90,12 +91,14 @@ test('three rate-limited receipts stay Checking until the fourth read passes', a
       if (call.method === 'eth_getTransactionReceipt' && call.params[0] === settlements['order1.json']) {
         attempts++
         if (attempts <= 3) return route.fulfill({ status: 429, body: 'Too many requests' })
+        fourthReceipt.resolve()
         await resume.promise
       }
       return route.continue()
     })
     await page.goto(origin + prefix + '/auditor/')
-    await expect.poll(() => attempts, { message: 'the fourth receipt read must follow three rate limits', timeout: 20000 }).toBe(4)
+    await fourthReceipt.promise
+    expect(attempts, 'the fourth receipt read must follow three rate limits').toBe(4)
     await expect(page.locator('[data-panel="order1"] [data-stage="3"] .status')).toHaveText('Checking')
     resume.resolve()
     await expect.poll(async () => states(await ready(page, 'order1', 'order1.json'))).toEqual(['PASS', 'PASS', 'PASS'])
