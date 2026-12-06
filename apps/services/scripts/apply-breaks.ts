@@ -26,6 +26,14 @@ const index = parseStrictJson(readFileSync(join(dir, 'index.json'), 'utf8')) as 
   breaks: { id: string; label: string; patch: string; files: string[]; cmd: string[] }[];
 };
 
+const wanted = new Set(process.argv.slice(2));
+const known = new Set(index.breaks.map((b) => b.id));
+const selected = index.breaks.filter((b) => wanted.size === 0 || wanted.has(b.id));
+if ([...wanted].some((id) => !known.has(id)) || selected.length === 0) {
+  console.error('apply-breaks: an id given is not in the index, or no break is selected');
+  process.exit(1);
+}
+
 const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
 const quote = (a: string) => (/^[A-Za-z0-9_\/.=:,+-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`);
 
@@ -43,13 +51,6 @@ const rebuildVerifier = () => {
   if (r.status !== 0) throw new Error('the verifier rebuild failed');
 };
 
-const wanted = new Set(process.argv.slice(2));
-const known = new Set(index.breaks.map((b) => b.id));
-const selected = index.breaks.filter((b) => wanted.size === 0 || wanted.has(b.id));
-if ([...wanted].some((id) => !known.has(id)) || selected.length === 0) {
-  console.error('apply-breaks: an id given is not in the index, or no break is selected');
-  process.exit(1);
-}
 let ok = true;
 console.log(`head ${index.head}`);
 for (const b of selected) {
