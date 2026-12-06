@@ -19,13 +19,12 @@ import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts
 // What the buyer checks in each answer before it signs anything that relies on it, or reports a
 // stage as passed. Each check is one the repository verifier makes on the finished order
 // (packages/verifier/src/local.ts), applied as soon as the buyer holds the records it needs:
-//   the mandate: the bank's signature, the order, the buyer it names, issuedAt and expiry at most
-//     2^63 - 1, and the allowed-field opening;
-//   each quote, chosen or not: its pinned provider's signature and signer, quotedAt and quoteExpiry at
-//     most 2^63 - 1, the order, the mandate digest, the required-field opening and count, and
-//     issuedAt <= quotedAt;
-//   a release body, before it is stored and before it is sent: the signatures it carries, every
-//     time it carries at most 2^63 - 1, the acceptance's order, mandate digest, selected quote, considered-quotes root, fee and payout,
+//   the mandate: the bank's signature, the order, the buyer it names, and the allowed-field opening;
+//   each quote, chosen or not: its pinned provider's signature and signer, the order, the mandate
+//     digest, the required-field opening and count, and issuedAt <= quotedAt;
+//   a release body, before it is stored and before it is sent: the signatures it carries, acceptedAt
+//     and requestedAt at most 2^63 - 1, the acceptance's order, mandate digest, selected quote,
+//     considered-quotes root, fee and payout,
 //     the request's order, acceptance digest and requested-field commitment, their time order, and
 //     every time bound the vault applies at reservation that the body alone decides (the request no
 //     later than the quote's expiry or the mandate's);
@@ -34,6 +33,8 @@ import { digestOf, parseSigned, signedBy, type Signed } from '../records/wire.ts
 //   the result: the selected provider's signature, the receipt link, the outcome opening, a
 //     completed check, the fee, the pinned payout address and the time order;
 //   the bank's answer to the result: the order and the status the verdict calls for.
+// Every mandate and quote is first read by parseSigned (records/wire.ts), which alone refuses one whose
+// issuedAt, expiry, quotedAt or quoteExpiry is past 2^63 - 1; it is reported here as MALFORMED.
 // A failed check throws CheckFailure with the verifier's failure code and the subject.
 
 export class CheckFailure extends Error {
@@ -77,7 +78,7 @@ function signed<N extends Parameters<typeof parseSigned>[0]>(name: N, value: unk
   }
 }
 
-/** A signed or stored time must fit what the vault's clock can read and its store can hold: at most 2^63 - 1. */
+/** A time the buyer signs in its acceptance or request must fit what the vault's clock can read and its store can hold: at most 2^63 - 1. */
 export function checkStorableTime(value: bigint, subject: string): void {
   check(value <= MAX_SECONDS, 'CLOCK_OUT_OF_RANGE', `${subject} <= 2^63 - 1`);
 }
@@ -105,8 +106,6 @@ export function checkMandate(domain: RecordDomain, pinned: Pinned, orderId: Hex,
   check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
   check(mandate.message.orderId === orderId.toLowerCase(), 'LINK_MISMATCH', 'mandate.orderId');
   check(sameAddress(mandate.message.buyerAgent, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'mandate.buyerAgent');
-  checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
-  checkStorableTime(mandate.message.expiry, 'mandate.expiry');
   check(commitFieldSet(policySalt, allowedFields) === mandate.message.allowedFieldsCommit, 'OPENING_MISMATCH', 'mandate.allowedFieldsCommit');
   return { wire: v.mandate, mandate, allowedFields, digest: digestOf(domain, 'Mandate', mandate.message) };
 }
@@ -127,8 +126,6 @@ export function checkQuote(domain: RecordDomain, pinned: Pinned, name: 'alpha' |
   const q = quote.message;
   check(signedBy(domain, 'QuoteEnvelope', quote, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', name);
   check(sameAddress(q.providerSigner, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
-  checkStorableTime(q.quotedAt, `${name}.quotedAt`);
-  checkStorableTime(q.quoteExpiry, `${name}.quoteExpiry`);
   check(q.orderId === m.mandate.message.orderId, 'LINK_MISMATCH', `${name}.orderId`);
   check(q.mandateHash === m.digest, 'LINK_MISMATCH', `${name}.mandateHash`);
   check(commitFieldSet(quoteFieldsSalt, requiredFields) === q.requiredFieldsCommit, 'OPENING_MISMATCH', `${name}.requiredFieldsCommit`);
@@ -183,13 +180,8 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
   check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
   check(signedBy(domain, 'OrderAcceptance', acceptance, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'acceptance');
   check(signedBy(domain, 'ReleaseRequest', request, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'releaseRequest');
-  // Every time the body carries must be one the vault can read and store.
-  checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
-  checkStorableTime(mandate.message.expiry, 'mandate.expiry');
-  quotes.forEach((x, i) => {
-    checkStorableTime(x.message.quotedAt, `quotes[${i}].quotedAt`);
-    checkStorableTime(x.message.quoteExpiry, `quotes[${i}].quoteExpiry`);
-  });
+  // The buyer's own two times must be ones the vault can read and store; the record reader has
+  // already refused a mandate or a quote with a time past that bound.
   checkStorableTime(acceptance.message.acceptedAt, 'acceptance.acceptedAt');
   checkStorableTime(request.message.requestedAt, 'releaseRequest.requestedAt');
   const orderId = mandate.message.orderId;

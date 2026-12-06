@@ -6,15 +6,15 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
-import { invoiceFields } from '@euthyna/shared';
+import { consideredQuotesRoot, invoiceFields } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { CheckFailure } from '../src/buyer/checks.ts';
+import { CheckFailure, releaseContext } from '../src/buyer/checks.ts';
 import { MAX_SECONDS } from '../src/clock.ts';
 import { BuyerError, runOrder, StoredBodyUnusable, type BuyerDeps } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
-import { digestOf, parseSigned, signDigest, signedToWire, signRecord, type Signed } from '../src/records/wire.ts';
+import { digestOf, parseSigned, signDigest, signedToWire, signRecord, WireError, type Signed } from '../src/records/wire.ts';
 import type { RecordDomain, RecordMessage, RecordName } from '@euthyna/shared';
 import { openStore, StoredRecordError } from '../src/store.ts';
 import { ALLOWED, startWorld } from './world.ts';
@@ -608,6 +608,101 @@ test('a restart whose stored quote, signed by its provider, carries an expiry pa
     pv.server.close();
   }
 });
+
+// Every path by which a mandate or a quote reaches the buyer, each sent a correctly signed record with
+// one time of 2^63. The record reader (parseSigned) refuses it on every path, so the buyer's checks
+// hold no second copy of its bound on these four times.
+const PAST_BOUND = [
+  ['mandate', 'issuedAt'],
+  ['mandate', 'expiry'],
+  ['alpha', 'quotedAt'],
+  ['alpha', 'quoteExpiry'],
+  ['beta', 'quotedAt'],
+  ['beta', 'quoteExpiry'],
+] as const;
+type PastBound = (typeof PAST_BOUND)[number];
+
+/** Signs `wire` again with its issuer's key and `field` at 2^63. */
+function pastBound([record, field]: PastBound, wire: unknown): unknown {
+  const name = record === 'mandate' ? 'Mandate' : 'QuoteEnvelope';
+  const key = record === 'mandate' ? w.keys.bank : w.keys[record];
+  const message = { ...parseSigned(name, wire).message, [field]: MAX_SECONDS + 1n } as RecordMessage<typeof name>;
+  return signedToWire(name, signUnbounded(w.domain, name, message, key));
+}
+
+/** The stored body with one time at 2^63 and every later record linked to it and signed again, so that time is all that is wrong. */
+function bodyPastBound(d: BuyerDeps, orderId: Hex, at: PastBound): string {
+  const row = d.store.prepare('SELECT body FROM releases WHERE order_id = ?').get(orderId.toLowerCase()) as { body: string };
+  const body = JSON.parse(row.body) as { mandate: unknown; quotes: unknown[]; acceptance: unknown; releaseRequest: unknown };
+  const [record, field] = at;
+  const mandate = { ...parseSigned('Mandate', body.mandate).message, ...(record === 'mandate' ? { [field]: MAX_SECONDS + 1n } : {}) };
+  const mandateHash = digestOf(w.domain, 'Mandate', mandate);
+  const quotes = (['alpha', 'beta'] as const).map((p, i) => ({ ...parseSigned('QuoteEnvelope', body.quotes[i]).message, mandateHash, ...(record === p ? { [field]: MAX_SECONDS + 1n } : {}) }));
+  const digests = quotes.map((q) => digestOf(w.domain, 'QuoteEnvelope', q));
+  // Alpha's is the lower fee in storedThenStopped, so alpha's quote is the selected one.
+  const acceptance = { ...parseSigned('OrderAcceptance', body.acceptance).message, mandateHash, selectedQuoteHash: digests[0]!, consideredQuotesRoot: consideredQuotesRoot(digests) };
+  const request = { ...parseSigned('ReleaseRequest', body.releaseRequest).message, acceptanceHash: digestOf(w.domain, 'OrderAcceptance', acceptance) };
+  return JSON.stringify({
+    ...body,
+    mandate: signedToWire('Mandate', signUnbounded(w.domain, 'Mandate', mandate, w.keys.bank)),
+    quotes: quotes.map((q, i) => signedToWire('QuoteEnvelope', signUnbounded(w.domain, 'QuoteEnvelope', q, i === 0 ? w.keys.alpha : w.keys.beta))),
+    acceptance: signedToWire('OrderAcceptance', signRecord(w.domain, 'OrderAcceptance', acceptance, w.keys.buyer)),
+    releaseRequest: signedToWire('ReleaseRequest', signRecord(w.domain, 'ReleaseRequest', request, w.keys.buyer)),
+  });
+}
+
+for (const at of PAST_BOUND) {
+  const [record, field] = at;
+  const from = record === 'mandate' ? 'the bank' : `provider ${record}`;
+
+  test(`path from ${from}: ${record}.${field} = 2^63, correctly signed, is refused by the record reader, and nothing is stored or sent`, async () => {
+    setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+    setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+    const sent: unknown[] = [];
+    const rewrite: Rewrite = (s, a) => {
+      if (a.status !== 200 || !(record === 'mandate' ? s.method === 'GET' && s.url.endsWith('/mandate') : s.method === 'POST' && s.url === '/quote')) return undefined;
+      const body = JSON.parse(a.text) as Record<string, unknown>;
+      const key = record === 'mandate' ? 'mandate' : 'quote';
+      sent.push(pastBound(at, body[key]));
+      return JSON.stringify({ ...body, [key]: sent[0] });
+    };
+    const pv = await proxy(w.urls.vault, record === 'mandate' ? rewrite : () => undefined);
+    const pp = record === 'mandate' ? undefined : await proxy(w.urls[record], rewrite);
+    try {
+      const { orderId } = w.newOrder();
+      const d = depsFor({ vault: pv.url, ...(pp === undefined ? {} : { [record]: pp.url }) });
+      await refused(runOrder(d, orderId as Hex), 'MALFORMED', record);
+      assert.equal(sent.length, 1, 'the record past the bound was not sent');
+      // The buyer reports the reader's refusal as MALFORMED; this is the reader's own error on the record it was sent.
+      const name = record === 'mandate' ? 'Mandate' : 'QuoteEnvelope';
+      assert.throws(() => parseSigned(name, sent[0]), (err: unknown) => err instanceof WireError && err.message === `${name}.${field}: out of range`);
+      assert.equal(storedReleases(d), 0);
+      assert.equal(posts(pv.seen, /^\/release$/), 0, 'a release was sent');
+    } finally {
+      pv.server.close();
+      pp?.server.close();
+    }
+  });
+
+  test(`path through the release body: ${record}.${field} = 2^63, every record linked and correctly signed, is refused by the record reader in releaseContext`, async () => {
+    const { orderId, d } = await storedThenStopped();
+    const subject = { mandate: 'mandate', alpha: 'quotes[0]', beta: 'quotes[1]' }[record];
+    const text = bodyPastBound(d, orderId, at);
+    await refused((async () => releaseContext(w.domain, w.pinned, 'alpha', text))(), 'MALFORMED', subject);
+  });
+
+  test(`path from the buyer's own store on a restart: ${record}.${field} = 2^63, every record linked and correctly signed, is refused when the row is read, and the stored body is not sent`, async () => {
+    const { orderId, d } = await storedThenStopped();
+    d.store.prepare('UPDATE releases SET body = ? WHERE order_id = ?').run(bodyPastBound(d, orderId, at), orderId.toLowerCase());
+    const pv = await proxy(w.urls.vault, () => undefined);
+    try {
+      await assert.rejects(runOrder({ ...d, vaultUrl: pv.url }, orderId), (err: unknown) => err instanceof StoredRecordError);
+      assert.equal(posts(pv.seen, /^\/release$/), 0, 'the stored body was sent');
+    } finally {
+      pv.server.close();
+    }
+  });
+}
 
 /** A vault front that forwards everything except POST /release, which it answers 503 without forwarding. */
 function holdRelease(): Promise<{ url: string; server: Server }> {
