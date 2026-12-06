@@ -30,7 +30,7 @@ import { digestOf, parseSigned, signedToWire, signRecord, type Signed } from '..
 import { openStore } from '../src/store.ts';
 import { vaultApp } from '../src/vault/app.ts';
 import { createOrder, parseBankPolicy, parseInvoice } from '../src/vault/orders.ts';
-import { createOutboundClient } from '../src/vault/outbound.ts';
+import { connectionPerSend, createOutboundClient } from '../src/vault/outbound.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 
@@ -93,7 +93,7 @@ export interface QuoteResponse {
 /**
  * `clock` replaces the manual clock at T0, for tests whose services share time with a child process.
  * `verifyingContract` replaces the signing domain's contract, for tests that settle on a local chain.
- * `outboundFetch` supplies the transport used by the recording client.
+ * `outboundFetch` supplies the transport used by the recording client; by default, the vault's own (`connectionPerSend`).
  * `outboundTimeoutMs` replaces the outbound client's 10,000 ms exchange timeout, for tests that hold a /deliver at a barrier.
  * `deployVault`, when given, deploys a vault for the world's pinned roles and returns its address for the signing domain.
  */
@@ -152,7 +152,7 @@ export async function startWorld(options: {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const body = init?.body;
     transported.push({ origin: url.origin, method: init?.method ?? 'GET', path: url.pathname, bodyBytes: typeof body === 'string' ? Buffer.byteLength(body) : 0 });
-    return (options.outboundFetch ?? fetch)(input, init);
+    return (options.outboundFetch ?? connectionPerSend)(input, init);
   };
   const outbound = createOutboundClient(vaultDb, clock, recordingFetch, options.outboundTimeoutMs === undefined ? {} : { timeoutMs: options.outboundTimeoutMs });
   const vault = await listen(vaultApp({

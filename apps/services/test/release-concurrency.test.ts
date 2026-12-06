@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { ReservationOutcome } from '../src/vault/reservations.ts';
 import { parseSigned } from '../src/records/wire.ts';
+import { connectionPerSend } from '../src/vault/outbound.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -14,7 +15,8 @@ let recordDecision: ((kind: ReservationOutcome['kind']) => void) | undefined;
 let holdDelivery: (() => Promise<void>) | undefined;
 before(async () => {
   // Delivery is held at a barrier; the outbound client waits 120,000 ms for an answer, so on a
-  // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off.
+  // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off. The
+  // held send goes through the vault's own transport, which opens a new connection for it.
   w = await startWorld({
     outboundTimeoutMs: 120_000,
     onReservationDecision(kind) {
@@ -22,7 +24,7 @@ before(async () => {
     },
     async outboundFetch(url, init) {
       if (String(url).endsWith('/deliver')) await holdDelivery?.();
-      return fetch(url, init);
+      return connectionPerSend(url, init);
     },
   });
 });
@@ -120,7 +122,7 @@ test(`${N} competing /release calls hold delivery until all reservation decision
   const responses = await overlappingReleases(bodies, 'refused');
 
   const won = responses.flatMap((r, i) => (r.status === 200 ? [i] : []));
-  assert.equal(won.length, 1, 'one winning response');
+  assert.equal(won.length, 1, `one winning response: ${JSON.stringify(responses.map((r) => [r.status, r.status === 409 ? '' : r.text]))}`);
   const losers = responses.filter((r) => r.status !== 200);
   assert.ok(losers.every((r) => r.status === 409 && JSON.parse(r.text).code === 'ORDER_RESERVED'), 'unexpected refusal');
   assert.equal(new Set(losers.map((r) => r.text)).size, 1, 'refusals differ');

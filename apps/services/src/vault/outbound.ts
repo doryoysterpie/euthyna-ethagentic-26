@@ -1,3 +1,5 @@
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { DatabaseSync } from 'node:sqlite';
 import { readClock, type Clock } from '../clock.ts';
 import { writeTransaction } from '../store.ts';
@@ -67,10 +69,46 @@ function stopAt(step: string): void {
   if (process.env.OUTBOUND_STOP_AT === step) process.kill(process.pid, 'SIGKILL');
 }
 
+/**
+ * The outbound client's default transport. Each call opens its own connection, with no agent, so no
+ * pooled connection that sat idle while a send was held is ever reused, and the provider closes the
+ * connection after its answer (`connection: close`). A redirect is refused, as `redirect: 'error'`
+ * refuses it for fetch. Only what `send` passes is read from `init`: method, headers, a string body
+ * and the abort signal.
+ */
+export const connectionPerSend = ((input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  const open = url.protocol === 'http:' ? httpRequest : url.protocol === 'https:' ? httpsRequest : undefined;
+  if (open === undefined) return Promise.reject(new TypeError(`outbound protocol not supported: ${url.protocol}`));
+  return new Promise<Response>((resolve, reject) => {
+    const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined), connection: 'close' };
+    const req = open(url, { method: init.method ?? 'GET', headers, agent: false, signal: init.signal ?? undefined }, (res) => {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400) {
+        res.destroy();
+        reject(new TypeError('outbound redirect refused'));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('error', reject);
+      res.on('end', () => {
+        try {
+          resolve(new Response(status === 204 ? null : Buffer.concat(chunks), { status }));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(typeof init.body === 'string' ? init.body : undefined);
+  });
+}) as typeof fetch;
+
 export function createOutboundClient(
   db: DatabaseSync,
   clock: Clock,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = connectionPerSend,
   { timeoutMs = 10_000 }: OutboundClientOptions = {},
 ): OutboundClient {
   const insert = db.prepare(
