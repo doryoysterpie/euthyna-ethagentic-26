@@ -123,3 +123,11 @@ Order #1 pays beta 4.00 mUSDC. Order #4 pays alpha 3.00 mUSDC. The auditor links
 The payments use test tokens on Sepolia. Stages 1 and 2 check signatures and whether the records agree. A live Stage 3 PASS confirms the settlement on the configured chain. CACHED means the verifier checked a saved receipt at its recorded block. UNCONFIRMED means it could not confirm the settlement.
 
 The exchange screening agent and the fintech reporting agent are designed and not built.
+
+1. Customer field values and their salts never appear in a bundle or on Sepolia. Bundles do carry the salts that open field names, the policy and the verdict, so an auditor can see which fields were released and what was decided.
+2. Times inside the records are what each signer stated. The Sepolia block that anchors an order is the only independent time.
+3. Deliveries to providers travel over the local Docker network, which is trusted. Traffic between services is not encrypted.
+4. A refused release is an HTTP 403 response and is not signed. An order with no eligible quote ends in a local record and nothing on Sepolia. Neither is anchored, so an operator could delete either one.
+5. The purchasing agent is rule-based. It does not use a language model.
+6. Recovery after a lost receipt or a lost result, and refusal of a resend after the mandate expires, are built but not tested.
+7. Nothing in this entry is a regulatory, good-standing or sanctions finding. The vendor check compares against a synthetic table and reports only whether two values match.
