@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -179,4 +180,41 @@ test('a switched-down endpoint returns its fixed plain-text response', async t =
   assert.ok(await response.text() === 'endpoint switched down\n', 'down endpoint must return its fixed response');
   const [endpoint] = sw.view();
   assert.ok(endpoint?.received === 1 && endpoint.forwarded === 0, 'down request must be counted once and stay local');
+});
+
+
+test('serve reports the control setting and both listening endpoints', async () => {
+  const script = fileURLToPath(new URL('../scripts/rpc-switch.ts', import.meta.url));
+  const child = spawn(process.execPath, [script, 'serve', '--upstream', 'http://127.0.0.1:1', '--control', '0', '--ports', '0,0'],
+    { stdio: ['ignore', 'pipe', 'pipe'] });
+  const lines = createInterface({ input: child.stdout });
+  const closed = once(child, 'close');
+  try {
+    const ready = await Promise.race([
+      once(lines, 'line', { signal: AbortSignal.timeout(10000) }).then(([line]) => String(line)),
+      once(child.stderr, 'data').then(() => undefined),
+      closed.then(() => undefined),
+    ]);
+    assert.ok(ready, 'serve failed to report its listeners');
+    const reported = JSON.parse(ready);
+    assert.ok(typeof reported.control === 'string' && new URL(reported.control).hostname === '127.0.0.1', 'serve must announce its control address');
+    assert.ok(Array.isArray(reported.endpoints) && reported.endpoints.length === 2, 'serve must report both requested endpoints');
+    const urls = new Set<string>();
+    for (const endpoint of reported.endpoints) {
+      const url = new URL(endpoint.url);
+      assert.ok(url.hostname === '127.0.0.1' && Number(url.port) > 0, 'serve must announce a loopback listener');
+      assert.ok(endpoint.state === 'up' && endpoint.received === 0 && endpoint.forwarded === 0, 'serve must announce the initial state');
+      urls.add(url.href);
+    }
+    assert.equal(urls.size, 2, 'serve must start distinct listeners');
+    for (const url of urls) {
+      const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(5000) });
+      assert.equal(response.status, 502, 'the announced listener must answer');
+      await response.body?.cancel();
+    }
+  } finally {
+    lines.close();
+    child.kill();
+    await closed;
+  }
 });
