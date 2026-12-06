@@ -1,11 +1,12 @@
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, hostname as machineHostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { checkReplayArchive } from './replay-archive.ts';
 
-const rules: Record<'home' | 'email' | 'hostname' | 'refusal', string> = JSON.parse(
+const rules = parseStrictJson(
   readFileSync(new URL('../../../scripts/privacy-rules.json', import.meta.url), 'utf8'),
-);
+) as Record<'home' | 'email' | 'hostname' | 'refusal', string>;
 const home = new RegExp(rules.home);
 const hostname = new RegExp(rules.hostname);
 const email = new RegExp(rules.email, 'g');
