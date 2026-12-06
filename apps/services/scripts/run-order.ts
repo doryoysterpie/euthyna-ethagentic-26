@@ -313,7 +313,7 @@ async function afterStaging(name: string, scenario: Scenario, manifest: Manifest
       buyerHoldsNoValue: held.buyerHoldsNoValue,
     };
     const ok = failed(checks).length === 0;
-    console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome, transaction: 'none', checks, ok }));
+    console.log(JSON.stringify({ scenario: name, orderId, outcome: outcome.outcome, transaction: 'absence asserted by runner; not read from the chain', checks, ok }));
     return ok ? 0 : 1;
   }
   if (outcome.outcome !== 'SETTLEABLE') throw new Stop('expected a settleable outcome');
