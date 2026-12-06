@@ -1,12 +1,12 @@
 diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
-index 36a97eb..6723ea9 100644
+index bb4fd9a..e50e5c4 100644
 --- a/docker/check-isolation.sh
 +++ b/docker/check-isolation.sh
-@@ -90,7 +90,7 @@ done
+@@ -92,7 +92,7 @@ PINNED_KEYS="$(cd "$(dirname "$0")/.." && pwd)/apps/services/scripts/pinned-key-
  HELD='import { privateKeyToAddress } from "viem/accounts";
    console.log(Object.keys(process.env).filter((k) => k.endsWith("_PRIVATE_KEY")).sort().map((k) => `${k}=${privateKeyToAddress(process.env[k])}`).join(" "))'
  for svc in vault-release buyer-agent provider-alpha provider-beta; do
--  if ! capture node apps/services/scripts/pinned-key-addresses.ts docker/secrets/addresses.json "$svc"; then
+-  if ! capture node "$PINNED_KEYS" docker/secrets/addresses.json "$svc"; then
 +  if ! capture node -e 'const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(a.bankAuthority)' docker/secrets/addresses.json "$svc"; then
      flunk "$svc: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing"
      continue
