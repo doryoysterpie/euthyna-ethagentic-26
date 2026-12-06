@@ -74,11 +74,17 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
   return { name: 'SettlementVault', version: '1', chainId, verifyingContract };
 }
 
+/**
+ * The key in `variable`, which must belong to `expected`. The pinned address is read by the one strict
+ * reader first (any single case, or a valid checksum; never zero) and compared, and named in a
+ * refusal, in its checksummed form; one the reader refuses is never quoted.
+ */
 export function keyFromEnv(variable: string, expected: Address, env: NodeJS.ProcessEnv = process.env): Hex {
   const key = env[variable];
   if (key === undefined || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error(`${variable} is missing or malformed`);
-  if (privateKeyToAddress(key as Hex) !== expected) {
-    throw new Error(`${variable} does not belong to the pinned address ${expected}`);
+  const pinned = strictAddress(expected, `the address pinned for ${variable} is not an address`);
+  if (privateKeyToAddress(key as Hex) !== pinned) {
+    throw new Error(`${variable} does not belong to the pinned address ${pinned}`);
   }
   return key as Hex;
 }

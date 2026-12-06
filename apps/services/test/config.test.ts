@@ -77,3 +77,18 @@ test('an address written all lower case, all upper case or checksummed is accept
 test('an unknown SERVICE_ROLE is refused with a fixed message that does not quote it', () => {
   assert.throws(() => parseRole('rolemarker'), (err: unknown) => err instanceof Error && err.message === 'SERVICE_ROLE must be one of vault-release, buyer-agent, provider-alpha, provider-beta');
 });
+
+// keyFromEnv reads the pinned address with the one strict reader before it compares: the same address
+// in any single case matches its key, and one the reader refuses is a fixed message that never quotes it.
+test('keyFromEnv accepts the pinned address in any single case and refuses a malformed one without quoting it', () => {
+  const key = generatePrivateKey();
+  const address = privateKeyToAddress(key);
+  for (const form of [address, address.toLowerCase(), `0x${address.slice(2).toUpperCase()}`]) {
+    assert.equal(keyFromEnv('K', form as `0x${string}`, { K: key }), key);
+  }
+  const i = [...address].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch));
+  const flipped = address.slice(0, i) + (address[i] === address[i]!.toLowerCase() ? address[i]!.toUpperCase() : address[i]!.toLowerCase()) + address.slice(i + 1);
+  for (const bad of [flipped, `0x${'0'.repeat(40)}`, 'PINNED-MARKER-3d1']) {
+    assert.throws(() => keyFromEnv('K', bad as `0x${string}`, { K: key }), (err: unknown) => err instanceof Error && err.message === 'the address pinned for K is not an address' && !err.message.includes(bad));
+  }
+});
