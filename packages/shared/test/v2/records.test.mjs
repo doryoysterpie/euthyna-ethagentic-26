@@ -606,9 +606,10 @@ test('split fixture bundles enumerated from fixtures folder hold no field value,
   expect(() => assertNoTestInputLeakage(['{"tag":"leak9876suffix"}'], [{ count: 9876 }])).toThrow()
 })
 
-test('verifies every bundle file in fixtures folder in isolation when *.test-inputs.json is absent (Major 3, Ruling 64)', async () => {
+test('verifies every valid bundle file in fixtures folder in isolation when *.test-inputs.json is absent (Major 3, Ruling 64)', async () => {
+  // Tamper samples are verified for expected failure codes in @euthyna/verifier, while T8c above still scans them for secret leakage.
   const bundleFiles = readdirSync(fixturesDirUrl)
-    .filter(name => name.endsWith('.bundle.json'))
+    .filter(name => name.endsWith('.bundle.json') && !name.includes('.tamper-'))
     .sort()
   expect(bundleFiles.length).toBeGreaterThanOrEqual(3)
   for (const fileName of bundleFiles) {
