@@ -1,4 +1,4 @@
-producing commit: 99e263da062708e49cdbce2a1c5265e099044798
+producing commit: b1e5ad08218f3263f28d21e52a48f9cfe5945eff
 PASS    T1
 PASS    T2
 PASS    T3
@@ -31,5 +31,5 @@ PASS    E12-runner
 PASS    E12-failover
 PASS    E12-unconfirmed
 PASS    E12-cached
-service tests: tests 923, pass 923, fail 0
+service tests: tests 934, pass 934, fail 0
 acceptance: 30 cases run, 30 pass, 0 fail, 0 not run
