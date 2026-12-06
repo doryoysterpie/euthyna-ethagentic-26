@@ -13,6 +13,7 @@ import { digestOf } from '../src/records/wire.ts';
 import { storePath } from '../src/roles.ts';
 import { openStore } from '../src/store.ts';
 import { readOrder } from '../src/vault/orders.ts';
+import { signedRecordJson } from './order-fixture.ts';
 import { fixture, scenarioInvoice } from './world.ts';
 
 const BANKCTL = resolve(import.meta.dirname, '../src/vault/bankctl.ts');
@@ -230,12 +231,21 @@ test('scan finds a planted invoice value and its salt and returns their labels',
 
 test('show-reservation reads the stored fields, state and receipt flag', () => {
   const { dataRoot, run } = setup();
-  const orderId = '0x' + 'ab'.repeat(32);
+  const ack = fixture.records.deliveryAck.message;
+  const receipt = fixture.records.releaseReceipt.message;
+  const orderId = receipt.orderId;
   assert.equal(run(['show-reservation', orderId]).stdout.trim(), 'null');
   const db = openStore(storePath(dataRoot, 'vault-release'));
   db.prepare(`INSERT INTO reservations
-    (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id, names_json, authorized_at, state, receipt_json)
-    VALUES (?, 'a', 'r', 's', 'd', '["vendor_id"]', 1, 'DELIVERED', '{}')`).run(orderId);
+    (order_id, acceptance_hash, release_request_hash, provider_signer, delivery_id, names_json, authorized_at, state)
+    VALUES (?, ?, ?, ?, ?, '["vendor_id"]', 1, 'RESERVED')`).run(orderId, receipt.acceptanceHash, receipt.releaseRequestHash,
+      fixture.records.beta.message.providerSigner, ack.deliveryId);
+  const reserved = run(['show-reservation', orderId]);
+  assert.equal(reserved.status, 0);
+  assert.ok(reserved.stdout.trim() === JSON.stringify({ state: 'RESERVED', names: ['vendor_id'], hasReceipt: false }), 'reserved row has no receipt');
+  db.prepare("UPDATE reservations SET state = 'DELIVERED', ack_json = ?, receipt_json = ? WHERE order_id = ?").run(
+    signedRecordJson('DeliveryAck', 'deliveryAck', {}, generatePrivateKey()),
+    signedRecordJson('ReleaseReceipt', 'releaseReceipt', {}, generatePrivateKey()), orderId);
   db.close();
   const result = run(['show-reservation', orderId]);
   assert.equal(result.status, 0);

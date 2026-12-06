@@ -104,7 +104,7 @@ function main(command: string | undefined): void {
       try {
         if (command === 'show-reservation') {
           const row = readReservation(db, orderId.toLowerCase() as `0x${string}`);
-          console.log(JSON.stringify(row === undefined ? null : { state: row.state, names: row.names, hasReceipt: row.receiptJson !== null }));
+          console.log(JSON.stringify(row === undefined ? null : { state: row.state, names: row.names, hasReceipt: row.receipt !== null }));
           return;
         }
         const order = readOrder(db, orderId);
