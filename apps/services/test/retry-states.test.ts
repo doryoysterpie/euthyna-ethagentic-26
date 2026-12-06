@@ -6,6 +6,7 @@
 
 import assert, { AssertionError } from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { signedToWire } from '../src/records/wire.ts';
 import { createOutboundClient } from '../src/vault/outbound.ts';
 import { handleRelease } from '../src/vault/release.ts';
 import { readReservation } from '../src/vault/reservations.ts';
@@ -139,8 +140,8 @@ test('after the mandate has expired, an identical retry of a RESERVED order whos
   const row = readReservation(w.vaultDb, o.orderId)!;
   assert.equal(row.state, 'DELIVERED');
   const stored = (held as Array<{ delivery_id: string; ack_json: string }>).find((d) => d.delivery_id === row.deliveryId)!;
-  assert.deepEqual(JSON.parse(row.ackJson!), JSON.parse(stored.ack_json), 'the recovered acknowledgement is the provider\'s stored one');
-  assert.equal(again.body, `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`);
+  assert.deepEqual(signedToWire('DeliveryAck', row.ack!), JSON.parse(stored.ack_json), 'the recovered acknowledgement is the provider\'s stored one');
+  assert.equal(again.body, JSON.stringify({ receipt: signedToWire('ReleaseReceipt', row.receipt!), ack: signedToWire('DeliveryAck', row.ack!) }));
 });
 
 test('after the mandate has expired, an identical retry of a RESERVED order whose provider holds nothing is refused 403 MANDATE_EXPIRED and sends no field', async () => {

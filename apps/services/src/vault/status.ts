@@ -2,7 +2,7 @@ import { MATCH, MISMATCH, outcomeCommit } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { ClockOutOfRange, readClock } from '../clock.ts';
 import { digestOf, parseSigned, signedBy } from '../records/wire.ts';
-import { storedSigned, writeTransaction } from '../store.ts';
+import { writeTransaction } from '../store.ts';
 import type { HttpResult, ReleaseDeps } from './release.ts';
 import { readReservation } from './reservations.ts';
 import { lookupRoute } from './routes.ts';
@@ -36,8 +36,8 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
   }
 
   const row = readReservation(deps.db, orderId);
-  if (row === undefined || row.state !== 'DELIVERED' || row.receiptJson === null) return json(404, { code: 'NO_RECEIPT' });
-  const receipt = storedSigned('ReleaseReceipt', row.receiptJson);
+  if (row === undefined || row.state !== 'DELIVERED' || row.receipt === null) return json(404, { code: 'NO_RECEIPT' });
+  const { receipt } = row;
   const r = result.message;
   if (!signedBy(deps.domain, 'VerificationResult', result, row.providerSigner)) return json(401, { code: 'BAD_SIGNATURE' });
   if (r.orderId !== orderId || r.releaseReceiptHash !== digestOf(deps.domain, 'ReleaseReceipt', receipt.message)) {

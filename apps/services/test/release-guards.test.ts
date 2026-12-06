@@ -93,8 +93,8 @@ for (const [label, tamper] of DISHONEST) {
       assert.ok(!first.text.includes('receipt'));
       const row = readReservation(w.vaultDb, o.orderId);
       assert.equal(row?.state, 'RESERVED');
-      assert.equal(row?.receiptJson, null);
-      assert.equal(row?.ackJson, null);
+      assert.equal(row?.receipt, null);
+      assert.equal(row?.ack, null);
 
       // An identical retry meets the same provider: still refused, row unchanged.
       const retry = await release(body);

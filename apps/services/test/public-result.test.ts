@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MISMATCH, outcomeCommit } from '@euthyna/shared';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
 import { parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { StoredRecordError } from '../src/store.ts';
 import { handleResult } from '../src/vault/status.ts';
 import { recordedRelease } from './recorded-release.ts';
 
@@ -64,8 +65,7 @@ test('the result parser rejects invalid verdict codes and salts before recording
 
 test('the result requires a delivered reservation with its receipt and payment route', t => {
   for (const [change, status, code] of [
-    ["UPDATE reservations SET state = 'RESERVED'", 404, 'NO_RECEIPT'],
-    ['UPDATE reservations SET receipt_json = NULL', 404, 'NO_RECEIPT'],
+    ["UPDATE reservations SET state = 'RESERVED', ack_json = NULL, receipt_json = NULL", 404, 'NO_RECEIPT'],
     ['UPDATE reservations SET agreed_fee = NULL', 409, 'AGREED_FEE_UNKNOWN'],
     ['UPDATE reservations SET agreed_fee = agreed_fee + 1', 403, 'FEE_MISMATCH'],
     ['DELETE FROM routes', 403, 'RECIPIENT_MISMATCH'],
@@ -75,6 +75,19 @@ test('the result requires a delivered reservation with its receipt and payment r
     t.after(() => f.deps.db.close());
     f.deps.db.exec(change);
     refuses(f, status, code);
+  }
+});
+
+// The reservation writer never stores a RESERVED row holding a receipt or a DELIVERED row without
+// one; the reader (reservations.ts) refuses either as a stored record outside its shape, and no
+// payment is recorded.
+test('a reservation row its writer cannot produce is refused as a stored record, with no payment recorded', t => {
+  for (const change of ["UPDATE reservations SET state = 'RESERVED'", 'UPDATE reservations SET receipt_json = NULL', 'UPDATE reservations SET ack_json = NULL']) {
+    const f = deliveredResult('order4.json');
+    t.after(() => f.deps.db.close());
+    f.deps.db.exec(change);
+    assert.throws(() => handleResult(f.deps, f.orderId, f.input), StoredRecordError, change);
+    assert.equal(f.deps.db.prepare('SELECT COUNT(*) AS n FROM payables_status').get()?.n, 0, change);
   }
 });
 

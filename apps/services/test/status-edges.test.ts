@@ -9,6 +9,7 @@ import type { VerificationResult } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { parseSigned, signedToWire, signRecord } from '../src/records/wire.ts';
+import { StoredRecordError } from '../src/store.ts';
 import { handleResult } from '../src/vault/status.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
@@ -64,18 +65,18 @@ test('a salt that is not 32 bytes of hex is refused 400 MALFORMED_REQUEST', asyn
   }
 });
 
-test('no stored receipt: an unknown order, a RESERVED row, and a DELIVERED row with no receipt are each refused 404 NO_RECEIPT', async () => {
+test('no stored receipt: an unknown order and a RESERVED row are each refused 404 NO_RECEIPT; a DELIVERED row with no receipt is refused as a stored record', async () => {
   const d = await delivered();
   const raw = { result: d.result, opening: d.opening };
   assert.deepEqual(submit(OTHER, raw), { status: 404, body: { code: 'NO_RECEIPT' } });
-  const saved = w.vaultDb.prepare('SELECT state, receipt_json FROM reservations WHERE order_id = ?').get(d.orderId) as { state: string; receipt_json: string };
+  const saved = w.vaultDb.prepare('SELECT state, ack_json, receipt_json FROM reservations WHERE order_id = ?').get(d.orderId) as { state: string; ack_json: string; receipt_json: string };
   try {
-    w.vaultDb.prepare("UPDATE reservations SET state = 'RESERVED' WHERE order_id = ?").run(d.orderId);
+    w.vaultDb.prepare("UPDATE reservations SET state = 'RESERVED', ack_json = NULL, receipt_json = NULL WHERE order_id = ?").run(d.orderId);
     assert.deepEqual(submit(d.orderId, raw), { status: 404, body: { code: 'NO_RECEIPT' } });
-    w.vaultDb.prepare("UPDATE reservations SET state = 'DELIVERED', receipt_json = NULL WHERE order_id = ?").run(d.orderId);
-    assert.deepEqual(submit(d.orderId, raw), { status: 404, body: { code: 'NO_RECEIPT' } });
+    w.vaultDb.prepare("UPDATE reservations SET state = 'DELIVERED', ack_json = ?, receipt_json = NULL WHERE order_id = ?").run(saved.ack_json, d.orderId);
+    assert.throws(() => submit(d.orderId, raw), StoredRecordError);
   } finally {
-    w.vaultDb.prepare('UPDATE reservations SET state = ?, receipt_json = ? WHERE order_id = ?').run(saved.state, saved.receipt_json, d.orderId);
+    w.vaultDb.prepare('UPDATE reservations SET state = ?, ack_json = ?, receipt_json = ? WHERE order_id = ?').run(saved.state, saved.ack_json, saved.receipt_json, d.orderId);
   }
   assert.equal(submit(d.orderId, raw).status, 200);
 });

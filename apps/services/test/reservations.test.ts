@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { manualClock } from '../src/clock.ts';
-import { openStore } from '../src/store.ts';
+import { generatePrivateKey } from 'viem/accounts';
+import { openStore, storedSigned } from '../src/store.ts';
+import { signedRecordJson } from './order-fixture.ts';
 import { migrateVaultStore } from '../src/vault/schema.ts';
 import {
   countReservations,
@@ -17,6 +19,9 @@ import {
 } from '../src/vault/reservations.ts';
 
 const h = (n: number): Hex => `0x${n.toString(16).padStart(64, '0')}`;
+const KEY = generatePrivateKey();
+const ack = (t: bigint) => storedSigned('DeliveryAck', signedRecordJson('DeliveryAck', 'deliveryAck', { ackedAt: t }, KEY));
+const receipt = (t: bigint) => storedSigned('ReleaseReceipt', signedRecordJson('ReleaseReceipt', 'releaseReceipt', { releasedAt: t }, KEY));
 
 function freshStore(): DatabaseSync {
   const db = openStore(join(mkdtempSync(join(tmpdir(), 'vault-')), 'vault.sqlite'));
@@ -75,11 +80,11 @@ test('the receipt is written once and every later caller gets the first one', ()
   const db = freshStore();
   const clock = manualClock(T0);
   reserve(db, clock, request());
-  const a = recordDelivery(db, h(1), '{"ack":1}', '{"receipt":1}');
-  const b = recordDelivery(db, h(1), '{"ack":2}', '{"receipt":2}');
-  assert.equal(a.receiptJson, '{"receipt":1}');
-  assert.equal(b.receiptJson, '{"receipt":1}');
-  assert.equal(b.ackJson, '{"ack":1}');
+  const a = recordDelivery(db, h(1), ack(1n), receipt(1n));
+  const b = recordDelivery(db, h(1), ack(2n), receipt(2n));
+  assert.deepEqual(a.receipt, receipt(1n));
+  assert.deepEqual(b.receipt, receipt(1n));
+  assert.deepEqual(b.ack, ack(1n));
   const again = reserve(db, clock, request());
   assert.equal(again.kind, 'delivered');
 });
@@ -155,7 +160,7 @@ test('an insert that produced no row stops the reservation', t => {
 test('an unreserved delivery fails without echoing the order', t => {
   const db = freshStore();
   t.after(() => db.close());
-  assert.throws(() => recordDelivery(db, h(1), '{}', '{}'), e =>
+  assert.throws(() => recordDelivery(db, h(1), ack(1n), receipt(1n)), e =>
     e instanceof Error && e.message === 'no reservation for delivery', 'unexpected missing reservation response');
   assert.equal(countReservations(db), 0);
 });

@@ -4,6 +4,7 @@ import type { Hex } from 'viem';
 import { parseStrictJson } from '../chain/strict-json.ts';
 import { ClockOutOfRange, type Clock } from '../clock.ts';
 import type { Pinned } from '../config.ts';
+import { StoredRecordError } from '../store.ts';
 import { allLeaves } from '../records/leaves.ts';
 import { digestOf, parseSigned, signedBy, signedToWire, signRecord, type Signed } from '../records/wire.ts';
 import { DeadlinePassed, type OutboundClient } from './outbound.ts';
@@ -27,15 +28,19 @@ export interface ReleaseDeps {
 
 export interface HttpResult {
   readonly status: number;
-  /** JSON text, sent as is so stored records go out byte for byte. */
+  /** JSON text. */
   readonly body: string;
 }
 
 const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
-const stored = (row: ReservationRow): HttpResult => ({
-  status: 200,
-  body: `{"receipt":${row.receiptJson},"ack":${row.ackJson}}`,
-});
+/**
+ * The receipt and acknowledgement of a DELIVERED row, written from the records as the record parser
+ * read them from the store (reservations.ts), never from stored text.
+ */
+const stored = (row: ReservationRow): HttpResult => {
+  if (row.receipt === null || row.ack === null) throw new StoredRecordError();
+  return json(200, { receipt: signedToWire('ReleaseReceipt', row.receipt), ack: signedToWire('DeliveryAck', row.ack) });
+};
 
 /** Per store, the order whose delivery or acknowledgement lookup is in flight, and its result. */
 const inFlight = new WeakMap<DatabaseSync, Map<Hex, Promise<HttpResult>>>();
@@ -180,11 +185,5 @@ function finish(deps: ReleaseDeps, checked: CheckedRelease, row: ReservationRow,
     releasedAt: sentAt > a.ackedAt ? sentAt : a.ackedAt,
   };
   const signed = signRecord(deps.domain, 'ReleaseReceipt', receipt, deps.releaseKey);
-  const final = recordDelivery(
-    deps.db,
-    row.orderId,
-    JSON.stringify(signedToWire('DeliveryAck', ack)),
-    JSON.stringify(signedToWire('ReleaseReceipt', signed)),
-  );
-  return stored(final);
+  return stored(recordDelivery(deps.db, row.orderId, ack, signed));
 }
