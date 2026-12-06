@@ -53,7 +53,19 @@ contract ValidationCheckHarness is CommonBase {
     }
 
     function parseUint256(string memory json, string memory path) public pure returns (uint256) {
-        require(vm.parseJson(json, path).length == 32, "string in integer field");
+        uint256 pos = _locateJsonToken(bytes(json), bytes(path));
+        bytes memory raw = bytes(json);
+        require(pos < raw.length, "missing json token");
+        if (raw[pos] == '"') revert("string in integer field");
+        require(raw[pos] >= "0" && raw[pos] <= "9", "non-integer token in integer field");
+        uint256 cur = pos;
+        while (
+            cur < raw.length && raw[cur] != "," && raw[cur] != "}" && raw[cur] != "]" && raw[cur] != " "
+                && raw[cur] != "\t" && raw[cur] != "\r" && raw[cur] != "\n"
+        ) {
+            require(raw[cur] >= "0" && raw[cur] <= "9", "non-integer token in integer field");
+            ++cur;
+        }
         return vm.parseJsonUint(json, path);
     }
 
@@ -101,6 +113,215 @@ contract ValidationCheckHarness is CommonBase {
             }
             require(found, "missing expected message key");
         }
+    }
+
+    function assertExactKeys(string memory json, string memory objPath, string[] memory expectedKeys)
+        public
+        pure
+    {
+        string[] memory actual = vm.parseJsonKeys(json, objPath);
+        require(actual.length == expectedKeys.length, "undeclared or missing key");
+        for (uint256 i; i < expectedKeys.length; ++i) {
+            bool found;
+            for (uint256 j; j < actual.length; ++j) {
+                if (_eq(actual[j], expectedKeys[i])) {
+                    found = true;
+                    break;
+                }
+            }
+            require(found, "missing expected key");
+        }
+    }
+
+    function serializeLineItems(string memory json, string memory arrayPath) external view returns (string memory) {
+        uint256 count;
+        while (vm.keyExistsJson(json, string.concat(arrayPath, "[", vm.toString(count), "]"))) {
+            ++count;
+        }
+        bytes memory out = "[";
+        for (uint256 idx; idx < count; ++idx) {
+            if (idx > 0) out = abi.encodePacked(out, ",");
+            string memory itemPath = string.concat(arrayPath, "[", vm.toString(idx), "]");
+            string[] memory keys = _sortKeys(vm.parseJsonKeys(json, itemPath));
+            out = abi.encodePacked(out, "{");
+            for (uint256 k; k < keys.length; ++k) {
+                if (k > 0) out = abi.encodePacked(out, ",");
+                string memory valPath = string.concat(itemPath, ".", keys[k]);
+                out = abi.encodePacked(out, '"', _jsonEscape(keys[k]), '":');
+                if (_eq(keys[k], "quantity")) {
+                    out = abi.encodePacked(out, vm.toString(parseUint256(json, valPath)));
+                } else {
+                    out = abi.encodePacked(out, '"', _jsonEscape(vm.parseJsonString(json, valPath)), '"');
+                }
+            }
+            out = abi.encodePacked(out, "}");
+        }
+        return string(abi.encodePacked(out, "]"));
+    }
+
+    function _sortKeys(string[] memory keys) private pure returns (string[] memory) {
+        for (uint256 i = 1; i < keys.length; ++i) {
+            string memory key = keys[i];
+            uint256 j = i;
+            while (j > 0 && _gtBytes(bytes(keys[j - 1]), bytes(key))) {
+                keys[j] = keys[j - 1];
+                --j;
+            }
+            keys[j] = key;
+        }
+        return keys;
+    }
+
+    function _gtBytes(bytes memory a, bytes memory b) private pure returns (bool) {
+        uint256 minLen = a.length < b.length ? a.length : b.length;
+        for (uint256 i; i < minLen; ++i) {
+            if (a[i] != b[i]) return uint8(a[i]) > uint8(b[i]);
+        }
+        return a.length > b.length;
+    }
+
+    function _jsonEscape(string memory s) private pure returns (string memory) {
+        bytes memory raw = bytes(s);
+        bytes memory out;
+        bytes16 hexChars = "0123456789abcdef";
+        for (uint256 i; i < raw.length; ++i) {
+            bytes1 c = raw[i];
+            if (c == '"') {
+                out = abi.encodePacked(out, '\\"');
+            } else if (c == "\\") {
+                out = abi.encodePacked(out, "\\\\");
+            } else if (c == 0x08) {
+                out = abi.encodePacked(out, "\\b");
+            } else if (c == 0x0c) {
+                out = abi.encodePacked(out, "\\f");
+            } else if (c == 0x0a) {
+                out = abi.encodePacked(out, "\\n");
+            } else if (c == 0x0d) {
+                out = abi.encodePacked(out, "\\r");
+            } else if (c == 0x09) {
+                out = abi.encodePacked(out, "\\t");
+            } else if (uint8(c) < 0x20) {
+                uint8 v = uint8(c);
+                out = abi.encodePacked(out, "\\u00", hexChars[v >> 4], hexChars[v & 0x0f]);
+            } else {
+                out = abi.encodePacked(out, c);
+            }
+        }
+        return string(out);
+    }
+
+    function _locateJsonToken(bytes memory raw, bytes memory path) private pure returns (uint256 pos) {
+        pos = _skipWs(raw, 0);
+        uint256 p = 0;
+        while (p < path.length) {
+            if (path[p] == ".") {
+                ++p;
+                uint256 start = p;
+                while (p < path.length && path[p] != "." && path[p] != "[") ++p;
+                pos = _findObjectKey(raw, pos, _slice(path, start, p));
+            } else if (path[p] == "[") {
+                ++p;
+                uint256 targetIdx;
+                while (p < path.length && path[p] != "]") {
+                    targetIdx = targetIdx * 10 + (uint8(path[p]) - 48);
+                    ++p;
+                }
+                require(p < path.length && path[p] == "]", "bad path");
+                ++p;
+                pos = _findArrayElement(raw, pos, targetIdx);
+            } else {
+                revert("bad path");
+            }
+        }
+        return _skipWs(raw, pos);
+    }
+
+    function _findObjectKey(bytes memory raw, uint256 pos, bytes memory targetKey) private pure returns (uint256) {
+        pos = _skipWs(raw, pos);
+        require(pos < raw.length && raw[pos] == "{", "expected json object");
+        pos = _skipWs(raw, pos + 1);
+        while (pos < raw.length && raw[pos] != "}") {
+            (uint256 kEnd, bytes memory keyBytes) = _readJsonStringBytes(raw, pos);
+            pos = _skipWs(raw, kEnd);
+            require(pos < raw.length && raw[pos] == ":", "expected colon");
+            pos = _skipWs(raw, pos + 1);
+            if (keccak256(keyBytes) == keccak256(targetKey)) {
+                return pos;
+            }
+            pos = _skipJsonValue(raw, pos);
+            pos = _skipWs(raw, pos);
+            if (pos < raw.length && raw[pos] == ",") {
+                pos = _skipWs(raw, pos + 1);
+            }
+        }
+        revert("missing json key");
+    }
+
+    function _findArrayElement(bytes memory raw, uint256 pos, uint256 targetIdx) private pure returns (uint256) {
+        pos = _skipWs(raw, pos);
+        require(pos < raw.length && raw[pos] == "[", "expected json array");
+        pos = _skipWs(raw, pos + 1);
+        for (uint256 i; i < targetIdx; ++i) {
+            pos = _skipJsonValue(raw, pos);
+            pos = _skipWs(raw, pos);
+            require(pos < raw.length && raw[pos] == ",", "missing array element");
+            pos = _skipWs(raw, pos + 1);
+        }
+        return pos;
+    }
+
+    function _readJsonStringBytes(bytes memory raw, uint256 pos) private pure returns (uint256 endPos, bytes memory unescaped) {
+        require(pos < raw.length && raw[pos] == '"', "expected json string");
+        ++pos;
+        uint256 start = pos;
+        while (pos < raw.length && raw[pos] != '"') {
+            if (raw[pos] == "\\") ++pos;
+            ++pos;
+        }
+        require(pos < raw.length && raw[pos] == '"', "unterminated string");
+        return (pos + 1, _slice(raw, start, pos));
+    }
+
+    function _skipJsonValue(bytes memory raw, uint256 pos) private pure returns (uint256) {
+        pos = _skipWs(raw, pos);
+        bytes1 c = raw[pos];
+        if (c == '"') {
+            (uint256 endPos,) = _readJsonStringBytes(raw, pos);
+            return endPos;
+        }
+        if (c == "{" || c == "[") {
+            uint256 depth = 1;
+            ++pos;
+            while (pos < raw.length && depth > 0) {
+                if (raw[pos] == '"') {
+                    (pos,) = _readJsonStringBytes(raw, pos);
+                    continue;
+                }
+                if (raw[pos] == "{" || raw[pos] == "[") ++depth;
+                else if (raw[pos] == "}" || raw[pos] == "]") --depth;
+                ++pos;
+            }
+            return pos;
+        }
+        while (
+            pos < raw.length && raw[pos] != "," && raw[pos] != "}" && raw[pos] != "]" && raw[pos] != " "
+                && raw[pos] != "\t" && raw[pos] != "\r" && raw[pos] != "\n"
+        ) {
+            ++pos;
+        }
+        return pos;
+    }
+
+    function _skipWs(bytes memory raw, uint256 pos) private pure returns (uint256) {
+        while (pos < raw.length && (raw[pos] == " " || raw[pos] == "\t" || raw[pos] == "\r" || raw[pos] == "\n")) {
+            ++pos;
+        }
+        return pos;
+    }
+
+    function _slice(bytes memory raw, uint256 start, uint256 end) private pure returns (bytes memory out) {
+        out = new bytes(end - start);
+        for (uint256 i; i < end - start; ++i) out[i] = raw[start + i];
     }
 
     function _eq(string memory a, string memory b) private pure returns (bool) {
@@ -254,7 +475,8 @@ contract EvidenceVaultRecordsTest is Test {
         vm.expectRevert("uint64 overflow");
         harness.parseUint64(overflowJson, ".issuedAt");
 
-        string memory quotedJson = '{"family":"1","signedAt":"1800005060","maxFee":"0","quotedHex":"0x7b"}';
+        string memory quotedJson =
+            '{"family":"1","signedAt":"1800005060","maxFee":"0","quotedHex":"0x7b","bytes32Form42":"0x000000000000000000000000000000000000000000000000000000000000002a"}';
         vm.expectRevert("string in integer field");
         harness.parseUint8(quotedJson, ".family");
 
@@ -264,8 +486,11 @@ contract EvidenceVaultRecordsTest is Test {
         vm.expectRevert("string in integer field");
         harness.parseUint256(quotedJson, ".maxFee");
 
-        vm.expectRevert();
+        vm.expectRevert("string in integer field");
         harness.parseUint256(quotedJson, ".quotedHex");
+
+        vm.expectRevert("string in integer field");
+        harness.parseUint256(quotedJson, ".bytes32Form42");
     }
 
     function testRefusesUndeclaredKeyOnSignedEnvelope() public {
@@ -281,6 +506,16 @@ contract EvidenceVaultRecordsTest is Test {
             '{"records":{"mandate":{"message":{"taskId":"0x01","family":1,"agent":"0x0000000000000000000000000000000000000001","humanRoleHash":"0x01","maxFee":0,"allowedFieldsCommit":"0x01","maxItems":1,"maxItemsPerHour":1,"countersignRequired":false,"recordCommitment":"0x01","issuedAt":1,"expiry":2,"bogus":9},"signature":"0x01"}}}';
         vm.expectRevert("undeclared or missing message key");
         harness.assertEnvelopeKeys(badMessage, ".records.mandate", _mandateKeys());
+
+        string memory extraRecordJson =
+            '{"records":{"mandate":{},"releaseRequest":{},"deliveryAck":{},"releaseReceipt":{},"actionRecord":{},"countersign":{},"releaseReceipt2":{}}}';
+        vm.expectRevert("undeclared or missing key");
+        harness.assertExactKeys(extraRecordJson, ".records", _countersignedRecordsKeys());
+
+        string memory badOpeningJson =
+            '{"openings":{"releaseRequest":{"requestedNames":["account_id"],"quoteFieldsSalt":"0x01","requestFieldsSalt":"0x02"}}}';
+        vm.expectRevert("undeclared or missing key");
+        harness.assertExactKeys(badOpeningJson, ".openings.releaseRequest", _requestOpeningKeys());
     }
 
     function testOrder1DigestAgreementAndLinks() public view {
@@ -406,25 +641,21 @@ contract EvidenceVaultRecordsTest is Test {
             "payee_account_ref"
         ];
         bytes32[] memory leaves = new bytes32[](9);
-        assertEq(vm.parseJsonKeys(inputs, ".invoice.line_items[0]").length, 3, "line_items[0] key count");
         for (uint8 i; i < 9; ++i) {
-            string memory val;
-            if (i == 4) {
-                val = string.concat(
-                    '[{"description":"',
-                    vm.parseJsonString(inputs, ".invoice.line_items[0].description"),
-                    '","quantity":',
-                    vm.toString(harness.parseUint256(inputs, ".invoice.line_items[0].quantity")),
-                    ',"unit_price":"',
-                    vm.parseJsonString(inputs, ".invoice.line_items[0].unit_price"),
-                    '"}]'
-                );
-            } else {
-                val = vm.parseJsonString(inputs, string.concat(".invoice.", names[i]));
-            }
+            string memory val = i == 4
+                ? harness.serializeLineItems(inputs, ".invoice.line_items")
+                : vm.parseJsonString(inputs, string.concat(".invoice.", names[i]));
             bytes32 salt = vm.parseJsonBytes32(inputs, string.concat(".fieldValueSalts.", names[i]));
             leaves[i] = R.fieldLeaf(mandate.taskId, i, names[i], salt, val);
         }
+        assertEq(
+            harness.serializeLineItems(
+                '{"items":[{"unit_price":"42.00","quantity":10,"description":"Cedar \\\"plank\\\" \\\\ A\\nB"},{"item":"Oak","quantity":2}]}',
+                ".items"
+            ),
+            '[{"description":"Cedar \\\"plank\\\" \\\\ A\\nB","quantity":10,"unit_price":"42.00"},{"item":"Oak","quantity":2}]',
+            "line_items escaping and multi-item serialization"
+        );
         bytes32 rec = R.recordCommitment(mandate.taskId, leaves);
         assertEq(rec, mandate.recordCommitment, "order-1 recordCommitment");
         assertEq(rec, ack.recordCommitment, "order-1 ack recordCommitment");
@@ -933,6 +1164,11 @@ contract EvidenceVaultRecordsTest is Test {
     }
 
     function _assertOrderEnvelopeKeys(string memory json) private view {
+        harness.assertExactKeys(json, ".records", _orderRecordsKeys());
+        harness.assertExactKeys(json, ".openings.mandate", _mandateOpeningKeys());
+        harness.assertExactKeys(json, ".openings.alpha", _quoteOpeningKeys());
+        harness.assertExactKeys(json, ".openings.beta", _quoteOpeningKeys());
+        harness.assertExactKeys(json, ".openings.result", _resultOpeningKeys());
         harness.assertEnvelopeKeys(json, ".records.mandate", _mandateKeys());
         harness.assertEnvelopeKeys(json, ".records.alpha", _quoteKeys());
         harness.assertEnvelopeKeys(json, ".records.beta", _quoteKeys());
@@ -944,12 +1180,71 @@ contract EvidenceVaultRecordsTest is Test {
     }
 
     function _assertCountersignedEnvelopeKeys(string memory json) private view {
+        harness.assertExactKeys(json, ".records", _countersignedRecordsKeys());
+        harness.assertExactKeys(json, ".openings.mandate", _mandateOpeningKeys());
+        harness.assertExactKeys(json, ".openings.releaseRequest", _requestOpeningKeys());
+        harness.assertExactKeys(json, ".openings.result", _resultOpeningKeys());
+        harness.assertExactKeys(json, ".openings.registerEntry", _registerOpeningKeys());
         harness.assertEnvelopeKeys(json, ".records.mandate", _mandateKeys());
         harness.assertEnvelopeKeys(json, ".records.releaseRequest", _requestKeys());
         harness.assertEnvelopeKeys(json, ".records.deliveryAck", _ackKeys());
         harness.assertEnvelopeKeys(json, ".records.releaseReceipt", _receiptKeys());
         harness.assertEnvelopeKeys(json, ".records.actionRecord", _actionKeys());
         harness.assertEnvelopeKeys(json, ".records.countersign", _countersignKeys());
+    }
+
+    function _orderRecordsKeys() private pure returns (string[] memory keys) {
+        keys = new string[](8);
+        keys[0] = "mandate";
+        keys[1] = "alpha";
+        keys[2] = "beta";
+        keys[3] = "acceptance";
+        keys[4] = "releaseRequest";
+        keys[5] = "deliveryAck";
+        keys[6] = "releaseReceipt";
+        keys[7] = "actionRecord";
+    }
+
+    function _countersignedRecordsKeys() private pure returns (string[] memory keys) {
+        keys = new string[](6);
+        keys[0] = "mandate";
+        keys[1] = "releaseRequest";
+        keys[2] = "deliveryAck";
+        keys[3] = "releaseReceipt";
+        keys[4] = "actionRecord";
+        keys[5] = "countersign";
+    }
+
+    function _mandateOpeningKeys() private pure returns (string[] memory keys) {
+        keys = new string[](2);
+        keys[0] = "allowedNames";
+        keys[1] = "mandatePolicySalt";
+    }
+
+    function _quoteOpeningKeys() private pure returns (string[] memory keys) {
+        keys = new string[](2);
+        keys[0] = "requiredNames";
+        keys[1] = "quoteFieldsSalt";
+    }
+
+    function _requestOpeningKeys() private pure returns (string[] memory keys) {
+        keys = new string[](2);
+        keys[0] = "requestedNames";
+        keys[1] = "quoteFieldsSalt";
+    }
+
+    function _resultOpeningKeys() private pure returns (string[] memory keys) {
+        keys = new string[](2);
+        keys[0] = "verdictCode";
+        keys[1] = "resultOutcomeSalt";
+    }
+
+    function _registerOpeningKeys() private pure returns (string[] memory keys) {
+        keys = new string[](4);
+        keys[0] = "name";
+        keys[1] = "role";
+        keys[2] = "status";
+        keys[3] = "asOfDate";
     }
 
     function _mandateKeys() private pure returns (string[] memory keys) {

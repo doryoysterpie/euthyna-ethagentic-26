@@ -88,7 +88,17 @@ export function assertValidRefusalReasonCode(reasonCode: number): asserts reason
   if (!isValidRefusalReasonCode(reasonCode)) throw new RangeError(`Invalid ReleaseRefusal reasonCode: ${reasonCode}`)
 }
 
-export const recordTypes = {
+function freezeRecordTypeMap<T extends Record<string, readonly { readonly type: string; readonly name: string }[]>>(
+  map: T,
+): T {
+  for (const params of Object.values(map)) {
+    for (const field of params) Object.freeze(field)
+    Object.freeze(params)
+  }
+  return Object.freeze(map)
+}
+
+export const recordTypes = freezeRecordTypeMap({
   Mandate: parseAbiParameters(
     'bytes32 taskId, uint8 family, address agent, bytes32 humanRoleHash, uint256 maxFee, bytes32 allowedFieldsCommit, uint32 maxItems, uint32 maxItemsPerHour, bool countersignRequired, bytes32 recordCommitment, uint64 issuedAt, uint64 expiry',
   ),
@@ -119,7 +129,7 @@ export const recordTypes = {
   ReleaseRefusal: parseAbiParameters(
     'bytes32 taskId, bytes32 releaseRequestHash, uint8 reasonCode, uint64 refusedAt',
   ),
-} as const
+} as const)
 
 export type RecordName = keyof typeof recordTypes
 type Messages = { [N in RecordName]: MessageDefinition<typeof recordTypes, N>['message'] }
@@ -174,8 +184,8 @@ const MAX_UINT256 = (1n << 256n) - 1n
 const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 
-export const expectedRecordKeysByFamily: Readonly<Record<FamilyCode, readonly string[]>> = {
-  [FAMILY_PURCHASING]: [
+export const expectedRecordKeysByFamily: Readonly<Record<FamilyCode, readonly string[]>> = Object.freeze({
+  [FAMILY_PURCHASING]: Object.freeze([
     'mandate',
     'alpha',
     'beta',
@@ -184,24 +194,24 @@ export const expectedRecordKeysByFamily: Readonly<Record<FamilyCode, readonly st
     'deliveryAck',
     'releaseReceipt',
     'actionRecord',
-  ],
-  [FAMILY_SCREENING]: [
+  ]),
+  [FAMILY_SCREENING]: Object.freeze([
     'mandate',
     'releaseRequest',
     'deliveryAck',
     'releaseReceipt',
     'actionRecord',
     'countersign',
-  ],
-  [FAMILY_REPORTING]: [
+  ]),
+  [FAMILY_REPORTING]: Object.freeze([
     'mandate',
     'releaseRequest',
     'deliveryAck',
     'releaseReceipt',
     'actionRecord',
     'countersign',
-  ],
-}
+  ]),
+})
 
 export function assertExactRecordKeys<N extends RecordName>(
   primaryType: N,
@@ -356,6 +366,13 @@ function hashRecord<N extends RecordName>(
   return hashTypedData<TypedData, string>({ domain, types: recordTypes, primaryType, message })
 }
 
+function sameTaskIdBytes(a: Hex, b: Hex): boolean {
+  if (!BYTES32_PATTERN.test(a) || !BYTES32_PATTERN.test(b)) {
+    throw new TypeError('Expected 32-byte hex taskId')
+  }
+  return a.toLowerCase() === b.toLowerCase()
+}
+
 function buildChecked<N extends RecordName>(
   domain: RecordDomain,
   primaryType: N,
@@ -365,13 +382,19 @@ function buildChecked<N extends RecordName>(
   assertRecordFieldValues(primaryType, message as unknown as Record<string, unknown>)
   const frozenDomain = Object.freeze({ ...domain }) as RecordDomain
   const frozenMessage = Object.freeze({ ...(message as unknown as Record<string, unknown>) }) as RecordMessage<N>
-  const types = Object.freeze({ [primaryType]: recordTypes[primaryType] }) as {
+  const frozenFields = Object.freeze(recordTypes[primaryType].map(f => Object.freeze({ ...f })))
+  const types = Object.freeze({ [primaryType]: frozenFields }) as unknown as {
     readonly [K in N]: (typeof recordTypes)[N]
   }
   const digest = hashRecord(frozenDomain, primaryType, frozenMessage as RecordMessage<NoInfer<N>>)
   return Object.freeze({ domain: frozenDomain, types, primaryType, message: frozenMessage, digest })
 }
 
+/**
+ * Checks Mandate invariants (valid family and family-scoped maxFee) and computes its EIP-712 digest.
+ * Checked builders validate record fields and Mandate constraints only; they do not verify ECDSA
+ * signatures (Stage 1 checks the Mandate signature against the manifest).
+ */
 export function buildMandate(domain: RecordDomain, message: Mandate): CheckedRecord<'Mandate'> {
   assertExactRecordKeys('Mandate', message as unknown as Record<string, unknown>)
   assertValidFamily(message.family)
@@ -379,6 +402,10 @@ export function buildMandate(domain: RecordDomain, message: Mandate): CheckedRec
   return buildChecked(domain, 'Mandate', message)
 }
 
+/**
+ * Checks a QuoteEnvelope against the Mandate message (family === 1 and byte-equal taskId).
+ * Does not check signatures; Stage 1 checks the Mandate signature against the manifest and the quote signer.
+ */
 export function buildQuoteEnvelope(
   domain: RecordDomain,
   mandate: Mandate,
@@ -390,12 +417,16 @@ export function buildQuoteEnvelope(
   if (mandate.family !== FAMILY_PURCHASING) {
     throw new RangeError(`QuoteEnvelope is only valid for family 1 (purchasing), got ${mandate.family}`)
   }
-  if (message.taskId !== mandate.taskId) {
+  if (!sameTaskIdBytes(message.taskId, mandate.taskId)) {
     throw new RangeError('QuoteEnvelope taskId does not match Mandate taskId')
   }
   return buildChecked(domain, 'QuoteEnvelope', message)
 }
 
+/**
+ * Checks an OrderAcceptance against the Mandate message (family === 1 and byte-equal taskId).
+ * Does not check signatures; Stage 1 checks the Mandate signature against the manifest and the agent signer.
+ */
 export function buildOrderAcceptance(
   domain: RecordDomain,
   mandate: Mandate,
@@ -407,7 +438,7 @@ export function buildOrderAcceptance(
   if (mandate.family !== FAMILY_PURCHASING) {
     throw new RangeError(`OrderAcceptance is only valid for family 1 (purchasing), got ${mandate.family}`)
   }
-  if (message.taskId !== mandate.taskId) {
+  if (!sameTaskIdBytes(message.taskId, mandate.taskId)) {
     throw new RangeError('OrderAcceptance taskId does not match Mandate taskId')
   }
   return buildChecked(domain, 'OrderAcceptance', message)
@@ -450,6 +481,11 @@ export function verifyReceiptChain(
   return Object.freeze(checked)
 }
 
+/**
+ * Checks an ActionRecord against the Mandate message (valid family, byte-equal taskId,
+ * family-scoped fee/recipient and artifactHash). Does not check signatures; Stage 1 checks
+ * the Mandate signature against the manifest and the ActionRecord signer.
+ */
 export function buildActionRecord(
   domain: RecordDomain,
   mandate: Mandate,
@@ -458,7 +494,7 @@ export function buildActionRecord(
   assertExactRecordKeys('Mandate', mandate as unknown as Record<string, unknown>)
   assertExactRecordKeys('ActionRecord', message as unknown as Record<string, unknown>)
   assertValidFamily(mandate.family)
-  if (message.taskId !== mandate.taskId) {
+  if (!sameTaskIdBytes(message.taskId, mandate.taskId)) {
     throw new RangeError('ActionRecord taskId does not match Mandate taskId')
   }
   assertActionFeeAndRecipientForFamily(mandate.family, message.invoicedFee, message.payoutRecipient)

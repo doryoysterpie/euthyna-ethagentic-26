@@ -297,6 +297,8 @@ library EvidenceVaultRecords {
         return _digest(domain, message);
     }
 
+    /// @dev Validates Mandate family (purchasing) and taskId equality against the Mandate message.
+    /// Does not check ECDSA signatures; Stage 1 / the contract checks the Mandate signature against the manifest.
     function buildQuoteEnvelope(bytes32 domain, MandateV2 memory mandate, QuoteEnvelopeV2 memory message)
         internal
         pure
@@ -308,6 +310,8 @@ library EvidenceVaultRecords {
         return _digest(domain, message);
     }
 
+    /// @dev Validates Mandate family (purchasing) and taskId equality against the Mandate message.
+    /// Does not check ECDSA signatures; Stage 1 / the contract checks the Mandate signature against the manifest.
     function buildOrderAcceptance(bytes32 domain, MandateV2 memory mandate, OrderAcceptanceV2 memory message)
         internal
         pure
@@ -331,6 +335,8 @@ library EvidenceVaultRecords {
         return _digest(domain, message);
     }
 
+    /// @dev Validates Mandate family, taskId equality, fee/recipient rules, and artifactHash against the Mandate message.
+    /// Does not check ECDSA signatures; Stage 1 / the contract checks the Mandate signature against the manifest.
     function buildActionRecord(bytes32 domain, MandateV2 memory mandate, ActionRecordV2 memory message)
         internal
         pure
