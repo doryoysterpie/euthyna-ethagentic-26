@@ -1,11 +1,11 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index 57a7761..b269768 100644
+index fbb73e9..a210466 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
-@@ -217,7 +217,7 @@ async function main(): Promise<number> {
-   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
-   // Every vault entry the run uses, the getters read back after the broadcast included, is resolved
-   // by its full signature here, before any container command or chain request (vaultInterface).
+@@ -218,7 +218,7 @@ async function main(): Promise<number> {
+   // Every vault entry the run uses, the getters read back after the broadcast included, must equal
+   // its pinned form in full (vaultInterface: types, tuple components, indexed flags, state
+   // mutability), checked here before any container command or chain request.
 -  const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
 +  const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
    const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));

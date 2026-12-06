@@ -1,13 +1,12 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 8a4627f..74c4485 100644
+index 9b316a1..f9e45df 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -224,7 +224,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
-   // The vault takes the bank and release authorities in its constructor and reverts on the zero
-   // address, but only after MockUSDC is deployed; every role is refused here, before the chain is read.
-   for (const role of ['bankAuthority', 'releaseAuthority', 'buyerAgent'] as const) {
--    if (BigInt(roles[role]) === 0n) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
-+    if (roles[role] === undefined) throw new ZeroAuthority(`deployLocal: ${role} is the zero address`);
-   }
-   const pub = createPublicClient({ transport: http(rpcUrl) });
-   const chainId = await pub.getChainId();
+@@ -142,7 +142,6 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+     } catch {
+       throw new InvalidDeployInput(message);
+     }
+-    if (a === ZERO) throw new InvalidDeployInput(message);
+     return a;
+   };
+   return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };

@@ -1,16 +1,16 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 8a4627f..997ffeb 100644
+index 9b316a1..f646f88 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -166,7 +166,6 @@ function deploymentFunctions(a: DeployArtifacts) {
+@@ -169,7 +169,6 @@ function deploymentFunctions(a: DeployArtifacts) {
    return {
-     mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
-     balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
--    decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
+     mint: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'mint')] as const,
+     balanceOf: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'balanceOf')] as const,
+-    decimals: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'decimals')] as const,
    };
  }
  
-@@ -194,7 +193,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+@@ -197,7 +196,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
      ),
      mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
      balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
@@ -18,7 +18,7 @@ index 8a4627f..997ffeb 100644
    };
  }
  
-@@ -256,13 +254,13 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -261,13 +259,13 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
      const { data: out } = await pub.call({ to: usdcAddress, data });
      if (out === undefined) throw new Error(`${functionName} returned nothing`);

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/pinned-abi.ts b/apps/services/src/chain/pinned-abi.ts
+index 77447e0..21db1ce 100644
+--- a/apps/services/src/chain/pinned-abi.ts
++++ b/apps/services/src/chain/pinned-abi.ts
+@@ -428,7 +428,7 @@ export function pinnedEntry<C extends Contract, K extends keyof (typeof PINNED)[
+   const want = PINNED[contract][key] as unknown as Abi[number];
+   const entry = want.type === 'constructor' ? 'its constructor' : signatureOf(want)!;
+   const matches = abi.filter((i) => i.type === want.type && (want.type === 'constructor' || signatureOf(i) === entry));
+-  if (matches.length !== 1 || canonical(matches[0]) !== canonical(want)) {
++  if (matches.length !== 1) {
+     throw new InvalidArtifact(`${contract}: the ABI cannot encode ${entry}`);
+   }
+   return PINNED[contract][key];

@@ -1,24 +1,24 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 8a4627f..528e7dd 100644
+index 9b316a1..4961f9d 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -164,7 +164,6 @@ function deploymentFunctions(a: DeployArtifacts) {
-   checkConstructor(a.usdc.abi, 'MockUSDC', []);
-   checkConstructor(a.vault.abi, 'SettlementVault', ['address', 'address', 'address']);
+@@ -167,7 +167,6 @@ function deploymentFunctions(a: DeployArtifacts) {
+   pinnedEntry(a.usdc.abi, 'MockUSDC', 'constructor');
+   pinnedEntry(a.vault.abi, 'SettlementVault', 'constructor');
    return {
--    mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
-     balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
-     decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
+-    mint: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'mint')] as const,
+     balanceOf: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'balanceOf')] as const,
+     decimals: [pinnedEntry(a.usdc.abi, 'MockUSDC', 'decimals')] as const,
    };
-@@ -192,7 +191,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+@@ -195,7 +194,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
      vaultDeploy: at('SettlementVault', 'its constructor', () =>
-       encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
+       encodeDeployData({ abi: [PINNED.SettlementVault.constructor], bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
      ),
 -    mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
      balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
      decimals: encodeFunctionData({ abi: fns.decimals }),
    };
-@@ -252,7 +250,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -257,7 +255,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    await checkDeployedCode(pub, usdcAddress, 'MockUSDC', artifacts.usdc);
    await deployed(tx.vaultDeploy, nonce + 1, vaultAddress);
    await checkDeployedCode(pub, vaultAddress, 'SettlementVault', artifacts.vault);

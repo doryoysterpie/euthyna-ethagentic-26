@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 8a4627f..08168e0 100644
+index 9b316a1..faa6a77 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
 @@ -60,7 +60,7 @@ export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC

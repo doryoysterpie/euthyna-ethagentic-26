@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index c1e6c93..3165064 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -361,7 +361,7 @@ export interface ReadBack {
+ /** Reads the settlement back from the chain: the stored evidence, the event and the token transfer. */
+ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
+   const { rpcUrl, manifest, bundle, txHash } = args;
+-  const vaultAbi = vaultInterface(args.vaultAbi);
++  const vaultAbi = args.vaultAbi;
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const orderId = envelopeOf(bundle).mandate.message.orderId;
+   const vault = { address: manifest.settlementVault, abi: vaultAbi } as const;

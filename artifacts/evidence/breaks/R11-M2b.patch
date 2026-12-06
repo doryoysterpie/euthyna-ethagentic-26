@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 9b316a1..4e981b3 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -138,7 +138,7 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+     const message = `deployLocal: ${name} is not a nonzero 20-byte address`;
+     let a: Address;
+     try {
+-      a = strictAddress((roles as Record<string, unknown>)[name], message);
++      a = getAddress(`0x${BigInt(String((roles as Record<string, unknown>)[name])).toString(16).padStart(40, '0')}`);
+     } catch {
+       throw new InvalidDeployInput(message);
+     }

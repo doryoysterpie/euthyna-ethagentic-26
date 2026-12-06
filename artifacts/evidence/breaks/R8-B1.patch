@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 559e3d1..661dcfc 100644
+index c1e6c93..1186760 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -134,8 +134,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
+@@ -133,8 +133,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
    let timer: NodeJS.Timeout | undefined;
    const check = (): void => {
      const left = deadline - monotonicMs();
