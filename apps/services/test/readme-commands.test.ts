@@ -45,12 +45,70 @@ test('the run script stops after a failed setup command', () => {
 });
 
 test('stack cleanup refuses a failed image listing', () => {
-  const cleanup = read(script).match(/^stop_stack\(\) \{[\s\S]*?^\}/m);
+  const cleanup = read(cleanupPath).match(/^stop_stack\(\) \{[\s\S]*?^\}/m);
   assert.ok(cleanup, 'missing cleanup function');
   const stub = 'docker() { if [[ "$1 $2" == "image ls" ]]; then echo "listing reached" >&2; return 7; fi; return 0; }';
   const result = spawnSync('bash', ['-c', [stub, cleanup[0], 'if stop_stack; then exit 0; else exit 1; fi'].join('\n')], { encoding: 'utf8' });
   assert.equal(result.stderr, 'listing reached\n');
   assert.equal(result.status, 1, 'failed image listing accepted');
+});
+
+const examples = Array.from(guide.matchAll(/^```bash\n([\s\S]*?)^```$/gm), m => m[1]!);
+const stack = examples.find(block => block.includes('run-order.ts order1'))!;
+const rotation = examples.find(block => block.includes('rm -rf docker/secrets'))!;
+const cleanupPath = 'apps/services/scripts/demo-cleanup.sh';
+
+function runExample(block: string, mode: string) {
+  const cwd = mkdtempSync(join(tmpdir(), 'guide-cleanup-'));
+  try {
+    mkdirSync(join(cwd, 'contracts'));
+    mkdirSync(join(cwd, '.deployments', 'previous'), { recursive: true });
+    writeFileSync(join(cwd, '.deployments/previous/manifest.json'), '{}');
+    mkdirSync(join(cwd, 'apps/services/scripts'), { recursive: true });
+    writeFileSync(join(cwd, cleanupPath), read(cleanupPath));
+    const stubs = `
+      pnpm() { :; }
+      forge() { :; }
+      node() { printf 'deployment\\n'; }
+      rm() { :; }
+      mktemp() { printf 'orders\\n'; }
+      docker() {
+        case "$1 $2" in
+          'compose up') [[ $MODE != failed-up ]] || return 19 ;;
+          'compose down')
+            if [[ $MODE == rotation && -z \${EUTHYNA_DEPLOYMENT_DIR:-} ]]; then echo 'rotation has no previous deployment' >&2; return 17; fi
+            printf '%s\\n' "$*" ;;
+          'image ls') printf 'tag-present\\n' ;;
+          'image rm') printf 'removed %s\\n' "$3" ;;
+        esac
+      }
+    `;
+    return spawnSync('/bin/bash', ['-c', stubs + '\n' + block], {
+      cwd, encoding: 'utf8', env: { PATH: '', MODE: mode, COMPOSE_PROJECT_NAME: 'guide-test', EUTHYNA_IMAGE: 'local-services:guide-test' },
+    });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test('rotation finds the previous deployment in a fresh shell', () => {
+  const r = runExample(rotation, 'rotation');
+  assert.equal(r.status, 0, 'rotation has no previous deployment');
+});
+
+test('a failed compose up tears down the stack', () => {
+  const r = runExample(stack, 'failed-up');
+  assert.equal(r.status, 19);
+  assert.ok(r.stdout.includes('compose down -v'), 'failed up left the stack running');
+});
+
+test('normal teardown removes the local image and its tag', () => {
+  for (const block of [stack, rotation]) {
+    const r = runExample(block, 'cleanup');
+    assert.equal(r.status, 0);
+    assert.ok(r.stdout.includes('compose down -v --rmi local'), 'teardown omitted local images');
+    assert.ok(r.stdout.includes('removed local-services:'), 'teardown left the tagged image');
+  }
 });
 
 test('every shell example runs the documented commands for both orders', () => {
@@ -60,6 +118,10 @@ test('every shell example runs the documented commands for both orders', () => {
   const log = join(cwd, 'commands');
   try {
     mkdirSync(join(cwd, 'contracts'));
+    mkdirSync(join(cwd, 'apps/services/scripts'), { recursive: true });
+    writeFileSync(join(cwd, cleanupPath), read(cleanupPath));
+    mkdirSync(join(cwd, '.deployments', 'previous'), { recursive: true });
+    writeFileSync(join(cwd, '.deployments/previous/manifest.json'), '{}');
     const evidence = join(cwd, 'apps/web/public/evidence');
     mkdirSync(evidence, { recursive: true });
     writeFileSync(join(evidence, 'rpc.json'), JSON.stringify(['https://rpc.test']));
@@ -75,12 +137,13 @@ test('every shell example runs the documented commands for both orders', () => {
     });
     const run = runGuide(0);
     assert.equal(run.status, 0, 'README command failed');
+    const teardown = ['compose rm -sfv', 'compose down -v --rmi local', 'image ls', 'image rm'];
     assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
       'nvm', 'pnpm install --frozen-lockfile', 'pnpm --filter @euthyna/shared build', 'build-verifier', 'anvil',
       'pnpm keys:generate', 'forge soldeer install', 'forge build', 'deploy', 'compose up --build -d --wait',
       'pnpm check:isolation', 'run order1', 'run order4', 'verify orders/order1-run/AuditBundle.json',
-      'verify orders/order4-run/AuditBundle.json', 'compose down -v', 'compose down', 'rotate', 'pnpm keys:generate',
-      'deploy', 'pnpm stack:up', 'compose down -v', 'verify apps/web/public/evidence/order1.json', 'verify apps/web/public/evidence/order4.json',
+      'verify orders/order4-run/AuditBundle.json', ...teardown, ...teardown, 'rotate', 'pnpm keys:generate',
+      'deploy', 'pnpm stack:up', ...teardown, 'verify apps/web/public/evidence/order1.json', 'verify apps/web/public/evidence/order4.json',
     ]);
     writeFileSync(log, '');
     assert.notEqual(runGuide(1).status, 0, 'failed deployment accepted');

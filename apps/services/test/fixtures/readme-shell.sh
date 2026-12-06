@@ -15,7 +15,9 @@ anvil() {
 }
 docker() {
   case "$*" in
-    'compose up --build -d --wait'|'compose down -v'|'compose down') record "$@" ;;
+    'compose up --build -d --wait'|'compose rm -sfv'|'compose down -v --rmi local') record "$@" ;;
+    "image ls -q --filter reference=$EUTHYNA_IMAGE") record image ls; printf '%s\n' present ;;
+    "image rm $EUTHYNA_IMAGE") record image rm ;;
     *) return 1 ;;
   esac
 }
