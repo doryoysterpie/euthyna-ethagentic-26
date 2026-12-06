@@ -90,7 +90,7 @@
     },
     {
       "case": "T3",
-      "status": "PASS",
+      "status": "PARTLY COVERED",
       "parts": [
         {
           "case": "T3",
@@ -131,7 +131,7 @@
         },
         {
           "case": "T4",
-          "part": "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction",
+          "part": "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery; transaction absence asserted by runner, not read from the chain",
           "ok": true
         }
       ],
@@ -640,6 +640,6 @@
       ]
     }
   ],
-  "serviceTotals": "tests 968, pass 968, fail 0",
-  "producingCommit": "3b4606e9a85ec810b37ac9b390e39d46923790a3"
+  "serviceTotals": "tests 1165, pass 1165, fail 0",
+  "producingCommit": "38a3485238b0dfacc1b9f624c916476769d9e96a"
 }
