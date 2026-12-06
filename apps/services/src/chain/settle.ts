@@ -387,12 +387,17 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
   }
   const e = events[0]?.args as unknown as ReadBack['event'];
   const t = transfers[0]?.args as unknown as { from: Address; to: Address; value: bigint };
+  // The addresses returned, which the order runner writes to settlement.json, are read by the one
+  // strict reader; the message is fixed and never quotes the value.
+  const payoutRecipient = strictAddress(e.payoutRecipient, 'the read-back payout recipient is not an address');
+  const from = strictAddress(t.from, 'the read-back transfer sender is not an address');
+  const to = strictAddress(t.to, 'the read-back transfer recipient is not an address');
   return {
     settled,
     anchoredEvidence,
     recomputedEvidence: evidenceOf(bundle),
-    event: e,
-    transfer: { token: manifest.mockUSDC, from: t.from, to: t.to, value: t.value },
+    event: { ...e, payoutRecipient },
+    transfer: { token: manifest.mockUSDC, from, to, value: t.value },
   };
 }
 
@@ -414,7 +419,19 @@ export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): Sett
   return { orderId: env.mandate.message.orderId, payout: m.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
 }
 
-/** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */
+/** True when both values are addresses the one strict reader accepts and they name the same address. */
+function sameAddress(a: unknown, b: unknown): boolean {
+  try {
+    return strictAddress(a, 'address') === strictAddress(b, 'address');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the
+ * receipt. Every address is read by the one strict reader first; one it refuses fails its check.
+ */
 export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
   const m = requireManifest(manifest, 'settlementChecks');
   return {
@@ -422,10 +439,10 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
     anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,
     eventEqualsRecomputed: facts.event.evidenceBundleHash === facts.recomputedEvidence,
     eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
-    eventPayout: isAddressEqual(facts.event.payoutRecipient, e.payout),
+    eventPayout: sameAddress(facts.event.payoutRecipient, e.payout),
     eventFee: facts.event.agreedFee === e.fee,
-    transferFromVault: isAddressEqual(facts.transfer.from, m.settlementVault),
-    transferToPayout: isAddressEqual(facts.transfer.to, e.payout),
+    transferFromVault: sameAddress(facts.transfer.from, m.settlementVault),
+    transferToPayout: sameAddress(facts.transfer.to, e.payout),
     transferFee: facts.transfer.value === e.fee,
   };
 }

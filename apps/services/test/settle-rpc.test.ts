@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { keccak256, type Hex } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, erc20Abi, keccak256, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
@@ -382,14 +382,14 @@ test('a chain whose latest block is past the mandate\'s expiry, which Settlement
 });
 
 /** A node holding one receipt at block 16; the block's hash is `hashes[i]` on its i-th read (the last one repeats). */
-function receiptNode(hashes: string[]) {
+function receiptNode(hashes: string[], logs: unknown[] = []) {
   let reads = 0;
   return node((method) => {
     if (method === 'eth_chainId') return hex(manifest.chainId);
     if (method === 'eth_getTransactionReceipt') {
       return {
         transactionHash: hashOf('c'), transactionIndex: '0x0', blockHash: hashes[0], blockNumber: hex(BLOCK), from: `0x${'1'.repeat(40)}`, to: manifest.settlementVault,
-        cumulativeGasUsed: '0x1', gasUsed: '0x1', contractAddress: null, logs: [], logsBloom: `0x${'0'.repeat(512)}`, status: '0x1', effectiveGasPrice: '0x1', type: '0x2',
+        cumulativeGasUsed: '0x1', gasUsed: '0x1', contractAddress: null, logs, logsBloom: `0x${'0'.repeat(512)}`, status: '0x1', effectiveGasPrice: '0x1', type: '0x2',
       };
     }
     if (method === 'eth_getBlockByNumber') return block(hashes[Math.min(reads++, hashes.length - 1)]!);
@@ -406,6 +406,38 @@ test('the read-back reads both getters at the receipt block, never at latest', a
     assert.deepEqual(tags, [hex(BLOCK), hex(BLOCK)]);
   } finally {
     n.server.close();
+  }
+});
+
+// readBack returns the event's payout recipient and the transfer's from and to only as the one strict
+// reader reads them: a log naming the zero address in any of the three is refused with a fixed message.
+test('the read-back refuses a zero payout recipient, transfer sender or transfer recipient, and returns valid ones', async () => {
+  const payout = manifest.providers.beta.payoutRecipient;
+  const zero = `0x${'0'.repeat(40)}` as Hex;
+  const orderId = parseSigned('Mandate', bundle.records.mandate).message.orderId;
+  const logsFor = (a: { payout: Hex; from: Hex; to: Hex }) => {
+    const base = { blockHash: hashOf('a'), blockNumber: hex(BLOCK), transactionHash: hashOf('c'), transactionIndex: '0x0', removed: false };
+    return [
+      { ...base, logIndex: '0x0', address: manifest.settlementVault, topics: encodeEventTopics({ abi: vaultAbi, eventName: 'OrderSettled', args: { orderId } } as never),
+        data: encodeAbiParameters([{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }], [hashOf('e') as Hex, a.payout, 4_000_000n]) },
+      { ...base, logIndex: '0x1', address: manifest.mockUSDC, topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: a.from, to: a.to } }),
+        data: encodeAbiParameters([{ type: 'uint256' }], [4_000_000n]) },
+    ];
+  };
+  const good = { payout, from: manifest.settlementVault, to: payout };
+  const run = async (logs: unknown[]) => {
+    const n = await receiptNode([hashOf('a')], logs);
+    try {
+      return await readBack({ rpcUrl: n.url, manifest, vaultAbi, bundle, txHash: hashOf('c') as Hex });
+    } finally {
+      n.server.close();
+    }
+  };
+  const r = await run(logsFor(good));
+  assert.equal(r.event.payoutRecipient, payout);
+  assert.deepEqual([r.transfer.from, r.transfer.to], [manifest.settlementVault, payout]);
+  for (const [what, bad] of [['payout recipient', { ...good, payout: zero }], ['transfer sender', { ...good, from: zero }], ['transfer recipient', { ...good, to: zero }]] as const) {
+    await assert.rejects(run(logsFor(bad)), (err: unknown) => err instanceof Error && err.message === `the read-back ${what} is not an address`, what);
   }
 });
 

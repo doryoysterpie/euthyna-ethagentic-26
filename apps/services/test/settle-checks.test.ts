@@ -101,6 +101,20 @@ test('an event and a transfer for another amount fail eventFee and transferFee',
   assert.deepEqual(failing(facts({ event: { agreedFee: 1n }, transfer: { value: 1n } })), ['eventFee', 'transferFee']);
 });
 
+// Each address fact and the expected payout are read by the one strict reader before they are
+// compared: a bad mixed-case checksum, zero or a value that is not an address fails its check, and the
+// error never quotes it; any single case of the right address passes.
+test('a read-back address in a malformed form fails its check, and in any single case passes', () => {
+  const flip = (a: string) => { const i = [...a].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch)); return (a.slice(0, i) + (a[i] === a[i]!.toLowerCase() ? a[i]!.toUpperCase() : a[i]!.toLowerCase()) + a.slice(i + 1)) as Hex; };
+  const upper = (a: string) => `0x${a.slice(2).toUpperCase()}` as Hex;
+  for (const [form, make] of [['bad checksum', flip], ['zero', () => `0x${'0'.repeat(40)}` as Hex], ['marker', () => 'READBACK-MARKER' as Hex]] as const) {
+    assert.deepEqual(failing(facts({ event: { payoutRecipient: make(e.payout) } })), ['eventPayout'], `event payout as ${form}`);
+    assert.deepEqual(failing(facts({ transfer: { to: make(e.payout) } })), ['transferToPayout'], `transfer to as ${form}`);
+    assert.deepEqual(failing(facts({ transfer: { from: make(vault) } })), ['transferFromVault'], `transfer from as ${form}`);
+  }
+  assert.deepEqual(failing(facts({ event: { payoutRecipient: upper(e.payout) }, transfer: { to: upper(e.payout), from: upper(vault) } })), []);
+});
+
 test('a transfer from another address fails transferFromVault', () => {
   assert.deepEqual(failing(facts({ transfer: { from: addr() } })), ['transferFromVault']);
 });
