@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index 27eea15..f5c47ce 100644
+index ad12994..aa86e53 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
-@@ -51,7 +51,6 @@ export function loadPinned(path: string): Pinned {
+@@ -43,7 +43,6 @@ export function loadPinned(path: string): Pinned {
    // so the zero address, which no key controls, is refused for each one.
    const authority = (v: unknown): Address => {
      const a = strictAddress(v, PINNED_INVALID);

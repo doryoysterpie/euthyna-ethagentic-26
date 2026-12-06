@@ -1,0 +1,31 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index cce6be6..3519e23 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -199,7 +199,7 @@ export async function waitForChainTime(
+  * InvalidArtifact before the chain is read, and no lookup after the broadcast can resolve to it.
+  */
+ export function vaultInterface(abi: unknown): Abi {
+-  return pinnedAbi(abi, 'SettlementVault') as unknown as Abi;
++  return [...pinnedAbi(abi, 'SettlementVault'), ...(abi as Abi).filter((i) => i.type === 'error')] as unknown as Abi;
+ }
+ 
+ /** A settle input that is malformed: the message names the input, never its value. */
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5..54a9e13 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -825,11 +825,11 @@ export function checkArtifactAbi(abi: unknown, contract: PinnedContract): void {
+     throw new Error(`${contract}: the artifact ABI differs from the pinned ABI`)
+   }
+   if (!Array.isArray(abi)) return fail()
+-  const want = PINNED_ABI[contract].map(canonicalAbiEntry).sort()
++  const want = PINNED_ABI[contract].filter((e) => e.type !== 'error').map(canonicalAbiEntry).sort()
+   const got: string[] = []
+   for (const entry of abi as unknown[]) {
+     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return fail()
+-    got.push(canonicalAbiEntry(entry))
++    if ((entry as { type?: string }).type !== 'error') got.push(canonicalAbiEntry(entry))
+   }
+   got.sort()
+   if (got.length !== want.length || got.some((g, i) => g !== want[i])) fail()

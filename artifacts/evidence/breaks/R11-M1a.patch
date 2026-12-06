@@ -1,13 +1,18 @@
-diff --git a/apps/services/src/chain/pinned-abi.ts b/apps/services/src/chain/pinned-abi.ts
-index 77447e0..21db1ce 100644
---- a/apps/services/src/chain/pinned-abi.ts
-+++ b/apps/services/src/chain/pinned-abi.ts
-@@ -428,7 +428,7 @@ export function pinnedEntry<C extends Contract, K extends keyof (typeof PINNED)[
-   const want = PINNED[contract][key] as unknown as Abi[number];
-   const entry = want.type === 'constructor' ? 'its constructor' : signatureOf(want)!;
-   const matches = abi.filter((i) => i.type === want.type && (want.type === 'constructor' || signatureOf(i) === entry));
--  if (matches.length !== 1 || canonical(matches[0]) !== canonical(want)) {
-+  if (matches.length !== 1) {
-     throw new InvalidArtifact(`${contract}: the ABI cannot encode ${entry}`);
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5..743454e 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -825,11 +825,11 @@ export function checkArtifactAbi(abi: unknown, contract: PinnedContract): void {
+     throw new Error(`${contract}: the artifact ABI differs from the pinned ABI`)
    }
-   return PINNED[contract][key];
+   if (!Array.isArray(abi)) return fail()
+-  const want = PINNED_ABI[contract].map(canonicalAbiEntry).sort()
++  const want = PINNED_ABI[contract].map((e) => JSON.stringify([e.type, (e as { name?: string }).name])).sort()
+   const got: string[] = []
+   for (const entry of abi as unknown[]) {
+     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return fail()
+-    got.push(canonicalAbiEntry(entry))
++    got.push(JSON.stringify([(entry as { type?: string }).type, (entry as { name?: string }).name]))
+   }
+   got.sort()
+   if (got.length !== want.length || got.some((g, i) => g !== want[i])) fail()

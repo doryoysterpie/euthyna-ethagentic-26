@@ -7,8 +7,10 @@
 // It refuses to start unless tracked files are unchanged and the code is the code at the head the
 // index names (only artifacts/evidence/breaks and this script may differ). Commands run from the index's `cwd`, with
 // the PATH of the caller: node, and anvil for the deployment tests. A patch that touches
-// packages/verifier is followed, after it is applied and after it is reversed, by a rebuild of the
-// verifier (npx tsc -p tsconfig.json there). Each line printed is: id, exit status, tests, failures,
+// packages/shared is followed, after it is applied and after it is reversed, by a rebuild of the
+// shared package (npx tsc -p tsconfig.json there), which the services import from its dist; a patch
+// that touches packages/shared or packages/verifier is followed by a rebuild of the verifier, which
+// copies the shared sources first (node scripts/prepare-shared.mjs, then npx tsc -p tsconfig.json). Each line printed is: id, exit status, tests, failures,
 // CAUGHT or NOT CAUGHT, and the command, quoted for a POSIX shell. The exit status is 0 only when
 // every break applied, was caught and reversed. An id not in the index, or a selection of no break,
 // exits 1 before anything is applied.
@@ -46,9 +48,14 @@ if (git('diff', '--quiet', index.head, 'HEAD', '--', '.', ':(exclude)artifacts/e
   process.exit(2);
 }
 
-const rebuildVerifier = () => {
-  const r = spawnSync('npx', ['tsc', '-p', 'tsconfig.json'], { cwd: join(root, 'packages', 'verifier'), encoding: 'utf8' });
-  if (r.status !== 0) throw new Error('the verifier rebuild failed');
+const run = (cmd: string, args: string[], cwd: string, what: string) => {
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`the ${what} rebuild failed`);
+};
+const rebuild = (shared: boolean) => {
+  if (shared) run('npx', ['tsc', '-p', 'tsconfig.json'], join(root, 'packages', 'shared'), 'shared');
+  run('node', ['scripts/prepare-shared.mjs'], join(root, 'packages', 'verifier'), 'verifier');
+  run('npx', ['tsc', '-p', 'tsconfig.json'], join(root, 'packages', 'verifier'), 'verifier');
 };
 
 let ok = true;
@@ -61,10 +68,11 @@ for (const b of selected) {
     ok = false;
     continue;
   }
-  const verifier = b.files.some((f) => f.startsWith('packages/verifier/'));
+  const shared = b.files.some((f) => f.startsWith('packages/shared/'));
+  const verifier = shared || b.files.some((f) => f.startsWith('packages/verifier/'));
   let line: string;
   try {
-    if (verifier) rebuildVerifier();
+    if (verifier) rebuild(shared);
     const r = spawnSync(b.cmd[0]!, b.cmd.slice(1), { cwd: join(root, index.cwd), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const out = `${r.stdout}${r.stderr}`;
     const node = { tests: /^ℹ tests (\d+)$/m.exec(out)?.[1], fail: /^ℹ fail (\d+)$/m.exec(out)?.[1] };
@@ -79,7 +87,7 @@ for (const b of selected) {
       console.error(`apply-breaks: ${b.id} could not be reversed`);
       process.exit(2);
     }
-    if (verifier) rebuildVerifier();
+    if (verifier) rebuild(shared);
   }
   console.log(line);
 }

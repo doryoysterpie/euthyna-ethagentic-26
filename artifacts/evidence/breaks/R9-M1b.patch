@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 9b316a1..4961f9d 100644
+index 21c6b13..64ae5e7 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
 @@ -167,7 +167,6 @@ function deploymentFunctions(a: DeployArtifacts) {
@@ -18,7 +18,7 @@ index 9b316a1..4961f9d 100644
      balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
      decimals: encodeFunctionData({ abi: fns.decimals }),
    };
-@@ -257,7 +255,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -259,7 +257,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    await checkDeployedCode(pub, usdcAddress, 'MockUSDC', artifacts.usdc);
    await deployed(tx.vaultDeploy, nonce + 1, vaultAddress);
    await checkDeployedCode(pub, vaultAddress, 'SettlementVault', artifacts.vault);

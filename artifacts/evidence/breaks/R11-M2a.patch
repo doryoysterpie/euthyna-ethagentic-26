@@ -1,13 +1,13 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 9b316a1..3285ffd 100644
+index 21c6b13..ad972d0 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -229,8 +229,6 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -229,7 +229,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    // vault would revert on a zero authority only after MockUSDC is deployed, and the manifest would
    // refuse a malformed role only after all three transactions were sent. Each message names the
    // input and never quotes it.
 -  const valid = checkDeployInputs(rpcUrl, outDir, roles);
--  roles = valid.roles;
-   const pub = createPublicClient({ transport: http(rpcUrl) });
-   const chainId = await pub.getChainId();
-   const account = localDevAccount(chainId);
++  const valid = { roles: roles as LocalDeployRoles };
+   roles = valid.roles;
+   // Both artifacts are loaded and compared with the pinned ABIs before the chain is read, so an ABI
+   // difference makes no RPC request at all.

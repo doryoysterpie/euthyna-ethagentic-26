@@ -1,8 +1,8 @@
 diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
-index b6d92f1..363531c 100644
+index dcc4e10..5658f6b 100644
 --- a/packages/verifier/src/input.ts
 +++ b/packages/verifier/src/input.ts
-@@ -57,7 +57,7 @@ function integer(value: unknown, path: string): bigint {
+@@ -63,7 +63,7 @@ function integer(value: unknown, path: string): bigint {
  // services' record parser also reads: a uint64 is a time, 0..2^63 - 1.
  function uint(value: unknown, type: BoundedUint, path: string): bigint {
    const n = integer(value, path)

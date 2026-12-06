@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 9b316a1..22dcc6d 100644
+index 21c6b13..d61753c 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
 @@ -135,7 +135,7 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno

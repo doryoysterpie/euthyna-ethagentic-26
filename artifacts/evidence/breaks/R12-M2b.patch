@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index dcc4e10..898954e 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -52,7 +52,7 @@ function address(value: unknown, path: string): Address {
+ // (packages/shared/src/address.ts): single case or a valid EIP-55 checksum, and never zero, in every
+ // slot, the token, the vault and both providers' payouts included. The message names the slot only.
+ function manifestAddress(value: unknown, path: string): Address {
+-  return strictAddress(value, path + ': expected address')
++  return address(value, path)
+ }
+ function integer(value: unknown, path: string): bigint {
+   if (typeof value !== 'bigint' && !(typeof value === 'string' && /^(0|[1-9]\d*)$/.test(value)))
