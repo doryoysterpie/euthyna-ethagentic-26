@@ -23,6 +23,8 @@ const D1 = `0x${'d1'.repeat(32)}`;
 const ack = (n: number) => signedRecordJson('DeliveryAck', 'deliveryAck', { ackedAt: BigInt(n) }, KEY);
 const result = (n: number) => signedRecordJson('VerificationResult', 'result', { completedAt: BigInt(n) }, KEY);
 const fieldsJson = JSON.stringify({ quoteHash: D1, fields: [] });
+const quoteRecord = (n: number) => signedRecordJson('QuoteEnvelope', 'alpha', { quotedAt: BigInt(n), quoteExpiry: BigInt(n + 600) }, KEY);
+const quoteOpening = (n: number) => JSON.stringify({ requiredFields: ['vendor_id'], quoteFieldsSalt: `0x${n.toString(16).padStart(64, '0')}` });
 const opening = (n: number) => JSON.stringify({ verdictCode: 1, resultOutcomeSalt: `0x${n.toString(16).padStart(64, '0')}` });
 
 function store() {
@@ -99,9 +101,10 @@ test('the quote policy is replaced at runtime and read back', () => {
 test('a new delivery returns the complete stored record', () => {
   const db = store();
   try {
-    const fresh = { orderId: 'order', fieldsJson: '[]', ackJson: '{}' };
-    const result = findOrCreateDelivery(db, 'delivery', () => fresh);
-    assert.deepEqual(result.delivery, { deliveryId: 'delivery', ...fresh }, 'incomplete delivery record');
+    const fresh = { orderId: '0x01', fieldsJson, ackJson: ack(1) };
+    const { deliveryId, orderId, fieldsJson: storedFields, ackJson } = findOrCreateDelivery(db, '0xd1', () => fresh).delivery;
+    assert.deepEqual({ deliveryId, orderId, fieldsJson: storedFields, ackJson }, { deliveryId: '0xd1', ...fresh }, 'incomplete delivery record');
+    assert.deepEqual(readDelivery(db, '0xd1')?.ackJson, fresh.ackJson, 'the stored acknowledgement differs');
   } finally {
     db.close();
   }
@@ -110,11 +113,12 @@ test('a new delivery returns the complete stored record', () => {
 test('a quote digest returns its first stored record and opening', () => {
   const db = store();
   try {
-    const quote = { quoteHash: 'quote', orderId: 'order', quoteJson: 'first', openingJson: 'opening' };
+    const quote = { quoteHash: D1, orderId: '0x01', quoteJson: quoteRecord(1), openingJson: quoteOpening(1) };
     assert.equal(readQuote(db, quote.quoteHash), undefined, 'unknown quote returned a record');
     saveQuote(db, quote);
-    saveQuote(db, { ...quote, quoteJson: 'second', openingJson: 'other' });
-    assert.deepEqual(readQuote(db, quote.quoteHash), quote, 'stored quote or opening changed');
+    saveQuote(db, { ...quote, quoteJson: quoteRecord(2), openingJson: quoteOpening(2) });
+    const { quoteHash, orderId, quoteJson, openingJson } = readQuote(db, quote.quoteHash)!;
+    assert.deepEqual({ quoteHash, orderId, quoteJson, openingJson }, quote, 'stored quote or opening changed');
   } finally {
     db.close();
   }
