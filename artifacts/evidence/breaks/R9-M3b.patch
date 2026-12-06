@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
+index b5ad41c..112accc 100644
+--- a/apps/services/src/vault/bankctl.ts
++++ b/apps/services/src/vault/bankctl.ts
+@@ -28,7 +28,7 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'
+ function stdinJson(): unknown {
+   const text = readFileSync(0, 'utf8');
+   try {
+-    return parseStrictJson(text);
++    return JSON.parse(text);
+   } catch (err) {
+     if (err instanceof StrictJsonError && err.kind !== 'malformed') throw err;
+     throw new Error('the input is not JSON');

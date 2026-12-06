@@ -1,8 +1,8 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index d3c6096..cb43f93 100644
+index 5aecec9..0031cf0 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
-@@ -217,11 +217,11 @@ async function main(): Promise<number> {
+@@ -218,11 +218,11 @@ async function main(): Promise<number> {
    const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
    const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
    const key = await at('relayer key', () => relayerKey(manifest.chainId));
@@ -16,7 +16,7 @@ index d3c6096..cb43f93 100644
    }
  }
  
-@@ -244,7 +244,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
+@@ -245,7 +245,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
      return id as Hex;
    });
    const dir = join(resolve(values.out), `${name}-${orderId}`);

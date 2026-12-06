@@ -1,0 +1,21 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index a2adfdb..937865c 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -150,7 +150,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+     vaultDeploy: at('SettlementVault', 'its constructor', () =>
+       encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
+     ),
+-    mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
+     balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
+     decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+   };
+@@ -205,7 +204,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+   await checkDeployedCode(pub, usdcAddress, 'MockUSDC', artifacts.usdc);
+   await deployed(tx.vaultDeploy, nonce + 1, vaultAddress);
+   await checkDeployedCode(pub, vaultAddress, 'SettlementVault', artifacts.vault);
+-  await mined(await wallet.sendTransaction({ to: usdcAddress, data: tx.mint, nonce: nonce + 2 }));
++  await mined(await wallet.sendTransaction({ to: usdcAddress, data: encodeFunctionData({ abi: artifacts.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] }), nonce: nonce + 2 }));
+   const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
+     const { data: out } = await pub.call({ to: usdcAddress, data });
+     if (out === undefined) throw new Error(`${functionName} returned nothing`);

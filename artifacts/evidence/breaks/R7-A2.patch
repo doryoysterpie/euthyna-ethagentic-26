@@ -1,13 +1,12 @@
 diff --git a/apps/services/scripts/deploy-local.ts b/apps/services/scripts/deploy-local.ts
-index 188ca5f..215fd85 100644
+index 3296d54..2a725a8 100644
 --- a/apps/services/scripts/deploy-local.ts
 +++ b/apps/services/scripts/deploy-local.ts
-@@ -52,8 +52,6 @@ function fail(step: string, err: unknown): never {
+@@ -53,7 +53,6 @@ function fail(step: string, err: unknown): never {
  }
  
  try {
--  loadArtifact(values['contracts-out'], 'MockUSDC');
--  loadArtifact(values['contracts-out'], 'SettlementVault');
+-  loadDeployArtifacts(values['contracts-out']);
  } catch (err) {
    fail('reading the contract artifacts in --contracts-out', err);
  }

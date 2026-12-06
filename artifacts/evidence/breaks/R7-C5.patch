@@ -1,13 +1,21 @@
-diff --git a/apps/services/src/vault/status.ts b/apps/services/src/vault/status.ts
-index c5253e2..fd8794c 100644
---- a/apps/services/src/vault/status.ts
-+++ b/apps/services/src/vault/status.ts
-@@ -37,7 +37,7 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
+diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
+index 88950a2..8c28ede 100644
+--- a/apps/services/src/vault/reservations.ts
++++ b/apps/services/src/vault/reservations.ts
+@@ -1,6 +1,6 @@
+ import type { DatabaseSync } from 'node:sqlite';
+ import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
+-import { signedToWire, type Signed } from '../records/wire.ts';
++import { parseSigned, signedToWire, type Signed } from '../records/wire.ts';
+ import { readStatement, StoredRecordError, storedJson, storedSigned, writeTransaction } from '../store.ts';
  
-   const row = readReservation(deps.db, orderId);
-   if (row === undefined || row.state !== 'DELIVERED' || row.receiptJson === null) return json(404, { code: 'NO_RECEIPT' });
--  const receipt = storedSigned('ReleaseReceipt', row.receiptJson);
-+  const receipt = parseSigned('ReleaseReceipt', JSON.parse(row.receiptJson));
-   const r = result.message;
-   if (!signedBy(deps.domain, 'VerificationResult', result, row.providerSigner)) return json(401, { code: 'BAD_SIGNATURE' });
-   if (r.orderId !== orderId || r.releaseReceiptHash !== digestOf(deps.domain, 'ReleaseReceipt', receipt.message)) {
+ // One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
+@@ -86,7 +86,7 @@ function toRow(raw: RawRow): ReservationRow {
+     authorizedAt: raw.authorized_at,
+     state: delivered ? 'DELIVERED' : 'RESERVED',
+     ack: raw.ack_json === null ? null : storedSigned('DeliveryAck', raw.ack_json),
+-    receipt: raw.receipt_json === null ? null : storedSigned('ReleaseReceipt', raw.receipt_json),
++    receipt: raw.receipt_json === null ? null : parseSigned('ReleaseReceipt', JSON.parse(raw.receipt_json)),
+   };
+ }
+ 

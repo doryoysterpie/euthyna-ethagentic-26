@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 2054aad..0ee2cb5 100644
+index a2adfdb..4af7f29 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -52,7 +52,7 @@ export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC
+@@ -56,7 +56,7 @@ export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC
    const bytecode = raw.bytecode?.object;
    const deployed = raw.deployedBytecode?.object;
    if (typeof bytecode !== 'string' || !HEX_CODE.test(bytecode)) throw new InvalidArtifact(`${name}: the artifact holds no creation bytecode`);

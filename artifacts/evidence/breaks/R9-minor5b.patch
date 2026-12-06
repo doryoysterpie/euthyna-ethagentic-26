@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 8c156a0..e19a9c2 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -34,7 +34,7 @@ export interface StoredFields {
+ function parseStoredFields(v: unknown): StoredFields {
+   if (!exactly(v, ['quoteHash', 'fields']) || typeof v.quoteHash !== 'string' || !BYTES32.test(v.quoteHash)) throw new StoredRecordError();
+   try {
+-    return { quoteHash: v.quoteHash as Hex, fields: parseFields(v.fields) };
++    return { quoteHash: v.quoteHash as Hex, fields: v.fields as DeliveredField[] };
+   } catch {
+     throw new StoredRecordError();
+   }

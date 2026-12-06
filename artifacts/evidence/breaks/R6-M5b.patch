@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index 0a3614f..a67a067 100644
+index 47748ea..3640252 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
-@@ -80,7 +80,7 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor
+@@ -82,7 +82,7 @@ export function parseMessage<N extends RecordName>(name: N, raw: unknown): Recor
    const obj = raw as Record<string, unknown>;
    const fields = fieldsOf(name);
    // An unknown key's name comes from the input, so the message names only the record type.

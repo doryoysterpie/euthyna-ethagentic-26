@@ -1,5 +1,5 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index d3c6096..8a68ce5 100644
+index 5aecec9..a12b843 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
 @@ -81,7 +81,7 @@ try {

@@ -1,13 +1,13 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 37b643c..f777517 100644
+index 736852d..d0e0f34 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -225,7 +225,7 @@ export async function settle(args: {
-   // is signed, with nothing awaited between them. The hash is then reported, and the final deadline
+@@ -231,7 +231,7 @@ export async function settle(args: {
    // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
    const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
--  const deadline = monotonicMs() + timeoutMs;
-+  const deadline = monotonicMs() + timeoutMs - 300;
+   const deadlineStart = monotonicMs();
+-  const deadline = deadlineStart + timeoutMs;
++  const deadline = deadlineStart + timeoutMs - 300;
+   args.onDeadlineStart?.(deadlineStart);
    const notReady = `the settlement was not ready to send within ${timeoutMs} ms`;
    const stop = new AbortController();
-   let serializedTransaction: Hex;

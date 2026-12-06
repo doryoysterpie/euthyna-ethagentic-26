@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index 92a3a13..281f008 100644
+index 38e4bc3..627087f 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
-@@ -184,10 +184,6 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
+@@ -185,10 +185,6 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
    // Every time the body carries must be one the vault can read and store.
    checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
    checkStorableTime(mandate.message.expiry, 'mandate.expiry');

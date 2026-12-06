@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/outbound.ts b/apps/services/src/vault/outbound.ts
+index 25229c2..d22e6a1 100644
+--- a/apps/services/src/vault/outbound.ts
++++ b/apps/services/src/vault/outbound.ts
+@@ -108,7 +108,7 @@ export const connectionPerSend = ((input: string | URL | Request, init: RequestI
+ export function createOutboundClient(
+   db: DatabaseSync,
+   clock: Clock,
+-  fetchImpl: typeof fetch = connectionPerSend,
++  fetchImpl: typeof fetch = fetch,
+   { timeoutMs = 10_000 }: OutboundClientOptions = {},
+ ): OutboundClient {
+   const insert = db.prepare(

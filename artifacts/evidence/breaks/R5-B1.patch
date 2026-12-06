@@ -1,17 +1,18 @@
 diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
-index aaf667e..ec259b8 100644
+index b5ad41c..91a226b 100644
 --- a/apps/services/src/vault/bankctl.ts
 +++ b/apps/services/src/vault/bankctl.ts
-@@ -22,11 +22,7 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'
- /** Standard input read as JSON; the parser's own message, which quotes the input, is never printed. */
+@@ -27,12 +27,7 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'
+  */
  function stdinJson(): unknown {
    const text = readFileSync(0, 'utf8');
 -  try {
--    return JSON.parse(text);
--  } catch {
+-    return parseStrictJson(text);
+-  } catch (err) {
+-    if (err instanceof StrictJsonError && err.kind !== 'malformed') throw err;
 -    throw new Error('the input is not JSON');
 -  }
-+  return JSON.parse(text);
++  return parseStrictJson(text);
  }
  
  function main(command: string | undefined): void {

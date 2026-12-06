@@ -1,8 +1,8 @@
-diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
-index 74646e7..5df9e2b 100644
---- a/apps/services/src/provider/service.ts
-+++ b/apps/services/src/provider/service.ts
-@@ -101,9 +101,6 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
+diff --git a/apps/services/src/provider/parsers.ts b/apps/services/src/provider/parsers.ts
+index 7127b8c..d07c6db 100644
+--- a/apps/services/src/provider/parsers.ts
++++ b/apps/services/src/provider/parsers.ts
+@@ -39,9 +39,6 @@ export function parseQuotePolicy(raw: unknown, now?: bigint): QuotePolicy {
      throw new Error('policy.quoteTtlSeconds must be a positive safe integer');
    }
    if (now !== undefined && !withinSeconds(now)) throw new Error('policy clock must be within the supported range');

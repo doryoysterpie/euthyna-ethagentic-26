@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 8c156a0..07d8c82 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -237,7 +237,7 @@ export function readQuotePolicy<T = QuotePolicyText>(db: DatabaseSync): T | unde
+  * no restart.
+  */
+ export function writeQuotePolicy(db: DatabaseSync, policy: unknown): void {
+-  const text = JSON.stringify(quotePolicyText(parseQuotePolicy(policy)));
++  const text = JSON.stringify(policy);
+   writeTransaction(db, () => {
+     db.prepare(
+       'INSERT INTO quote_policy (id, policy_json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET policy_json = excluded.policy_json',

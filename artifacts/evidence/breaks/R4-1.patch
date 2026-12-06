@@ -1,11 +1,11 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index d3c6096..d96fabd 100644
+index 5aecec9..d877fad 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
-@@ -138,7 +138,6 @@ function answer(text: string): Record<string, unknown> {
+@@ -140,7 +140,6 @@ function answer(text: string): Record<string, unknown> {
    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Stop('the answer is not a JSON object');
-   // JSON.parse keeps the last of two values for one key; verifyctl's reader refuses the text, so the
-   // run never checks or saves a value the text also contradicts.
+   // The strict reader refuses a member held twice; verifyctl's reader is checked as well, so the run
+   // never checks or saves a value verifyctl would read differently.
 -  if (!readsAsVerifyctl(text)) throw new Stop('the answer is not JSON as verifyctl reads it');
    return value as Record<string, unknown>;
  }

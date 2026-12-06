@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/vault/release.ts b/apps/services/src/vault/release.ts
-index 068b443..2366024 100644
+index 559c2f3..6098a07 100644
 --- a/apps/services/src/vault/release.ts
 +++ b/apps/services/src/vault/release.ts
-@@ -73,7 +73,13 @@ function codeOf(text: string): unknown {
+@@ -79,7 +79,13 @@ function codeOf(text: string): unknown {
    }
  }
  

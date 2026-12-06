@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index 547f644..dcc00e4 100644
+index e5d0e5e..f5bab4f 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
-@@ -56,8 +56,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
+@@ -63,8 +63,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
    // Both values come from the deployment's chain.env; neither has a default. The shared domain type
    // holds the chain ID as a number, so the exact decimal text is checked against 1..2^53 - 1 before
    // it is converted: no value is rounded on the way in.

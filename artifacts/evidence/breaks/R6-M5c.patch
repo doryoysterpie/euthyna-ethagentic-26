@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/orders.ts b/apps/services/src/vault/orders.ts
-index c2714fb..c05e6e6 100644
+index f5279ed..b14595e 100644
 --- a/apps/services/src/vault/orders.ts
 +++ b/apps/services/src/vault/orders.ts
 @@ -73,7 +73,7 @@ export function parseInvoice(raw: unknown): Invoice {

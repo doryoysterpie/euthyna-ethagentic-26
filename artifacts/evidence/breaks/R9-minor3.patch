@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 736852d..019b6ee 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -258,7 +258,7 @@ export async function settle(args: {
+     const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
+     const unsigned = serializeTransaction(request as TransactionSerializable);
+     const digest = keccak256(unsigned);
+-    if (monotonicMs() >= deadline || stop.signal.aborted) throw new ChainBehindResult(notReady);
++    if (digest !== undefined || stop.signal.aborted) throw new ChainBehindResult(notReady);
+     serializedTransaction = serializeTransaction(request as TransactionSerializable, signDigest(digest));
+   } finally {
+     // Every exit from the bounded path, at the deadline or before it, aborts what it left running,

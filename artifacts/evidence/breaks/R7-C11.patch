@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/provider/providerctl.ts b/apps/services/src/provider/providerctl.ts
-index 2b48161..18f855d 100644
+index ac41d4b..c848f4d 100644
 --- a/apps/services/src/provider/providerctl.ts
 +++ b/apps/services/src/provider/providerctl.ts
-@@ -36,6 +36,7 @@ let db: DatabaseSync | undefined;
+@@ -41,6 +41,7 @@ let db: DatabaseSync | undefined;
  try {
    // The policy, the clock and the input are checked before the store is opened, so a refusal leaves
    // no provider store behind.

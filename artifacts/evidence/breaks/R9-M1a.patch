@@ -1,0 +1,30 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index a2adfdb..938879b 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -142,7 +142,7 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+       throw new InvalidArtifact(`${name}: the ABI cannot encode ${entry}`);
+     }
+   };
+-  for (const fn of ['balanceOf', 'decimals']) {
++  for (const fn of ['balanceOf']) {
+     if (!singleUintOutput(a.usdc.abi, fn)) throw new InvalidArtifact(`MockUSDC: the ABI cannot encode ${fn}`);
+   }
+   return {
+@@ -152,7 +152,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+     ),
+     mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
+     balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
+-    decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+   };
+ }
+ 
+@@ -213,7 +212,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+   };
+   const balance = await read(tx.balanceOf, 'balanceOf');
+   if (balance !== MINT) throw new Error(`vault balance ${balance}, expected 1000000000`);
+-  const decimals = Number(await read(tx.decimals, 'decimals'));
++  const decimals = Number(await read(encodeFunctionData({ abi: artifacts.usdc.abi, functionName: 'decimals' }), 'decimals'));
+ 
+   return {
+     chainId,

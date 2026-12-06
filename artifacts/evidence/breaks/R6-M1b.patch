@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/orders.ts b/apps/services/src/vault/orders.ts
-index c2714fb..99f206e 100644
+index f5279ed..fddc236 100644
 --- a/apps/services/src/vault/orders.ts
 +++ b/apps/services/src/vault/orders.ts
 @@ -94,7 +94,6 @@ export function createOrder(deps: CreateOrderDeps, policy: BankPolicy, invoice:
