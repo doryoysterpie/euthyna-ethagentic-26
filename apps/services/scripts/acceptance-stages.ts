@@ -191,19 +191,25 @@ function verify(deployment: string, rpc: string, bundlePath: string, txHash: str
 }
 
 /** Records one part per stage: PASS, or FAIL with each named code among the stage's failures. */
-function expectStages(c: Case, label: string, report: Report, expected: [Expect, Expect, Expect]) {
-  (['stage1', 'stage2', 'stage3'] as const).forEach((key, i) => {
+export function verificationParts(c: Case, label: string, report: Report, expected: [Expect, Expect, Expect]): Part[] {
+  return (['stage1', 'stage2', 'stage3'] as const).map((key, i) => {
     const want = expected[i]!;
     const got = report[key];
     const count = got.failures.length;
     const named = (want: string) => got.failures.some((f) => (f.code === want || (f.subject !== undefined && [f.code, f.subject].join(f.subject.includes('.') ? ' at ' : '@') === want)));
-    if (want === 'ANY') record(c, `${label} Stage ${i + 1} (not asserted)`, true);
-    else if (want === 'PASS') record(c, `${label} Stage ${i + 1} PASS`, got.status === 'PASS' && count === 0, 'unexpected verification result');
-    else {
-      const ok = got.status === 'FAIL' && want.fail.every(named);
-      record(c, `${label} Stage ${i + 1} FAIL with ${want.fail.join(', ')}`, ok, ok ? undefined : 'expected failure code missing');
+    const prefix = label + ' Stage ' + (i + 1);
+    if (want === 'ANY') return { case: c, part: prefix + ' (not asserted)', ok: true };
+    if (want === 'PASS') {
+      const ok = got.status === 'PASS' && count === 0;
+      return { case: c, part: prefix + ' PASS', ok, ...(ok ? {} : { detail: 'unexpected verification result' }) };
     }
+    const ok = got.status === 'FAIL' && want.fail.every(named);
+    return { case: c, part: prefix + ' FAIL with ' + want.fail.join(', '), ok, ...(ok ? {} : { detail: 'expected failure code missing' }) };
   });
+}
+
+function expectStages(c: Case, label: string, report: Report, expected: [Expect, Expect, Expect]) {
+  parts.push(...verificationParts(c, label, report, expected));
 }
 
 interface Scenario {
