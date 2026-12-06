@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..d243e5b 100644
+index 4364b5d4..1135d2e5 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -319,7 +319,7 @@ export async function settle(args: {
+@@ -318,7 +318,7 @@ export async function settle(args: {
      // The call is simulated first so a revert is reported with its decoded error name.
      await beforeDeadline(deadline, notReady, reader.simulateContract({ account, address: manifest.settlementVault, abi: vaultAbi, functionName: 'settleOrder', args: [env] }));
      const data = encodeFunctionData({ abi: vaultAbi, functionName: 'settleOrder', args: [env] });

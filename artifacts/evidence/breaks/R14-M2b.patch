@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
-index 3affced..c6d3031 100644
+index 3affcedd..c6d3031c 100644
 --- a/packages/verifier/src/chain.ts
 +++ b/packages/verifier/src/chain.ts
 @@ -41,7 +41,6 @@ function cacheAddresses(cache: ReceiptCache): ReceiptCache {

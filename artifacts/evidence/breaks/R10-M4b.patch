@@ -1,5 +1,5 @@
 diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
-index bb4fd9a..e50e5c4 100644
+index bb4fd9a0..e50e5c48 100644
 --- a/docker/check-isolation.sh
 +++ b/docker/check-isolation.sh
 @@ -92,7 +92,7 @@ PINNED_KEYS="$(cd "$(dirname "$0")/.." && pwd)/apps/services/scripts/pinned-key-

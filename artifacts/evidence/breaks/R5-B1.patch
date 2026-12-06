@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
-index b5ad41c..91a226b 100644
+index b5ad41c1..91a226b4 100644
 --- a/apps/services/src/vault/bankctl.ts
 +++ b/apps/services/src/vault/bankctl.ts
 @@ -27,12 +27,7 @@ const addressesFile = process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json'

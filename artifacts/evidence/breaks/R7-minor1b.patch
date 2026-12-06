@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/release.ts b/apps/services/src/vault/release.ts
-index 559c2f3..7436894 100644
+index 559c2f34..74368940 100644
 --- a/apps/services/src/vault/release.ts
 +++ b/apps/services/src/vault/release.ts
 @@ -51,6 +51,7 @@ const inFlight = new WeakMap<DatabaseSync, Map<Hex, Promise<HttpResult>>>();

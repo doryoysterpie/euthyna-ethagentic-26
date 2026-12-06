@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index e3a9c01..9a68272 100644
+index e3a9c010..9a682726 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
 @@ -196,7 +196,6 @@ export function writeDeployOutputs(

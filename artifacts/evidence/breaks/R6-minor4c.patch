@@ -1,8 +1,8 @@
 diff --git a/apps/services/test/settle-rpc.test.ts b/apps/services/test/settle-rpc.test.ts
-index 0742273..b521cb5 100644
+index 422bff3..6892305 100644
 --- a/apps/services/test/settle-rpc.test.ts
 +++ b/apps/services/test/settle-rpc.test.ts
-@@ -160,6 +160,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
+@@ -161,6 +161,7 @@ test('a block read still outstanding at the deadline: ChainBehindResult names th
      release();
      // Wait until the held answer has been written to settle's connection.
      await written.promise;

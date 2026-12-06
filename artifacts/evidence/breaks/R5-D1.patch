@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index abedf6f..6c91c58 100644
+index abedf6fe..6c91c58c 100644
 --- a/README.md
 +++ b/README.md
 @@ -52,7 +52,7 @@ pnpm check:isolation

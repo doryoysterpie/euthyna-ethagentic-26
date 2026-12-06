@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 4364b5d4..340d6a1e 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -379,7 +379,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+     .map((l) => decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }))
+     .filter((e) => e.eventName === 'OrderSettled');
+   const transfers = receipt.logs
+-    .filter((l) => sameAddress(l.address, manifest.mockUSDC))
++    .filter((l) => l.address.toLowerCase() === manifest.mockUSDC.toLowerCase())
+     .map((l) => decodeEventLog({ abi: PINNED_ABI.MockUSDC, data: l.data, topics: l.topics }))
+     .filter((e) => e.eventName === 'Transfer');
+   if (events.length !== 1 || transfers.length !== 1) {

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/strict-json.ts b/apps/services/src/chain/strict-json.ts
-index ac4971c..87c1836 100644
+index ac4971c0..87c1836a 100644
 --- a/apps/services/src/chain/strict-json.ts
 +++ b/apps/services/src/chain/strict-json.ts
 @@ -95,9 +95,8 @@ export function checkStrictJson(text: string): void {

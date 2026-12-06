@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
-index 5268f05..5d127b3 100644
+index 5268f055..5d127b3b 100644
 --- a/apps/services/src/vault/routes.ts
 +++ b/apps/services/src/vault/routes.ts
 @@ -16,7 +16,7 @@ export interface Route {

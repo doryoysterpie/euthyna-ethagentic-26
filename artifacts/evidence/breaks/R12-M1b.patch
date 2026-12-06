@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..165091e 100644
+index 4364b5d4..50b495a9 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -199,7 +199,7 @@ export async function waitForChainTime(
+@@ -198,7 +198,7 @@ export async function waitForChainTime(
   * InvalidArtifact before the chain is read, and no lookup after the broadcast can resolve to it.
   */
  export function vaultInterface(abi: unknown): Abi {
@@ -12,7 +12,7 @@ index 129bfa2..165091e 100644
  
  /** A settle input that is malformed: the message names the input, never its value. */
 diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
-index 1836bc5..54a9e13 100644
+index 1836bc5d..54a9e130 100644
 --- a/packages/shared/src/pinned-abi.ts
 +++ b/packages/shared/src/pinned-abi.ts
 @@ -825,11 +825,11 @@ export function checkArtifactAbi(abi: unknown, contract: PinnedContract): void {

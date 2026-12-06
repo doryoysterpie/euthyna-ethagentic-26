@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..c83f052 100644
+index 4364b5d4..5258ab8c 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -51,7 +51,7 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
+@@ -50,7 +50,7 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
      version: '1',
      chainId: bundle.domain.chainId,
      // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.

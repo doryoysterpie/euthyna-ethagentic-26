@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index e6bffad..b7d765f 100644
+index e6bffad3..b7d765f3 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
 @@ -43,7 +43,6 @@ export function loadPinned(path: string): Pinned {

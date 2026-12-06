@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/run-checks.ts b/apps/services/src/chain/run-checks.ts
-index b91691e..a4670b4 100644
+index b91691e1..a4670b47 100644
 --- a/apps/services/src/chain/run-checks.ts
 +++ b/apps/services/src/chain/run-checks.ts
 @@ -87,7 +87,7 @@ export async function postSettleChecks(args: {

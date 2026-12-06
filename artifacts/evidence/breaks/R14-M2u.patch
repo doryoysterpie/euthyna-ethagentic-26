@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..ab2aefa 100644
+index 4364b5d4..89b1d79b 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -389,7 +389,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault

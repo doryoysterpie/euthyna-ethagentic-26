@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
-index 5009a72..0ff46de 100644
+index 5009a72a..0ff46de4 100644
 --- a/apps/services/src/provider/service.ts
 +++ b/apps/services/src/provider/service.ts
 @@ -96,7 +96,7 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..422d30a 100644
+index 4364b5d4..4e97c80d 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -180,7 +180,7 @@ export async function waitForChainTime(
+@@ -179,7 +179,7 @@ export async function waitForChainTime(
    const behind = `no block at or after the result's completedAt was seen within ${timeoutMs} ms`;
    for (;;) {
      if (monotonicMs() >= deadline) throw new ChainBehindResult(behind);

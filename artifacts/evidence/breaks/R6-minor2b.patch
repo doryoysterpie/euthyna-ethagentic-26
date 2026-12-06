@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..e84269e 100644
+index 4364b5d4..7544f5e2 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -176,7 +176,7 @@ export async function waitForChainTime(
+@@ -175,7 +175,7 @@ export async function waitForChainTime(
    options: { timeoutMs?: number; pollMs?: number; deadline?: number } = {},
  ): Promise<bigint> {
    const { timeoutMs = 60_000, pollMs = 1_000 } = options;

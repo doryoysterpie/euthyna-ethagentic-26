@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/status.ts b/apps/services/src/vault/status.ts
-index 7633751..05079e0 100644
+index 76337515..05079e00 100644
 --- a/apps/services/src/vault/status.ts
 +++ b/apps/services/src/vault/status.ts
 @@ -50,7 +50,7 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,

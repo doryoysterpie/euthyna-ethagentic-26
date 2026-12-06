@@ -1,8 +1,16 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..49abe3c 100644
+index 4364b5d4..0a862ee5 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -433,7 +433,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
+@@ -9,6 +9,7 @@ import {
+   encodeFunctionData,
+   hexToBytes,
+   http,
++  isAddressEqual,
+   keccak256,
+   serializeTransaction,
+   toHex,
+@@ -433,7 +434,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
      eventPayout: sameAddress(facts.event.payoutRecipient, e.payout),
      eventFee: facts.event.agreedFee === e.fee,
      transferFromVault: sameAddress(facts.transfer.from, m.settlementVault),

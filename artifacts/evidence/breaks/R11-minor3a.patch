@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/run-order-commands.test.ts b/apps/services/test/run-order-commands.test.ts
-index 905c3ae..8f235fb 100644
+index 905c3ae3..8f235fb7 100644
 --- a/apps/services/test/run-order-commands.test.ts
 +++ b/apps/services/test/run-order-commands.test.ts
 @@ -161,7 +161,7 @@ async function recordingRpc(): Promise<{ url: string; methods: string[]; close:

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index 3434125..36f791f 100644
+index 3434125a..36f791fe 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
 @@ -87,7 +87,7 @@ export async function checkDeployedCode(

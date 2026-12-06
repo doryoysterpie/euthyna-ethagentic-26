@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/release-exchange-deadline.test.ts b/apps/services/test/release-exchange-deadline.test.ts
-index e8d2a57..d963166 100644
+index e8d2a57d..d963166a 100644
 --- a/apps/services/test/release-exchange-deadline.test.ts
 +++ b/apps/services/test/release-exchange-deadline.test.ts
 @@ -30,7 +30,7 @@ test('a provider answer that never finishes: both overlapping releases end with

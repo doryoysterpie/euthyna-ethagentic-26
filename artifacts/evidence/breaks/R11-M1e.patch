@@ -1,5 +1,5 @@
 diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
-index 1836bc5..a831c2c 100644
+index 1836bc5d..a831c2ca 100644
 --- a/packages/shared/src/pinned-abi.ts
 +++ b/packages/shared/src/pinned-abi.ts
 @@ -797,14 +797,14 @@ export type PinnedContract = keyof typeof PINNED_ABI

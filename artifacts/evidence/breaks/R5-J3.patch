@@ -1,5 +1,5 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index fbb73e9..0273f51 100644
+index fbb73e97..0273f51e 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
 @@ -156,7 +156,7 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {

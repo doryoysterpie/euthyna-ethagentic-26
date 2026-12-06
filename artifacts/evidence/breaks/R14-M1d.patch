@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index e3a9c01..5ffbbc6 100644
+index e3a9c010..5ffbbc6c 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
 @@ -261,7 +261,7 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) =>

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
-index 8c156a0..07d8c82 100644
+index 8c156a0a..07d8c82d 100644
 --- a/apps/services/src/provider/store.ts
 +++ b/apps/services/src/provider/store.ts
 @@ -237,7 +237,7 @@ export function readQuotePolicy<T = QuotePolicyText>(db: DatabaseSync): T | unde

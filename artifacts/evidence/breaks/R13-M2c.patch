@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/buyer/outcome.ts b/apps/services/src/buyer/outcome.ts
-index b3d66a5..d14cd67 100644
+index b3d66a58..d14cd677 100644
 --- a/apps/services/src/buyer/outcome.ts
 +++ b/apps/services/src/buyer/outcome.ts
 @@ -90,7 +90,8 @@ export function parseBuyerOutcome(value: unknown): BuyerOutcome {

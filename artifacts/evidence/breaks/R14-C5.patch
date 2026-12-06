@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/release-checks.ts b/apps/services/src/vault/release-checks.ts
-index 9535c8a..c2e86ef 100644
+index 9535c8ad..c2e86efd 100644
 --- a/apps/services/src/vault/release-checks.ts
 +++ b/apps/services/src/vault/release-checks.ts
 @@ -83,7 +83,7 @@ export function parseReleaseBody(raw: unknown): ReleaseBody {

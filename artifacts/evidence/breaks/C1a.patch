@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index e3a9c01..feb3d87 100644
+index e3a9c010..feb3d875 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
 @@ -54,9 +54,9 @@ function writeWhole(path: string, text: string, opened: () => void): void {

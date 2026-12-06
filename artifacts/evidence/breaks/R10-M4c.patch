@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/scripts/sepolia-check.mjs b/packages/verifier/scripts/sepolia-check.mjs
-index da4bbe5..225e1d7 100644
+index da4bbe5f..225e1d7b 100644
 --- a/packages/verifier/scripts/sepolia-check.mjs
 +++ b/packages/verifier/scripts/sepolia-check.mjs
 @@ -75,7 +75,7 @@ function check(directory) {

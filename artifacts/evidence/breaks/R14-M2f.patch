@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
-index 5268f05..17a6f18 100644
+index 5268f055..17a6f180 100644
 --- a/apps/services/src/vault/routes.ts
 +++ b/apps/services/src/vault/routes.ts
 @@ -51,7 +51,7 @@ export function seedRoutes(db: DatabaseSync, routes: readonly Route[]): void {

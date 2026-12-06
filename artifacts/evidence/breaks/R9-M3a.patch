@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/app.ts b/apps/services/src/vault/app.ts
-index ecfa542..e4a2c6a 100644
+index ecfa5423..e4a2c6a9 100644
 --- a/apps/services/src/vault/app.ts
 +++ b/apps/services/src/vault/app.ts
 @@ -14,7 +14,7 @@ export function vaultApp(deps: ReleaseDeps): Hono {

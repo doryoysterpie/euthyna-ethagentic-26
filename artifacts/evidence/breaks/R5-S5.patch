@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..2dd7ddc 100644
+index 4364b5d4..f40fef6b 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -148,7 +148,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
+@@ -147,7 +147,7 @@ function atDeadline(deadline: number, fire: () => void): () => void {
  async function beforeDeadline<T>(deadline: number, message: string, work: Promise<T>): Promise<T> {
    let cancel: () => void = () => undefined;
    const late = new Promise<never>((_, reject) => {

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/verifier.ts b/apps/services/src/chain/verifier.ts
-index 8675a52..fc3f8a6 100644
+index 8675a52d..fc3f8a66 100644
 --- a/apps/services/src/chain/verifier.ts
 +++ b/apps/services/src/chain/verifier.ts
 @@ -75,6 +75,6 @@ export function passed(s: LocalStages): boolean {

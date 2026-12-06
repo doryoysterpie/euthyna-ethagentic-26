@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/src/abi.ts b/packages/verifier/src/abi.ts
-index 201dfe7..f64dc8e 100644
+index 201dfe71..f64dc8e3 100644
 --- a/packages/verifier/src/abi.ts
 +++ b/packages/verifier/src/abi.ts
 @@ -8,6 +8,6 @@ function pick<A extends readonly { type: string; name?: string }[], T extends st

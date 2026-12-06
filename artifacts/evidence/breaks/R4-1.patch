@@ -1,5 +1,5 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index fbb73e9..bee5bb4 100644
+index fbb73e97..bee5bb40 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
 @@ -140,7 +140,6 @@ function answer(text: string): Record<string, unknown> {

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
-index c988ed4..2afea15 100644
+index c988ed4e..2afea159 100644
 --- a/apps/services/src/buyer/checks.ts
 +++ b/apps/services/src/buyer/checks.ts
 @@ -289,7 +289,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont

@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index e3a9c01..09d8e99 100644
+index e3a9c010..09d8e997 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
 @@ -90,7 +90,6 @@ export function discardStage(stage: Stage): void {

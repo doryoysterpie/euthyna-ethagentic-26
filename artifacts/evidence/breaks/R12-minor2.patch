@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 129bfa2..657c157 100644
+index 4364b5d4..f6849e92 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -242,7 +242,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
+@@ -241,7 +241,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
    }
    // Each callback is a function when given, so a malformed one fails here, not after the broadcast.
    for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {

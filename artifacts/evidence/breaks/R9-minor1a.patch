@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/vault/outbound.ts b/apps/services/src/vault/outbound.ts
-index af6a4ab..2b81f6a 100644
+index af6a4abb..2b81f6a5 100644
 --- a/apps/services/src/vault/outbound.ts
 +++ b/apps/services/src/vault/outbound.ts
 @@ -122,7 +122,7 @@ export const connectionPerSend = ((input: string | URL | Request, init: RequestI

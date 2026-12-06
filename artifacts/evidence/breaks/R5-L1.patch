@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/numeric-bounds.test.ts b/apps/services/test/numeric-bounds.test.ts
-index fd0f7a1..3a940fc 100644
+index fd0f7a1f..3a940fc4 100644
 --- a/apps/services/test/numeric-bounds.test.ts
 +++ b/apps/services/test/numeric-bounds.test.ts
 @@ -343,7 +343,8 @@ test('bankctl create-order with the test clock offset past either bound exits 1

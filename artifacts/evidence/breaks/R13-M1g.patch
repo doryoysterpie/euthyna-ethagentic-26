@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/manifest.ts b/apps/services/src/chain/manifest.ts
-index 8b87d60..a2bd50d 100644
+index 8b87d605..a2bd50df 100644
 --- a/apps/services/src/chain/manifest.ts
 +++ b/apps/services/src/chain/manifest.ts
 @@ -54,6 +54,6 @@ export function loadManifest(path: string): Manifest {

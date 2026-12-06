@@ -1,5 +1,5 @@
 diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
-index 7529ab0..e084ae6 100644
+index 7529ab01..e084ae6e 100644
 --- a/packages/shared/src/address.ts
 +++ b/packages/shared/src/address.ts
 @@ -10,7 +10,7 @@ export function strictAddress(value: unknown, message: string): Address {
