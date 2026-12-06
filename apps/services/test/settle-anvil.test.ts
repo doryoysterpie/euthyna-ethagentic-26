@@ -210,7 +210,15 @@ test('an OrderSettled ABI whose orderId is not indexed: settle refuses with Inva
   assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
   const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
-  await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: unindexed, bundle, txHash: s.txHash }), refused);
+  // readBack is given the real settlement's hash, and a recording endpoint as its RPC URL: it refuses
+  // the ABI before any request.
+  const back = await recordingEndpoint();
+  try {
+    await assert.rejects(readBack({ rpcUrl: back.url, manifest, vaultAbi: unindexed, bundle, txHash: s.txHash }), refused);
+  } finally {
+    await back.close();
+  }
+  assert.deepEqual(back.requests, [], 'readBack sent a request to the RPC endpoint');
 });
 
 // The delta audit's case: an artifact holding a custom error that shares the settledOrders(bytes32)
@@ -238,7 +246,15 @@ test("an artifact with an error named like the settledOrders(bytes32) getter: se
   assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
   const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
-  await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: shadowed, bundle, txHash: s.txHash }), refused);
+  // readBack is given the real settlement's hash, and a recording endpoint as its RPC URL: it refuses
+  // the ABI before any request.
+  const back = await recordingEndpoint();
+  try {
+    await assert.rejects(readBack({ rpcUrl: back.url, manifest, vaultAbi: shadowed, bundle, txHash: s.txHash }), refused);
+  } finally {
+    await back.close();
+  }
+  assert.deepEqual(back.requests, [], 'readBack sent a request to the RPC endpoint');
 });
 
 // settle checks its other inputs before the first request: a malformed RPC URL, relayer key or
@@ -252,18 +268,25 @@ test('settle with a malformed RPC URL, relayer key or manifest: InvalidSettleInp
   const relayer = localDevAccount(31337).address;
   const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
   const key = localDevKey(31337);
+  // Every case whose URL is valid is given a recording endpoint, closed before its record is read.
+  const rec = await recordingEndpoint();
   const cases: [string, Parameters<typeof settle>[0], string][] = [
     ['an RPC URL that does not parse', { rpcUrl: marker, manifest, vaultAbi, relayerKey: key, bundle }, 'settle: the RPC URL is not an http or https URL'],
     ['an RPC URL that is not http or https', { rpcUrl: `ftp://${marker}`, manifest, vaultAbi, relayerKey: key, bundle }, 'settle: the RPC URL is not an http or https URL'],
-    ['a relayer key that is a marker', { rpcUrl, manifest, vaultAbi, relayerKey: marker as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
-    ['a relayer key of 31 bytes', { rpcUrl, manifest, vaultAbi, relayerKey: key.slice(0, 64) as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
-    ['a relayer key of zero', { rpcUrl, manifest, vaultAbi, relayerKey: `0x${'0'.repeat(64)}`, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
-    ['a manifest whose bank authority is a marker', { rpcUrl, manifest: { ...manifest, bankAuthority: marker as Hex }, vaultAbi, relayerKey: key, bundle }, 'settle: the manifest is not a valid manifest'],
-    ['a chain timeout of zero', { rpcUrl, manifest, vaultAbi, relayerKey: key, bundle, chainTime: { timeoutMs: 0 } }, 'settle: the chain-time options are not positive integers'],
+    ['a relayer key that is a marker', { rpcUrl: rec.url, manifest, vaultAbi, relayerKey: marker as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a relayer key of 31 bytes', { rpcUrl: rec.url, manifest, vaultAbi, relayerKey: key.slice(0, 64) as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a relayer key of zero', { rpcUrl: rec.url, manifest, vaultAbi, relayerKey: `0x${'0'.repeat(64)}`, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a manifest whose bank authority is a marker', { rpcUrl: rec.url, manifest: { ...manifest, bankAuthority: marker as Hex }, vaultAbi, relayerKey: key, bundle }, 'settle: the manifest is not a valid manifest'],
+    ['a chain timeout of zero', { rpcUrl: rec.url, manifest, vaultAbi, relayerKey: key, bundle, chainTime: { timeoutMs: 0 } }, 'settle: the chain-time options are not positive integers'],
   ];
-  for (const [what, args, message] of cases) {
-    await assert.rejects(settle(args), (err: unknown) => err instanceof InvalidSettleInput && err.message === message && !err.message.includes(marker), what);
+  try {
+    for (const [what, args, message] of cases) {
+      await assert.rejects(settle(args), (err: unknown) => err instanceof InvalidSettleInput && err.message === message && !err.message.includes(marker), what);
+    }
+  } finally {
+    await rec.close();
   }
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
 });
 
