@@ -1,0 +1,108 @@
+{
+  "domain": {
+    "name": "EvidenceVault",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+  },
+  "fixtures": {
+    "order-1": {
+      "mandate": {
+        "typescript": "0x095438a7231d592bcc034d5ec1e3d4dc8bf252ce8da32ac0b61270a50cfaeefe",
+        "foundry": "0x095438a7231d592bcc034d5ec1e3d4dc8bf252ce8da32ac0b61270a50cfaeefe"
+      },
+      "alpha": {
+        "typescript": "0x84427b1eeafbe66c4bcb5482e578ec238edf7cf335784941008d4b21ba950810",
+        "foundry": "0x84427b1eeafbe66c4bcb5482e578ec238edf7cf335784941008d4b21ba950810"
+      },
+      "beta": {
+        "typescript": "0x56b82a6f4744ffe32528ccaee6cc60b9abc70454184b00e5d0dcc9ef86ad4a0e",
+        "foundry": "0x56b82a6f4744ffe32528ccaee6cc60b9abc70454184b00e5d0dcc9ef86ad4a0e"
+      },
+      "acceptance": {
+        "typescript": "0x42567878bc15af683d7b29268a4806d06d5eff6f1e3e4e1fef1ef5213d429884",
+        "foundry": "0x42567878bc15af683d7b29268a4806d06d5eff6f1e3e4e1fef1ef5213d429884"
+      },
+      "releaseRequest": {
+        "typescript": "0x728fe4bdd58d87b3fa9c1c2d94513f4d015def7d6abdfa875423e89d8af2e318",
+        "foundry": "0x728fe4bdd58d87b3fa9c1c2d94513f4d015def7d6abdfa875423e89d8af2e318"
+      },
+      "deliveryAck": {
+        "typescript": "0x16ad5c12aa1636288ba5f5dc3d786d461b15d3d4387dc7b770dbf9dbd7541949",
+        "foundry": "0x16ad5c12aa1636288ba5f5dc3d786d461b15d3d4387dc7b770dbf9dbd7541949"
+      },
+      "releaseReceipt": {
+        "typescript": "0x27c08069ebd20091f8a478a943d03084c5673ee76bf96ca32d4ee5841b921e15",
+        "foundry": "0x27c08069ebd20091f8a478a943d03084c5673ee76bf96ca32d4ee5841b921e15"
+      },
+      "actionRecord": {
+        "typescript": "0x09803c0c6a6bdd00b33bed40adad9e909902fd434b2d3d7ece1d4dbcfa5c2d51",
+        "foundry": "0x09803c0c6a6bdd00b33bed40adad9e909902fd434b2d3d7ece1d4dbcfa5c2d51"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0xb80c1669d08697546cca22cf7bf628f6531d722e42152c6507a01b3c3daf025f",
+        "foundry": "0xb80c1669d08697546cca22cf7bf628f6531d722e42152c6507a01b3c3daf025f"
+      }
+    },
+    "screen-1": {
+      "mandate": {
+        "typescript": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66",
+        "foundry": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66"
+      },
+      "releaseRequest": {
+        "typescript": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "foundry": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc"
+      },
+      "deliveryAck": {
+        "typescript": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f",
+        "foundry": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f"
+      },
+      "releaseReceipt": {
+        "typescript": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d",
+        "foundry": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d"
+      },
+      "actionRecord": {
+        "typescript": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065",
+        "foundry": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065"
+      },
+      "countersign": {
+        "typescript": "0xc1b970f02b47b9101a40e989820a55e73018940cd82217a6059fa8b1ba85ab1b",
+        "foundry": "0xc1b970f02b47b9101a40e989820a55e73018940cd82217a6059fa8b1ba85ab1b"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0x3272afc7bde20bb93d885e3c3cf482c8b281f6e1636add29b35d1ec70d22b9e4",
+        "foundry": "0x3272afc7bde20bb93d885e3c3cf482c8b281f6e1636add29b35d1ec70d22b9e4"
+      }
+    },
+    "report-1": {
+      "mandate": {
+        "typescript": "0x929cc93742cfdf052889f36e58dbe774e067fc1889e0be93108d3d015cb13d19",
+        "foundry": "0x929cc93742cfdf052889f36e58dbe774e067fc1889e0be93108d3d015cb13d19"
+      },
+      "releaseRequest": {
+        "typescript": "0xed735f2438558504669273674963db88382fd89ead0add16680aa9276867cfb9",
+        "foundry": "0xed735f2438558504669273674963db88382fd89ead0add16680aa9276867cfb9"
+      },
+      "deliveryAck": {
+        "typescript": "0x30c2e03cb79c082260474ab43ce208f29acc6bf81baf765766632cb87f4636c0",
+        "foundry": "0x30c2e03cb79c082260474ab43ce208f29acc6bf81baf765766632cb87f4636c0"
+      },
+      "releaseReceipt": {
+        "typescript": "0xae342f499d54129a1dd9830dbe39fb6a194565b10fc759bcf7ad17681cd74224",
+        "foundry": "0xae342f499d54129a1dd9830dbe39fb6a194565b10fc759bcf7ad17681cd74224"
+      },
+      "actionRecord": {
+        "typescript": "0x6d6d7e9cd419da3b19cfdd9a1fc7cb5a150593526a883354c22cd3304bf89c84",
+        "foundry": "0x6d6d7e9cd419da3b19cfdd9a1fc7cb5a150593526a883354c22cd3304bf89c84"
+      },
+      "countersign": {
+        "typescript": "0x7e87046c310799677a2b1d98cb4090f6a26d8806cb2d4b74c2e847bf7ba0bdda",
+        "foundry": "0x7e87046c310799677a2b1d98cb4090f6a26d8806cb2d4b74c2e847bf7ba0bdda"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0x95673da145ed8c477938fc8ecbf1da7012d8cbd716c671434e48937f0490e79a",
+        "foundry": "0x95673da145ed8c477938fc8ecbf1da7012d8cbd716c671434e48937f0490e79a"
+      }
+    }
+  }
+}
