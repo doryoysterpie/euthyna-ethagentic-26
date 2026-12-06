@@ -243,8 +243,8 @@ export default function Auditor() {
       <main>
         <div className="intro">
           <div>
-            <h1>Settlement verification</h1>
-            <p>Inspect signed orders, record links and settlement receipts.</p>
+            <h1>Record verification</h1>
+            <p>Check each agent's signed records, the links between them and their anchor on Sepolia.</p>
             <label className="toggle">
               <input type="checkbox" checked={outage} onChange={ev => setOutage(ev.target.checked)} />
               <span>Simulate RPC outage</span>
