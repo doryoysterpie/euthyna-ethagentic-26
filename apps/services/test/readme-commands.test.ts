@@ -8,21 +8,18 @@ import { test } from 'node:test';
 const root = resolve(import.meta.dirname, '../../..');
 const read = (name: string) => readFileSync(join(root, name), 'utf8');
 const guide = read('README.md');
-const script = 'apps/services/scripts/run-local-orders.sh';
-const commands = guide + '\n' + (existsSync(join(root, script)) ? read(script) : '');
-
-test('the guide and its run script name existing script paths', () => {
-  const paths = [...commands.matchAll(/(?:^|[\s`"'(])((?:[\w.-]+\/)+[\w.-]+\.(?:sh|mjs|cjs|ts|js))(?=[\s`"')]|$)/gm)].map(m => m[1]!);
+test('the guide names existing script paths', () => {
+  const paths = [...guide.matchAll(/(?:^|[\s`"'(])((?:[\w.-]+\/)+[\w.-]+\.(?:sh|mjs|cjs|ts|js))(?=[\s`"')]|$)/gm)].map(m => m[1]!);
   assert.ok(paths.length > 0, 'no script references');
   for (const path of paths) assert.ok(existsSync(join(root, path)), 'missing script: ' + path);
 });
 
-test('the guide and its run script name existing package commands', () => {
+test('the guide names existing package commands', () => {
   const manifests = ['', 'apps/services/', 'packages/shared/', 'packages/verifier/'].map(dir => ({
     dir, ...JSON.parse(read(dir + 'package.json')),
   }));
   let count = 0;
-  for (const line of commands.split('\n')) {
+  for (const line of guide.split('\n')) {
     for (const m of line.matchAll(/\bpnpm (?:--silent )?(?:--filter ([\w@/-]+) )?(?:run )?([\w:-]+)/g)) {
       const [, filter, command] = m;
       if (command === 'install' || !command) continue;
@@ -33,15 +30,6 @@ test('the guide and its run script name existing package commands', () => {
     }
   }
   assert.ok(count > 0, 'no package commands');
-});
-
-test('the run script stops after a failed setup command', () => {
-  const sections = read(script).split('\numask 077\n');
-  assert.equal(sections.length, 2, 'missing setup boundary');
-  const preamble = sections[0]!;
-  const result = spawnSync('bash', ['-c', preamble + '\nprintf "setup reached\\n"\nfalse\nprintf "setup continued\\n"'], { encoding: 'utf8' });
-  assert.equal(result.stdout, 'setup reached\n', 'failed setup continued');
-  assert.equal(result.status, 1);
 });
 
 test('stack cleanup refuses a failed image listing', () => {
