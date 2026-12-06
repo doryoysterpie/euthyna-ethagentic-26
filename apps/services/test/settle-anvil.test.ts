@@ -638,11 +638,18 @@ test('a manifest naming another losing signer, bank authority, release authority
     // The message names the stage, then each failure by code and field name only: no address or salt.
     const failure = '[A-Z_]+ [A-Za-z.]+(?: <= [A-Za-z.]+)?';
     const shape = new RegExp(`^verifyctl ${stage === 'stage1' ? 'Stage 1' : 'Stage 2'} fails: ${failure}(?:, ${failure})*$`);
-    await assert.rejects(
-      settle({ rpcUrl, manifest: m, vaultAbi, relayerKey: localDevKey(31337), bundle: b }),
-      (err: unknown) => err instanceof LocalChecksFailed && shape.test(err.message) && !/7{8}|9{8}/.test(err.message),
-      label,
-    );
+    // The RPC URL is a recording endpoint, closed before its record is read: no request of any kind.
+    const rec = await recordingEndpoint();
+    try {
+      await assert.rejects(
+        settle({ rpcUrl: rec.url, manifest: m, vaultAbi, relayerKey: localDevKey(31337), bundle: b }),
+        (err: unknown) => err instanceof LocalChecksFailed && shape.test(err.message) && !/7{8}|9{8}/.test(err.message),
+        label,
+      );
+    } finally {
+      await rec.close();
+    }
+    assert.deepEqual(rec.requests, [], `a request reached the RPC endpoint: ${label}`);
     assert.equal(await pub.getTransactionCount({ address: relayer.address }), nonce, label);
   });
 });

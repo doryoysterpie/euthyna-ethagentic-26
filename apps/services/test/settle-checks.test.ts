@@ -124,15 +124,18 @@ test('a wall clock that steps 800 ms backward at the first block read: the wait 
   const wall = Date.now;
   t.after(() => { Date.now = wall; });
   // The test sets the deadline itself, so each read is compared with the instant the wait uses.
-  const started = monotonicMs();
-  const deadline = started + 100;
+  // The test's own elapsed time, and the stepped wall clock, come from performance.now saved here and
+  // never from monotonicMs, so a monotonicMs that reads Date.now meets the step and fails an assertion.
+  const steady = performance.now.bind(performance);
+  const deadline = monotonicMs() + 100;
+  const started = steady();
   const reads: number[] = [];
   const pub = {
     getBlock: async () => {
-      const at = monotonicMs() - started;
+      const at = steady() - started;
       if (reads.length === 0) {
         const stepped = wall() - 800;
-        Date.now = () => stepped + (monotonicMs() - started);
+        Date.now = () => stepped + (steady() - started);
       }
       reads.push(at);
       return { timestamp: at >= 100 ? 100n : 10n };
