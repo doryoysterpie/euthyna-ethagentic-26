@@ -1,4 +1,4 @@
-import { MATCH, MISMATCH, outcomeCommit, strictAddress } from '@euthyna/shared';
+import { MATCH, MISMATCH, outcomeCommit, sameAddress } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import { ClockOutOfRange, readClock } from '../clock.ts';
 import { digestOf, parseSigned, signedBy } from '../records/wire.ts';
@@ -15,15 +15,6 @@ import { lookupRoute } from './routes.ts';
 export const STATUS_FOR_VERDICT = { [MATCH]: 'CHECK_MATCHED', [MISMATCH]: 'HOLD_FOR_MANUAL_CALLBACK' } as const;
 
 const json = (status: number, value: unknown): HttpResult => ({ status, body: JSON.stringify(value) });
-
-/** True when both values are addresses the one strict reader accepts and they name the same address. */
-function sameAddress(a: unknown, b: unknown): boolean {
-  try {
-    return strictAddress(a, 'address') === strictAddress(b, 'address');
-  } catch {
-    return false;
-  }
-}
 
 export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>, orderIdParam: string, raw: unknown): HttpResult {
   const orderId = orderIdParam.toLowerCase() as Hex;

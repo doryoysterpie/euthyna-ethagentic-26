@@ -14,3 +14,12 @@ export function strictAddress(value: unknown, message: string): Address {
   if (/^0+$/.test(digits)) throw new Error(message)
   return getAddress(`0x${digits.toLowerCase()}`)
 }
+
+/** True when strictAddress accepts both values and they name the same address; false otherwise. */
+export function sameAddress(a: unknown, b: unknown): boolean {
+  try {
+    return strictAddress(a, 'address') === strictAddress(b, 'address')
+  } catch {
+    return false
+  }
+}

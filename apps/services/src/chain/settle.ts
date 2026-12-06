@@ -1,5 +1,5 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { evidenceBundleHash, strictAddress, type RecordDomain } from '@euthyna/shared';
+import { evidenceBundleHash, sameAddress, strictAddress, type RecordDomain } from '@euthyna/shared';
 import {
   createPublicClient,
   createWalletClient,
@@ -417,15 +417,6 @@ export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): Sett
   const env = envelopeOf(bundle);
   const { name } = winningQuoteOf(bundle);
   return { orderId: env.mandate.message.orderId, payout: m.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
-}
-
-/** True when both values are addresses the one strict reader accepts and they name the same address. */
-function sameAddress(a: unknown, b: unknown): boolean {
-  try {
-    return strictAddress(a, 'address') === strictAddress(b, 'address');
-  } catch {
-    return false;
-  }
 }
 
 /**

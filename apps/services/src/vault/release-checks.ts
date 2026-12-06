@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { commitFieldSet, consideredQuotesRoot, deliveryId as deliveryIdOf, type FieldName, type RecordDomain } from '@euthyna/shared';
+import { commitFieldSet, consideredQuotesRoot, deliveryId as deliveryIdOf, sameAddress, strictAddress, type FieldName, type RecordDomain } from '@euthyna/shared';
 import type { Hex } from 'viem';
 import type { Pinned } from '../config.ts';
 import { isFieldName } from '../records/leaves.ts';
@@ -80,6 +80,15 @@ export function parseReleaseBody(raw: unknown): ReleaseBody {
   };
 }
 
+/** The signers in checksummed form, sorted and joined; undefined when the one strict reader refuses any. */
+function signerSet(signers: readonly unknown[]): string | undefined {
+  try {
+    return signers.map((s) => strictAddress(s, 'signer')).sort().join();
+  } catch {
+    return undefined;
+  }
+}
+
 export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | Refusal {
   let body: ReleaseBody;
   try {
@@ -112,13 +121,14 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease | 
   // and this mandate; the quotes are one from each pinned provider, and they are the quotes the
   // acceptance says were considered
   const acceptanceHash = digestOf(domain, 'OrderAcceptance', acceptance);
-  const pinnedSigners = Object.values(ctx.pinned.providers).map((p) => p.signer.toLowerCase()).sort();
-  const quoteSigners = body.quotes.map((q) => q.message.providerSigner.toLowerCase()).sort();
+  const pinnedSigners = signerSet(Object.values(ctx.pinned.providers).map((p) => p.signer));
+  const quoteSigners = signerSet(body.quotes.map((q) => q.message.providerSigner));
   const quoteHashes = body.quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.message));
   if (
-    mandate.buyerAgent.toLowerCase() !== ctx.pinned.buyerAgent.toLowerCase() ||
+    !sameAddress(mandate.buyerAgent, ctx.pinned.buyerAgent) ||
     winning === undefined ||
-    quoteSigners.join() !== pinnedSigners.join() ||
+    quoteSigners === undefined ||
+    quoteSigners !== pinnedSigners ||
     consideredQuotesRoot(quoteHashes) !== acceptance.consideredQuotesRoot ||
     ![...body.quotes.map((q) => q.message.orderId), acceptance.orderId, request.orderId].every((id) => id === mandate.orderId) ||
     !body.quotes.every((q) => q.message.mandateHash === mandateHash) ||

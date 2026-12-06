@@ -7,6 +7,7 @@ import {
   MATCH,
   MISMATCH,
   outcomeCommit,
+  sameAddress,
   type DeliveryAck,
   type FieldName,
   type QuoteEnvelope,
@@ -95,7 +96,7 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
     return json(400, { code: 'MALFORMED_REQUEST' });
   }
   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
-  if (mandate.message.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
+  if (!sameAddress(mandate.message.buyerAgent, deps.pinned.buyerAgent)) return json(403, { code: 'BINDING_MISMATCH' });
   const stored = readQuotePolicy<unknown>(deps.db);
   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
   let now: bigint;
@@ -152,7 +153,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
   }
   const { domain } = deps;
   const mandate = parsed.mandate.message;
-  if (mandate.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
+  if (!sameAddress(mandate.buyerAgent, deps.pinned.buyerAgent)) return json(403, { code: 'BINDING_MISMATCH' });
   const acceptance = parsed.acceptance.message;
   const request = parsed.releaseRequest.message;
 
@@ -189,7 +190,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
       // provider's pinned address; the signed times are in order and within the quote's life.
       if (quote.mandateHash !== mandateHash) throw new Refused(403, 'BINDING_MISMATCH');
       if (acceptance.agreedFee !== quote.fee || quote.fee > mandate.maxFee) throw new Refused(403, 'FEE_MISMATCH');
-      if (acceptance.payoutRecipient !== deps.identity.payout || quote.payoutRecipient !== deps.identity.payout) {
+      if (!sameAddress(acceptance.payoutRecipient, deps.identity.payout) || !sameAddress(quote.payoutRecipient, deps.identity.payout)) {
         throw new Refused(403, 'RECIPIENT_MISMATCH');
       }
       if (!(mandate.issuedAt <= quote.quotedAt && quote.quotedAt <= acceptance.acceptedAt && acceptance.acceptedAt <= request.requestedAt)) {

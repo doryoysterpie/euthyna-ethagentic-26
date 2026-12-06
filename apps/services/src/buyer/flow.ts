@@ -1,6 +1,7 @@
 import {
   commitFieldSet,
   consideredQuotesRoot,
+  sameAddress,
   type FieldName,
   type OrderAcceptance,
   type RecordDomain,
@@ -172,7 +173,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
     const open = PROVIDERS.filter((p) => {
       if (eligible(pinned, m, fresh[p], now)) return true;
       const q = fresh[p].quote.message;
-      if (q.payoutRecipient !== pinned.providers[p].payout) setAside.push(`${p}: rejected, payout address is not the pinned one`);
+      if (!sameAddress(q.payoutRecipient, pinned.providers[p].payout)) setAside.push(`${p}: rejected, payout address is not the pinned one`);
       else if (now > q.quoteExpiry) setAside.push(`${p}: rejected, quote expired`);
       else return true;
       return false;

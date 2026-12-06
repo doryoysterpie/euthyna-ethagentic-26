@@ -5,6 +5,7 @@ import {
   invoiceFields,
   orderedTimestampPairs,
   outcomeCommit,
+  sameAddress,
   type FieldName,
   type OrderTimestamps,
   type RecordDomain,
@@ -103,7 +104,7 @@ export function checkMandate(domain: RecordDomain, pinned: Pinned, orderId: Hex,
   const policySalt = salt(v.mandatePolicySalt, 'mandate.mandatePolicySalt');
   check(signedBy(domain, 'Mandate', mandate, pinned.bankAuthority), 'UNTRUSTED_AUTHORITY', 'mandate');
   check(mandate.message.orderId === orderId.toLowerCase(), 'LINK_MISMATCH', 'mandate.orderId');
-  check(mandate.message.buyerAgent === pinned.buyerAgent, 'UNTRUSTED_AUTHORITY', 'mandate.buyerAgent');
+  check(sameAddress(mandate.message.buyerAgent, pinned.buyerAgent), 'UNTRUSTED_AUTHORITY', 'mandate.buyerAgent');
   checkStorableTime(mandate.message.issuedAt, 'mandate.issuedAt');
   checkStorableTime(mandate.message.expiry, 'mandate.expiry');
   check(commitFieldSet(policySalt, allowedFields) === mandate.message.allowedFieldsCommit, 'OPENING_MISMATCH', 'mandate.allowedFieldsCommit');
@@ -125,7 +126,7 @@ export function checkQuote(domain: RecordDomain, pinned: Pinned, name: 'alpha' |
   const quoteFieldsSalt = salt(opening.quoteFieldsSalt, `${name}.quoteFieldsSalt`);
   const q = quote.message;
   check(signedBy(domain, 'QuoteEnvelope', quote, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', name);
-  check(q.providerSigner === pinned.providers[name].signer, 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
+  check(sameAddress(q.providerSigner, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
   checkStorableTime(q.quotedAt, `${name}.quotedAt`);
   checkStorableTime(q.quoteExpiry, `${name}.quoteExpiry`);
   check(q.orderId === m.mandate.message.orderId, 'LINK_MISMATCH', `${name}.orderId`);
@@ -141,7 +142,7 @@ export function eligible(pinned: Pinned, m: MandateView, q: Quoted, now: bigint)
   return (
     q.quote.message.fee <= m.mandate.message.maxFee &&
     q.requiredFields.every((n) => m.allowedFields.includes(n)) &&
-    q.quote.message.payoutRecipient === pinned.providers[q.name].payout &&
+    sameAddress(q.quote.message.payoutRecipient, pinned.providers[q.name].payout) &&
     now <= q.quote.message.quoteExpiry
   );
 }
@@ -205,7 +206,7 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
   check(a.consideredQuotesRoot === consideredQuotesRoot(digests), 'LINK_MISMATCH', 'acceptance.consideredQuotesRoot');
   check(a.agreedFee === q.fee, 'FEE_MISMATCH', 'acceptance.agreedFee');
   check(a.agreedFee <= mandate.message.maxFee, 'FEE_ABOVE_CAP', 'acceptance.agreedFee');
-  check(a.payoutRecipient === q.payoutRecipient && a.payoutRecipient === pinned.providers[winner].payout, 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
+  check(sameAddress(a.payoutRecipient, q.payoutRecipient) && sameAddress(a.payoutRecipient, pinned.providers[winner].payout), 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
   check(rq.acceptanceHash === digestOf(domain, 'OrderAcceptance', a), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
   check(rq.requestedFieldsCommit === q.requiredFieldsCommit, 'LINK_MISMATCH', 'releaseRequest.requestedFieldsCommit');
   times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry, expiry: mandate.message.expiry });
@@ -288,7 +289,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
   check(m.checkCompleted, 'CHECK_INCOMPLETE', 'result.checkCompleted');
   check(m.invoicedFee === c.acceptance.message.agreedFee, 'FEE_MISMATCH', 'result.invoicedFee');
   check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
-  check(m.payoutRecipient === pinned.providers[c.winner].payout, 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
+  check(sameAddress(m.payoutRecipient, pinned.providers[c.winner].payout), 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
   times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
   // SettlementVault settles only in a block with completedAt <= block.timestamp <= the mandate's
   // expiry, so a result completed after the expiry can never be settled.

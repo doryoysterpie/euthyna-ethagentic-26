@@ -1,8 +1,8 @@
 import {
   createPublicClient, http, encodeFunctionData, decodeFunctionResult, decodeEventLog,
-  type Address, type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
+  type Hex, type PublicClient, type RpcTransactionReceipt, type RpcBlock,
 } from 'viem'
-import { strictAddress } from '../.build/shared/index.js'
+import { sameAddress, strictAddress } from '../.build/shared/index.js'
 import { hash } from './input.js'
 import { parseIntegerJson } from './json.js'
 import { vaultAbi, transferAbi } from './abi.js'
@@ -23,12 +23,6 @@ export interface ReceiptCache {
 }
 type ChainResult = { stage: Stage, cache?: ReceiptCache }
 const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase()
-/** The address `value` names, read by the one strict reader, or undefined when it refuses it. */
-function addressOf(value: unknown): Address | undefined {
-  try { return strictAddress(value, 'address') } catch { return undefined }
-}
-/** True when both values are addresses the strict reader accepts and they name the same address. */
-const sameAddress = (a: unknown, b: unknown) => { const x = addressOf(a); return x !== undefined && x === addressOf(b) }
 
 /**
  * A receipt cache as replay reads it: every address in it (the vault and token it names, the receipt's
