@@ -5,7 +5,7 @@ import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, rmSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -200,4 +200,34 @@ test('both forge runs can write their checkout-local signature cache', t => {
   const run = freeze(s);
   assert.equal(run.status, 0, 'forge cache is outside the checkout or unwritable');
   assert.equal(readFileSync(join(s.contracts, 'cache', 'freeze-home', '.foundry', 'cache', 'calls'), 'utf8'), 'call\ncall\n');
+});
+
+
+const replaySource = resolve(import.meta.dirname, '../../../artifacts/evidence/breaks');
+
+test('freezing keeps every published replay file at its original path and outside the local index', () => {
+  const s = setUp();
+  const replay = join(s.to, 'breaks');
+  cpSync(replaySource, replay, { recursive: true });
+  const run = freeze(s);
+  assert.equal(run.status, 0, 'replay archive prevented publication');
+  assert.ok(existsSync(replay), 'replay archive was removed');
+  assert.deepEqual(readdirSync(replay).sort(), readdirSync(replaySource).sort());
+  for (const name of readdirSync(replay)) {
+    assert.ok(sha(join(replay, name)) === sha(join(replaySource, name)), 'a replay file changed');
+  }
+  const index = JSON.parse(readFileSync(join(s.to, 'INDEX.json'), 'utf8'));
+  assert.ok(index.files.every((entry: {file: string}) => !entry.file.startsWith('breaks')), 'replay files entered the local index');
+});
+
+test('a changed replay patch refuses the freeze and keeps the previous evidence', () => {
+  const s = setUp();
+  const replay = join(s.to, 'breaks');
+  cpSync(replaySource, replay, { recursive: true });
+  const name = readdirSync(replay).find(name => name.endsWith('.patch'))!;
+  writeFileSync(join(replay, name), 'changed patch');
+  const run = freeze(s);
+  assert.ok(run.status === 1, 'a changed replay patch was accepted');
+  assert.match(run.stderr, /replay archive differs from the committed files/);
+  assert.ok(existsSync(join(s.to, 'kept.txt')), 'the previous evidence was removed');
 });
