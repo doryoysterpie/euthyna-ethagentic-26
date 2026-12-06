@@ -45,6 +45,8 @@ export const decimalAmountFields = {
   transaction: new Set<string>(['txn_amount']),
 } as const
 
+export const lineItemNonMoneyKeys = ['description', 'item', 'quantity'] as const
+
 export const lineItemMoneyKeys = [
   'unit_price',
   'amount',
@@ -58,8 +60,10 @@ export const lineItemMoneyKeys = [
   'discount',
 ] as const
 
+export const lineItemKeys = [...lineItemNonMoneyKeys, ...lineItemMoneyKeys] as const
+
 const lineItemMoneyKeySet = new Set<string>(lineItemMoneyKeys)
-const moneyKeyPattern = /(?:^|_)(?:price|amount|total|subtotal|tax|fee|cost|discount|balance)$/i
+const lineItemAllowedKeySet = new Set<string>(lineItemKeys)
 
 export function assertCanonicalDecimalString(value: string, field = 'amount'): string {
   unicodeString(value)
@@ -113,28 +117,36 @@ function isPlainObject(value: object): value is JsonObject {
   return proto === Object.prototype || proto === null
 }
 
-function validateLineItemMoneyFields(value: Json): void {
-  if (value === null || typeof value !== 'object') return
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.hasOwn(value, i)) throw new TypeError('Sparse array')
-      validateLineItemMoneyFields(value[i] as Json)
+function validateLineItems(value: Json): void {
+  if (!Array.isArray(value)) throw new TypeError('Expected line_items array')
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.hasOwn(value, i)) throw new TypeError('Sparse array')
+    const item = value[i]
+    if (item === null || typeof item !== 'object' || Array.isArray(item) || !isPlainObject(item)) {
+      throw new TypeError('Expected line_items element to be a plain object')
     }
-    return
-  }
-  const object = value as JsonObject
-  for (const key of Object.keys(object)) {
-    const entry = object[key]
-    if (entry === undefined) throw new TypeError('Undefined JSON value')
-    if (lineItemMoneyKeySet.has(key)) {
-      if (typeof entry !== 'string') {
-        throw new TypeError(`Expected canonical decimal string for money key ${key}`)
+    const object = item as JsonObject
+    for (const key of Object.keys(object)) {
+      const entry = object[key]
+      if (entry === undefined) throw new TypeError('Undefined JSON value')
+      if (!lineItemAllowedKeySet.has(key)) {
+        throw new TypeError(`Unsupported line_items key: ${key}`)
       }
-      assertCanonicalDecimalString(entry, key)
-    } else if (moneyKeyPattern.test(key)) {
-      throw new TypeError(`Money key missing from lineItemMoneyKeys: ${key}`)
-    } else {
-      validateLineItemMoneyFields(entry)
+      if (lineItemMoneyKeySet.has(key)) {
+        if (typeof entry !== 'string') {
+          throw new TypeError(`Expected canonical decimal string for money key ${key}`)
+        }
+        assertCanonicalDecimalString(entry, key)
+      } else if (key === 'quantity') {
+        if (typeof entry !== 'number' || !Number.isFinite(entry)) {
+          throw new TypeError('Expected finite number for line_items quantity')
+        }
+      } else {
+        if (typeof entry !== 'string') {
+          throw new TypeError(`Expected string for line_items key ${key}`)
+        }
+        unicodeString(entry)
+      }
     }
   }
 }
@@ -178,7 +190,7 @@ export function canonicalValue<S extends SchemaName>(
   if (schema === 'invoice' && field === 'line_items') {
     const items = (record as InvoiceRecord).line_items
     if (!Array.isArray(items)) throw new TypeError('Expected array for line_items')
-    validateLineItemMoneyFields(items)
+    validateLineItems(items)
     return canonicalJson(items)
   }
   const value = (record as Record<string, unknown>)[field]

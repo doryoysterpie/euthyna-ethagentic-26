@@ -37,11 +37,16 @@ library EvidenceVaultRecords {
     uint8 internal constant VERDICT_DRAFT_WRITTEN = 5;
 
     error InvalidFamily(uint8 family);
+    error UnexpectedFamily(uint8 expected, uint8 actual);
+    error TaskIdMismatch(bytes32 expected, bytes32 actual);
     error InvalidReasonCode(uint8 reasonCode);
     error InvalidVerdictCode(uint8 verdictCode);
     error NonZeroFeeForFamily(uint8 family);
     error NonZeroRecipientForFamily(uint8 family);
     error NonZeroArtifactHashForFamily(uint8 family);
+    error EmptyReceiptChain();
+    error ReceiptChainLinkMismatch(uint256 index, bytes32 expectedParent, bytes32 actualParent);
+    error FinalReceiptMismatch(bytes32 expected, bytes32 actual);
 
     string internal constant DOMAIN_NAME = "EvidenceVault";
     string internal constant DOMAIN_VERSION = "1";
@@ -292,11 +297,25 @@ library EvidenceVaultRecords {
         return _digest(domain, message);
     }
 
-    function buildQuoteEnvelope(bytes32 domain, QuoteEnvelopeV2 memory message) internal pure returns (bytes32) {
+    function buildQuoteEnvelope(bytes32 domain, MandateV2 memory mandate, QuoteEnvelopeV2 memory message)
+        internal
+        pure
+        returns (bytes32)
+    {
+        requireValidFamily(mandate.family);
+        if (mandate.family != FAMILY_PURCHASING) revert UnexpectedFamily(FAMILY_PURCHASING, mandate.family);
+        if (message.taskId != mandate.taskId) revert TaskIdMismatch(mandate.taskId, message.taskId);
         return _digest(domain, message);
     }
 
-    function buildOrderAcceptance(bytes32 domain, OrderAcceptanceV2 memory message) internal pure returns (bytes32) {
+    function buildOrderAcceptance(bytes32 domain, MandateV2 memory mandate, OrderAcceptanceV2 memory message)
+        internal
+        pure
+        returns (bytes32)
+    {
+        requireValidFamily(mandate.family);
+        if (mandate.family != FAMILY_PURCHASING) revert UnexpectedFamily(FAMILY_PURCHASING, mandate.family);
+        if (message.taskId != mandate.taskId) revert TaskIdMismatch(mandate.taskId, message.taskId);
         return _digest(domain, message);
     }
 
@@ -317,9 +336,31 @@ library EvidenceVaultRecords {
         pure
         returns (bytes32)
     {
+        requireValidFamily(mandate.family);
+        if (message.taskId != mandate.taskId) revert TaskIdMismatch(mandate.taskId, message.taskId);
         requireValidActionSettlement(mandate.family, message.invoicedFee, message.payoutRecipient);
         requireValidArtifactHash(mandate.family, message.artifactHash);
         return _digest(domain, message);
+    }
+
+    function verifyReceiptChain(
+        bytes32 domain,
+        bytes32 requestParentHash,
+        ReleaseReceiptV2[] memory receipts,
+        bytes32 actionReleaseReceiptHash
+    ) internal pure returns (bytes32 lastReceiptDigest) {
+        if (receipts.length == 0) revert EmptyReceiptChain();
+        bytes32 expectedParent = requestParentHash;
+        for (uint256 i; i < receipts.length; ++i) {
+            if (receipts[i].parentHash != expectedParent) {
+                revert ReceiptChainLinkMismatch(i, expectedParent, receipts[i].parentHash);
+            }
+            expectedParent = buildReleaseReceipt(domain, receipts[i]);
+        }
+        if (expectedParent != actionReleaseReceiptHash) {
+            revert FinalReceiptMismatch(actionReleaseReceiptHash, expectedParent);
+        }
+        return expectedParent;
     }
 
     function buildCountersign(bytes32 domain, CountersignV2 memory message) internal pure returns (bytes32) {

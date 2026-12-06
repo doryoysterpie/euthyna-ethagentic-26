@@ -11,12 +11,37 @@ contract ValidationCheckHarness is CommonBase {
         return R.buildMandate(domain, message);
     }
 
+    function buildQuoteEnvelope(bytes32 domain, R.MandateV2 memory mandate, R.QuoteEnvelopeV2 memory message)
+        external
+        pure
+        returns (bytes32)
+    {
+        return R.buildQuoteEnvelope(domain, mandate, message);
+    }
+
+    function buildOrderAcceptance(bytes32 domain, R.MandateV2 memory mandate, R.OrderAcceptanceV2 memory message)
+        external
+        pure
+        returns (bytes32)
+    {
+        return R.buildOrderAcceptance(domain, mandate, message);
+    }
+
     function buildActionRecord(bytes32 domain, R.MandateV2 memory mandate, R.ActionRecordV2 memory message)
         external
         pure
         returns (bytes32)
     {
         return R.buildActionRecord(domain, mandate, message);
+    }
+
+    function verifyReceiptChain(
+        bytes32 domain,
+        bytes32 requestParentHash,
+        R.ReleaseReceiptV2[] memory receipts,
+        bytes32 actionReleaseReceiptHash
+    ) external pure returns (bytes32) {
+        return R.verifyReceiptChain(domain, requestParentHash, receipts, actionReleaseReceiptHash);
     }
 
     function buildReleaseRefusal(bytes32 domain, R.ReleaseRefusalV2 memory message) external pure returns (bytes32) {
@@ -27,22 +52,27 @@ contract ValidationCheckHarness is CommonBase {
         return R.outcomeCommit(taskId, salt, verdictCode);
     }
 
+    function parseUint256(string memory json, string memory path) public pure returns (uint256) {
+        require(vm.parseJson(json, path).length == 32, "string in integer field");
+        return vm.parseJsonUint(json, path);
+    }
+
     function parseUint8(string memory json, string memory path) external pure returns (uint8) {
-        uint256 v = vm.parseJsonUint(json, path);
+        uint256 v = parseUint256(json, path);
         require(v <= type(uint8).max, "uint8 overflow");
         // forge-lint: disable-next-line(unsafe-typecast)
         return uint8(v);
     }
 
     function parseUint32(string memory json, string memory path) external pure returns (uint32) {
-        uint256 v = vm.parseJsonUint(json, path);
+        uint256 v = parseUint256(json, path);
         require(v <= type(uint32).max, "uint32 overflow");
         // forge-lint: disable-next-line(unsafe-typecast)
         return uint32(v);
     }
 
     function parseUint64(string memory json, string memory path) external pure returns (uint64) {
-        uint256 v = vm.parseJsonUint(json, path);
+        uint256 v = parseUint256(json, path);
         require(v <= type(uint64).max, "uint64 overflow");
         // forge-lint: disable-next-line(unsafe-typecast)
         return uint64(v);
@@ -89,6 +119,7 @@ contract EvidenceVaultRecordsTest is Test {
     function testCheckedBuildersRefuseInvalidInputs() public {
         bytes32 domain = R.domainSeparator(31337, FIXTURE_CONTRACT);
         _checkRefusedMandateAndActionCases(domain);
+        _checkRefusedCrossTaskAndWrongFamilyCases(domain);
         _checkRefusedReasonAndVerdictCases(domain);
     }
 
@@ -134,6 +165,46 @@ contract EvidenceVaultRecordsTest is Test {
         badAction.artifactHash = keccak256("unexpected-draft");
         vm.expectRevert(abi.encodeWithSelector(R.NonZeroArtifactHashForFamily.selector, R.FAMILY_PURCHASING));
         harness.buildActionRecord(domain, orderMandate, badAction);
+
+    }
+
+    function _checkRefusedCrossTaskAndWrongFamilyCases(bytes32 domain) private {
+        string memory orderJson = vm.readFile("../packages/shared/fixtures/v2/order-1.bundle.json");
+        string memory screenJson = vm.readFile("../packages/shared/fixtures/v2/screen-1.bundle.json");
+        string memory reportJson = vm.readFile("../packages/shared/fixtures/v2/report-1.bundle.json");
+        R.MandateV2 memory orderMandate = _mandate(orderJson);
+        R.MandateV2 memory screenMandate = _mandate(screenJson);
+        R.MandateV2 memory reportMandate = _mandate(reportJson);
+        R.ActionRecordV2 memory screenAction = _action(screenJson);
+
+        vm.expectRevert(abi.encodeWithSelector(R.TaskIdMismatch.selector, orderMandate.taskId, screenAction.taskId));
+        harness.buildActionRecord(domain, orderMandate, screenAction);
+
+        R.QuoteEnvelopeV2 memory alpha = _quote(orderJson, "alpha");
+        alpha.taskId = screenMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.UnexpectedFamily.selector, R.FAMILY_PURCHASING, R.FAMILY_SCREENING));
+        harness.buildQuoteEnvelope(domain, screenMandate, alpha);
+
+        alpha.taskId = reportMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.UnexpectedFamily.selector, R.FAMILY_PURCHASING, R.FAMILY_REPORTING));
+        harness.buildQuoteEnvelope(domain, reportMandate, alpha);
+
+        alpha.taskId = screenMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.TaskIdMismatch.selector, orderMandate.taskId, screenMandate.taskId));
+        harness.buildQuoteEnvelope(domain, orderMandate, alpha);
+
+        R.OrderAcceptanceV2 memory acc = _acceptance(orderJson);
+        acc.taskId = screenMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.UnexpectedFamily.selector, R.FAMILY_PURCHASING, R.FAMILY_SCREENING));
+        harness.buildOrderAcceptance(domain, screenMandate, acc);
+
+        acc.taskId = reportMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.UnexpectedFamily.selector, R.FAMILY_PURCHASING, R.FAMILY_REPORTING));
+        harness.buildOrderAcceptance(domain, reportMandate, acc);
+
+        acc.taskId = screenMandate.taskId;
+        vm.expectRevert(abi.encodeWithSelector(R.TaskIdMismatch.selector, orderMandate.taskId, screenMandate.taskId));
+        harness.buildOrderAcceptance(domain, orderMandate, acc);
     }
 
     function _checkRefusedReasonAndVerdictCases(bytes32 domain) private {
@@ -182,6 +253,19 @@ contract EvidenceVaultRecordsTest is Test {
 
         vm.expectRevert("uint64 overflow");
         harness.parseUint64(overflowJson, ".issuedAt");
+
+        string memory quotedJson = '{"family":"1","signedAt":"1800005060","maxFee":"0","quotedHex":"0x7b"}';
+        vm.expectRevert("string in integer field");
+        harness.parseUint8(quotedJson, ".family");
+
+        vm.expectRevert("string in integer field");
+        harness.parseUint64(quotedJson, ".signedAt");
+
+        vm.expectRevert("string in integer field");
+        harness.parseUint256(quotedJson, ".maxFee");
+
+        vm.expectRevert();
+        harness.parseUint256(quotedJson, ".quotedHex");
     }
 
     function testRefusesUndeclaredKeyOnSignedEnvelope() public {
@@ -212,8 +296,8 @@ contract EvidenceVaultRecordsTest is Test {
 
         R.EvidenceDigests memory d = R.EvidenceDigests({
             mandate: R.buildMandate(domain, mandate),
-            winningQuote: R.buildQuoteEnvelope(domain, beta),
-            acceptance: R.buildOrderAcceptance(domain, acceptance),
+            winningQuote: R.buildQuoteEnvelope(domain, mandate, beta),
+            acceptance: R.buildOrderAcceptance(domain, mandate, acceptance),
             releaseReceipt: R.buildReleaseReceipt(domain, receipt),
             actionRecord: R.buildActionRecord(domain, mandate, action),
             countersign: bytes32(0)
@@ -240,24 +324,22 @@ contract EvidenceVaultRecordsTest is Test {
         assertEq(receipt.approvalHash, bytes32(0), "order-1 approvalHash");
         assertEq(action.artifactHash, bytes32(0), "order-1 artifactHash");
 
-        _checkOrder1Subrecords(json, domain, mandate.taskId, d.winningQuote, beta.requiredFieldsCommit, acceptance);
+        _checkOrder1Subrecords(
+            json, domain, mandate, d.winningQuote, beta.requiredFieldsCommit, acceptance.consideredQuotesRoot
+        );
     }
 
     function _checkOrder1Subrecords(
         string memory json,
         bytes32 domain,
-        bytes32 taskId,
+        R.MandateV2 memory mandate,
         bytes32 betaDigest,
         bytes32 requiredFieldsCommit,
-        R.OrderAcceptanceV2 memory acceptance
+        bytes32 expectedQuotesRoot
     ) private view {
-        R.QuoteEnvelopeV2 memory alpha = _quote(json, "alpha");
-        R.ReleaseRequestV2 memory request = _request(json);
-        R.DeliveryAckV2 memory ack = _ack(json);
-
-        bytes32 alphaDigest = R.buildQuoteEnvelope(domain, alpha);
-        bytes32 requestDigest = R.buildReleaseRequest(domain, request);
-        bytes32 ackDigest = R.buildDeliveryAck(domain, ack);
+        bytes32 alphaDigest = R.buildQuoteEnvelope(domain, mandate, _quote(json, "alpha"));
+        bytes32 requestDigest = R.buildReleaseRequest(domain, _request(json));
+        bytes32 ackDigest = R.buildDeliveryAck(domain, _ack(json));
 
         assertEq(alphaDigest, _expected(json, "alpha"), "order-1 alpha");
         assertEq(requestDigest, _expected(json, "releaseRequest"), "order-1 releaseRequest");
@@ -267,14 +349,14 @@ contract EvidenceVaultRecordsTest is Test {
         assertEq(ECDSA.recover(requestDigest, _sig(json, "releaseRequest")), _account(json, "agent"));
         assertEq(ECDSA.recover(ackDigest, _sig(json, "deliveryAck")), _account(json, "betaSigner"));
 
-        assertEq(request.requestedFieldsCommit, requiredFieldsCommit, "order-1 requestedFieldsCommit");
-        assertEq(ack.releasedFieldsCommit, requiredFieldsCommit, "order-1 ack releasedFieldsCommit");
+        assertEq(_request(json).requestedFieldsCommit, requiredFieldsCommit, "order-1 requestedFieldsCommit");
+        assertEq(_ack(json).releasedFieldsCommit, requiredFieldsCommit, "order-1 ack releasedFieldsCommit");
 
         bytes32[] memory quotes = new bytes32[](2);
         quotes[0] = alphaDigest;
         quotes[1] = betaDigest;
-        assertEq(R.consideredQuotesRoot(quotes), acceptance.consideredQuotesRoot, "order-1 quotes root");
-        assertEq(R.deliveryId(taskId, requestDigest), ack.deliveryId, "order-1 deliveryId");
+        assertEq(R.consideredQuotesRoot(quotes), expectedQuotesRoot, "order-1 quotes root");
+        assertEq(R.deliveryId(mandate.taskId, requestDigest), _ack(json).deliveryId, "order-1 deliveryId");
     }
 
     function testScreen1DigestAgreementAndLinks() public view {
@@ -324,10 +406,22 @@ contract EvidenceVaultRecordsTest is Test {
             "payee_account_ref"
         ];
         bytes32[] memory leaves = new bytes32[](9);
+        assertEq(vm.parseJsonKeys(inputs, ".invoice.line_items[0]").length, 3, "line_items[0] key count");
         for (uint8 i; i < 9; ++i) {
-            string memory val = i == 4
-                ? '[{"description":"Cedar plank","quantity":10,"unit_price":"42.00"}]'
-                : vm.parseJsonString(inputs, string.concat(".invoice.", names[i]));
+            string memory val;
+            if (i == 4) {
+                val = string.concat(
+                    '[{"description":"',
+                    vm.parseJsonString(inputs, ".invoice.line_items[0].description"),
+                    '","quantity":',
+                    vm.toString(harness.parseUint256(inputs, ".invoice.line_items[0].quantity")),
+                    ',"unit_price":"',
+                    vm.parseJsonString(inputs, ".invoice.line_items[0].unit_price"),
+                    '"}]'
+                );
+            } else {
+                val = vm.parseJsonString(inputs, string.concat(".invoice.", names[i]));
+            }
             bytes32 salt = vm.parseJsonBytes32(inputs, string.concat(".fieldValueSalts.", names[i]));
             leaves[i] = R.fieldLeaf(mandate.taskId, i, names[i], salt, val);
         }
@@ -479,32 +573,32 @@ contract EvidenceVaultRecordsTest is Test {
         bytes32 requestHash = _expected(screenJson, "releaseRequest");
 
         R.ReleaseApprovalV2 memory approval = R.ReleaseApprovalV2({
-            taskId: taskId, releaseRequestHash: requestHash, approvedItems: 1, approvedAt: 1800005015
+            taskId: taskId, releaseRequestHash: requestHash, approvedItems: 70000, approvedAt: 1800005015
         });
         bytes32 approvalDigest = R.buildReleaseApproval(domain, approval);
         assertEq(
             approvalDigest,
-            0xbd50b0f1457aa69ae8e7f3e29247a8715cba4117db14a0afeface051385a5217,
+            0xf2ef2a49990e0bc26ed9a464a32e385e3aa8ec1d9a937c112f110c4652d4affc,
             "pinned ReleaseApproval digest"
         );
         bytes memory approvalSig =
-            hex"e4e5fe9639ed28cc35ffed6f0f4afa393802449308e0a00d1adf9825be7f34507ac7ac0c2a8c24096cf30d107124e60d830d156441004fe5b56416af893426241c";
+            hex"1a8a952605424c11006798e51d84ac696330826e416b5cbd1a539e6c9785702247d13e69a4a2b87dff940045f445f89ebdb3976cbc3dbd68c9a5e96b66623d8a1c";
         assertEq(ECDSA.recover(approvalDigest, approvalSig), _account(screenJson, "officer"));
 
         R.ReleaseRefusalV2 memory refusal = R.ReleaseRefusalV2({
             taskId: taskId,
             releaseRequestHash: requestHash,
             reasonCode: R.REFUSAL_LIMIT_EXCEEDED,
-            refusedAt: 1800005015
+            refusedAt: 5000000000
         });
         bytes32 refusalDigest = R.buildReleaseRefusal(domain, refusal);
         assertEq(
             refusalDigest,
-            0x0bbfaded18bb138f9d710bed58d022c3f7004865efb6b8dd68a6abcfc2b0e118,
+            0x0e17a2a6fefd648c66f43e858d0a79746124b4cf2d6c3c37e941ff18fcc29293,
             "pinned ReleaseRefusal digest"
         );
         bytes memory refusalSig =
-            hex"b22215a70f5d3dbbbb94bbce60b4693c34a0b8a7f42ab45d30e8a33f1899a66b155df4ba758c8ada5188f173115d0b4bf6ab338a9b61376d244778370880621a1b";
+            hex"c37c371a155b8c4e36b077440308fbf1efbe96b18201f42ec73b0b68a49fc6986f7cec1c5779df5f5fbe3d73b86c85c09651dc83316d6c905e2911586bd6ec981c";
         assertEq(ECDSA.recover(refusalDigest, refusalSig), _account(screenJson, "releaseAuthority"));
     }
 
@@ -526,13 +620,14 @@ contract EvidenceVaultRecordsTest is Test {
         R.QuoteEnvelopeV2 memory beta = _quote(json, "beta");
         R.OrderAcceptanceV2 memory acceptance = _acceptance(json);
 
+        R.MandateV2 memory mandate = _mandate(json);
         bytes32[] memory quotes = new bytes32[](2);
-        quotes[0] = R.buildQuoteEnvelope(domain, alpha);
-        quotes[1] = R.buildQuoteEnvelope(domain, beta);
+        quotes[0] = R.buildQuoteEnvelope(domain, mandate, alpha);
+        quotes[1] = R.buildQuoteEnvelope(domain, mandate, beta);
         assertEq(R.consideredQuotesRoot(quotes), acceptance.consideredQuotesRoot);
 
         alpha.fee += 1;
-        quotes[0] = R.buildQuoteEnvelope(domain, alpha);
+        quotes[0] = R.buildQuoteEnvelope(domain, mandate, alpha);
         assertTrue(
             R.consideredQuotesRoot(quotes) != acceptance.consideredQuotesRoot,
             "substituted losing quote must fail root"
@@ -564,7 +659,7 @@ contract EvidenceVaultRecordsTest is Test {
         }
     }
 
-    function testReleaseApprovalAndMultiReceiptParentChain() public view {
+    function testReleaseApprovalAndMultiReceiptParentChain() public {
         string memory screenJson = vm.readFile("../packages/shared/fixtures/v2/screen-1.bundle.json");
         bytes32 domain = _domain(screenJson);
         bytes32 taskId = _mandate(screenJson).taskId;
@@ -604,9 +699,7 @@ contract EvidenceVaultRecordsTest is Test {
         });
         bytes32 secondDigest = R.buildReleaseReceipt(domain, second);
 
-        assertEq(first.parentHash, mandateHash);
-        assertEq(second.parentHash, firstDigest);
-        assertTrue(second.parentHash != mandateHash, "broken later receipt link must fail");
+        _checkReceiptChainValidation(domain, mandateHash, first, second, firstDigest, secondDigest);
 
         R.EvidenceDigests memory digests = R.EvidenceDigests({
             mandate: mandateHash,
@@ -620,6 +713,40 @@ contract EvidenceVaultRecordsTest is Test {
         digests.releaseReceipt = firstDigest;
         bytes32 bundleWithFirst = R.evidenceBundleHash(taskId, digests);
         assertTrue(bundleWithLast != bundleWithFirst, "multi-receipt bundle must use last receipt");
+    }
+
+    function _checkReceiptChainValidation(
+        bytes32 domain,
+        bytes32 mandateHash,
+        R.ReleaseReceiptV2 memory first,
+        R.ReleaseReceiptV2 memory second,
+        bytes32 firstDigest,
+        bytes32 secondDigest
+    ) private {
+        R.ReleaseReceiptV2[] memory chain = new R.ReleaseReceiptV2[](2);
+        chain[0] = first;
+        chain[1] = second;
+        assertEq(harness.verifyReceiptChain(domain, mandateHash, chain, secondDigest), secondDigest);
+
+        R.ReleaseReceiptV2[] memory reversed = new R.ReleaseReceiptV2[](2);
+        reversed[0] = second;
+        reversed[1] = first;
+        vm.expectRevert(abi.encodeWithSelector(R.ReceiptChainLinkMismatch.selector, uint256(0), mandateHash, firstDigest));
+        harness.verifyReceiptChain(domain, mandateHash, reversed, secondDigest);
+
+        vm.expectRevert(abi.encodeWithSelector(R.FinalReceiptMismatch.selector, firstDigest, secondDigest));
+        harness.verifyReceiptChain(domain, mandateHash, chain, firstDigest);
+
+        R.ReleaseReceiptV2[] memory brokenLater = new R.ReleaseReceiptV2[](2);
+        brokenLater[0] = first;
+        brokenLater[1] = second;
+        brokenLater[1].parentHash = mandateHash;
+        bytes32 brokenLaterDigest = R.buildReleaseReceipt(domain, brokenLater[1]);
+        vm.expectRevert(abi.encodeWithSelector(R.ReceiptChainLinkMismatch.selector, uint256(1), firstDigest, mandateHash));
+        harness.verifyReceiptChain(domain, mandateHash, brokenLater, brokenLaterDigest);
+
+        vm.expectRevert(abi.encodeWithSelector(R.EmptyReceiptChain.selector));
+        harness.verifyReceiptChain(domain, mandateHash, new R.ReleaseReceiptV2[](0), secondDigest);
     }
 
     function _checkCountersignedFixture(string memory json, string memory label, uint8 expectedFamily) private view {
@@ -704,7 +831,7 @@ contract EvidenceVaultRecordsTest is Test {
             family: harness.parseUint8(json, string.concat(p, ".family")),
             agent: vm.parseJsonAddress(json, string.concat(p, ".agent")),
             humanRoleHash: vm.parseJsonBytes32(json, string.concat(p, ".humanRoleHash")),
-            maxFee: vm.parseJsonUint(json, string.concat(p, ".maxFee")),
+            maxFee: harness.parseUint256(json, string.concat(p, ".maxFee")),
             allowedFieldsCommit: vm.parseJsonBytes32(json, string.concat(p, ".allowedFieldsCommit")),
             maxItems: harness.parseUint32(json, string.concat(p, ".maxItems")),
             maxItemsPerHour: harness.parseUint32(json, string.concat(p, ".maxItemsPerHour")),
@@ -722,7 +849,7 @@ contract EvidenceVaultRecordsTest is Test {
             mandateHash: vm.parseJsonBytes32(json, string.concat(p, ".mandateHash")),
             providerSigner: vm.parseJsonAddress(json, string.concat(p, ".providerSigner")),
             payoutRecipient: vm.parseJsonAddress(json, string.concat(p, ".payoutRecipient")),
-            fee: vm.parseJsonUint(json, string.concat(p, ".fee")),
+            fee: harness.parseUint256(json, string.concat(p, ".fee")),
             requiredFieldsCommit: vm.parseJsonBytes32(json, string.concat(p, ".requiredFieldsCommit")),
             requiredFieldCount: harness.parseUint8(json, string.concat(p, ".requiredFieldCount")),
             quotedAt: harness.parseUint64(json, string.concat(p, ".quotedAt")),
@@ -737,7 +864,7 @@ contract EvidenceVaultRecordsTest is Test {
             mandateHash: vm.parseJsonBytes32(json, string.concat(p, ".mandateHash")),
             selectedQuoteHash: vm.parseJsonBytes32(json, string.concat(p, ".selectedQuoteHash")),
             consideredQuotesRoot: vm.parseJsonBytes32(json, string.concat(p, ".consideredQuotesRoot")),
-            agreedFee: vm.parseJsonUint(json, string.concat(p, ".agreedFee")),
+            agreedFee: harness.parseUint256(json, string.concat(p, ".agreedFee")),
             payoutRecipient: vm.parseJsonAddress(json, string.concat(p, ".payoutRecipient")),
             acceptedAt: harness.parseUint64(json, string.concat(p, ".acceptedAt"))
         });
@@ -789,7 +916,7 @@ contract EvidenceVaultRecordsTest is Test {
             outcomeCommit: vm.parseJsonBytes32(json, string.concat(p, ".outcomeCommit")),
             artifactHash: vm.parseJsonBytes32(json, string.concat(p, ".artifactHash")),
             checkCompleted: vm.parseJsonBool(json, string.concat(p, ".checkCompleted")),
-            invoicedFee: vm.parseJsonUint(json, string.concat(p, ".invoicedFee")),
+            invoicedFee: harness.parseUint256(json, string.concat(p, ".invoicedFee")),
             payoutRecipient: vm.parseJsonAddress(json, string.concat(p, ".payoutRecipient")),
             completedAt: harness.parseUint64(json, string.concat(p, ".completedAt"))
         });
@@ -917,8 +1044,8 @@ contract EvidenceVaultRecordsTest is Test {
         keys[3] = "signedAt";
     }
 
-    function _domain(string memory json) private pure returns (bytes32) {
-        uint256 chain = vm.parseJsonUint(json, ".domain.chainId");
+    function _domain(string memory json) private view returns (bytes32) {
+        uint256 chain = harness.parseUint256(json, ".domain.chainId");
         address target = vm.parseJsonAddress(json, ".domain.verifyingContract");
         assertEq(chain, 31337);
         assertEq(target, FIXTURE_CONTRACT);

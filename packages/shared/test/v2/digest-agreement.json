@@ -111,11 +111,11 @@
       "message": {
         "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
         "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
-        "approvedItems": 1,
+        "approvedItems": 70000,
         "approvedAt": 1800005015
       },
-      "signature": "0xe4e5fe9639ed28cc35ffed6f0f4afa393802449308e0a00d1adf9825be7f34507ac7ac0c2a8c24096cf30d107124e60d830d156441004fe5b56416af893426241c",
-      "expectedDigest": "0xbd50b0f1457aa69ae8e7f3e29247a8715cba4117db14a0afeface051385a5217"
+      "signature": "0x1a8a952605424c11006798e51d84ac696330826e416b5cbd1a539e6c9785702247d13e69a4a2b87dff940045f445f89ebdb3976cbc3dbd68c9a5e96b66623d8a1c",
+      "expectedDigest": "0xf2ef2a49990e0bc26ed9a464a32e385e3aa8ec1d9a937c112f110c4652d4affc"
     },
     "releaseRefusal": {
       "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
@@ -123,10 +123,10 @@
         "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
         "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
         "reasonCode": 7,
-        "refusedAt": 1800005015
+        "refusedAt": 5000000000
       },
-      "signature": "0xb22215a70f5d3dbbbb94bbce60b4693c34a0b8a7f42ab45d30e8a33f1899a66b155df4ba758c8ada5188f173115d0b4bf6ab338a9b61376d244778370880621a1b",
-      "expectedDigest": "0x0bbfaded18bb138f9d710bed58d022c3f7004865efb6b8dd68a6abcfc2b0e118"
+      "signature": "0xc37c371a155b8c4e36b077440308fbf1efbe96b18201f42ec73b0b68a49fc6986f7cec1c5779df5f5fbe3d73b86c85c09651dc83316d6c905e2911586bd6ec981c",
+      "expectedDigest": "0x0e17a2a6fefd648c66f43e858d0a79746124b4cf2d6c3c37e941ff18fcc29293"
     }
   }
 }

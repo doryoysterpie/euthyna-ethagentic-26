@@ -167,6 +167,42 @@ const declaredFieldSets = Object.fromEntries(
   ]),
 ) as Record<RecordName, Set<string>>
 
+const MAX_UINT8 = 0xff
+const MAX_UINT32 = 0xffffffff
+const MAX_UINT64 = 0xffffffffffffffffn
+const MAX_UINT256 = (1n << 256n) - 1n
+const BYTES32_PATTERN = /^0x[0-9a-fA-F]{64}$/
+const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
+
+export const expectedRecordKeysByFamily: Readonly<Record<FamilyCode, readonly string[]>> = {
+  [FAMILY_PURCHASING]: [
+    'mandate',
+    'alpha',
+    'beta',
+    'acceptance',
+    'releaseRequest',
+    'deliveryAck',
+    'releaseReceipt',
+    'actionRecord',
+  ],
+  [FAMILY_SCREENING]: [
+    'mandate',
+    'releaseRequest',
+    'deliveryAck',
+    'releaseReceipt',
+    'actionRecord',
+    'countersign',
+  ],
+  [FAMILY_REPORTING]: [
+    'mandate',
+    'releaseRequest',
+    'deliveryAck',
+    'releaseReceipt',
+    'actionRecord',
+    'countersign',
+  ],
+}
+
 export function assertExactRecordKeys<N extends RecordName>(
   primaryType: N,
   message: Record<string, unknown>,
@@ -196,6 +232,122 @@ export function assertSignedEnvelopeKeys<N extends RecordName>(
   assertExactRecordKeys(primaryType, msg as Record<string, unknown>)
 }
 
+export function assertBundleRecordKeys(
+  family: number,
+  records: Record<string, unknown>,
+  options: { countersignRequired?: boolean; approvalPresent?: boolean } = {},
+): void {
+  assertValidFamily(family)
+  const countersignRequired = options.countersignRequired ?? family !== FAMILY_PURCHASING
+  const approvalPresent = options.approvalPresent ?? false
+  const required = new Set<string>(expectedRecordKeysByFamily[family])
+  if (!countersignRequired) required.delete('countersign')
+  if (countersignRequired) required.add('countersign')
+  if (approvalPresent) required.add('releaseApproval')
+
+  for (const key of Object.keys(records)) {
+    if (!required.has(key)) {
+      throw new TypeError(`Unexpected record entry for family ${family}: ${key}`)
+    }
+  }
+  for (const key of required) {
+    if (!Object.hasOwn(records, key)) {
+      throw new TypeError(`Missing record entry for family ${family}: ${key}`)
+    }
+  }
+}
+
+export function assertReleaseRequestOpeningKeys(opening: Record<string, unknown>): void {
+  if (Object.hasOwn(opening, 'requestFieldsSalt')) {
+    throw new TypeError('Deprecated opening key requestFieldsSalt is refused; use quoteFieldsSalt')
+  }
+  const keys = Object.keys(opening)
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(opening, 'requestedNames') ||
+    !Object.hasOwn(opening, 'quoteFieldsSalt')
+  ) {
+    throw new TypeError('ReleaseRequest opening must have exact keys requestedNames and quoteFieldsSalt')
+  }
+}
+
+export function parseJsonSafeUint(value: unknown, fieldName: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`Expected JSON integer for ${fieldName}, got ${typeof value}`)
+  }
+  return value
+}
+
+export function parseRecordMessageFromJson<N extends RecordName>(
+  primaryType: N,
+  raw: Record<string, unknown>,
+): RecordMessage<N> {
+  assertExactRecordKeys(primaryType, raw)
+  const rawFields = raw as unknown as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const field of recordTypes[primaryType]) {
+    const value = rawFields[field.name]
+    if (field.type === 'uint8') {
+      const n = parseJsonSafeUint(value, `${primaryType}.${field.name}`)
+      if (n > MAX_UINT8) throw new RangeError(`${primaryType}.${field.name} exceeds uint8`)
+      out[field.name] = n
+    } else if (field.type === 'uint32') {
+      const n = parseJsonSafeUint(value, `${primaryType}.${field.name}`)
+      if (n > MAX_UINT32) throw new RangeError(`${primaryType}.${field.name} exceeds uint32`)
+      out[field.name] = n
+    } else if (field.type === 'uint64' || field.type === 'uint256') {
+      const n = parseJsonSafeUint(value, `${primaryType}.${field.name}`)
+      out[field.name] = BigInt(n)
+    } else if (field.type === 'bool') {
+      if (typeof value !== 'boolean') {
+        throw new TypeError(`Expected boolean for ${primaryType}.${field.name}`)
+      }
+      out[field.name] = value
+    } else {
+      out[field.name] = value
+    }
+  }
+  return out as RecordMessage<N>
+}
+
+function assertRecordFieldValues<N extends RecordName>(
+  primaryType: N,
+  message: Record<string, unknown>,
+): void {
+  for (const field of recordTypes[primaryType]) {
+    const value = message[field.name]
+    if (field.type === 'uint8') {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_UINT8) {
+        throw new TypeError(`Invalid uint8 value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'uint32') {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_UINT32) {
+        throw new TypeError(`Invalid uint32 value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'uint64') {
+      if (typeof value !== 'bigint' || value < 0n || value > MAX_UINT64) {
+        throw new TypeError(`Invalid uint64 value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'uint256') {
+      if (typeof value !== 'bigint' || value < 0n || value > MAX_UINT256) {
+        throw new TypeError(`Invalid uint256 value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'bool') {
+      if (typeof value !== 'boolean') {
+        throw new TypeError(`Invalid bool value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'bytes32') {
+      if (typeof value !== 'string' || !BYTES32_PATTERN.test(value)) {
+        throw new TypeError(`Invalid bytes32 value for ${primaryType}.${field.name}`)
+      }
+    } else if (field.type === 'address') {
+      if (typeof value !== 'string' || !ADDRESS_PATTERN.test(value)) {
+        throw new TypeError(`Invalid address value for ${primaryType}.${field.name}`)
+      }
+    }
+  }
+}
+
 function hashRecord<N extends RecordName>(
   domain: RecordDomain,
   primaryType: N,
@@ -210,9 +362,14 @@ function buildChecked<N extends RecordName>(
   message: RecordMessage<NoInfer<N>>,
 ): CheckedRecord<N> {
   assertExactRecordKeys(primaryType, message as unknown as Record<string, unknown>)
-  const types = { [primaryType]: recordTypes[primaryType] } as { readonly [K in N]: (typeof recordTypes)[N] }
-  const digest = hashRecord(domain, primaryType, message)
-  return { domain, types, primaryType, message, digest }
+  assertRecordFieldValues(primaryType, message as unknown as Record<string, unknown>)
+  const frozenDomain = Object.freeze({ ...domain }) as RecordDomain
+  const frozenMessage = Object.freeze({ ...(message as unknown as Record<string, unknown>) }) as RecordMessage<N>
+  const types = Object.freeze({ [primaryType]: recordTypes[primaryType] }) as {
+    readonly [K in N]: (typeof recordTypes)[N]
+  }
+  const digest = hashRecord(frozenDomain, primaryType, frozenMessage as RecordMessage<NoInfer<N>>)
+  return Object.freeze({ domain: frozenDomain, types, primaryType, message: frozenMessage, digest })
 }
 
 export function buildMandate(domain: RecordDomain, message: Mandate): CheckedRecord<'Mandate'> {
@@ -222,11 +379,37 @@ export function buildMandate(domain: RecordDomain, message: Mandate): CheckedRec
   return buildChecked(domain, 'Mandate', message)
 }
 
-export function buildQuoteEnvelope(domain: RecordDomain, message: QuoteEnvelope): CheckedRecord<'QuoteEnvelope'> {
+export function buildQuoteEnvelope(
+  domain: RecordDomain,
+  mandate: Mandate,
+  message: QuoteEnvelope,
+): CheckedRecord<'QuoteEnvelope'> {
+  assertExactRecordKeys('Mandate', mandate as unknown as Record<string, unknown>)
+  assertExactRecordKeys('QuoteEnvelope', message as unknown as Record<string, unknown>)
+  assertValidFamily(mandate.family)
+  if (mandate.family !== FAMILY_PURCHASING) {
+    throw new RangeError(`QuoteEnvelope is only valid for family 1 (purchasing), got ${mandate.family}`)
+  }
+  if (message.taskId !== mandate.taskId) {
+    throw new RangeError('QuoteEnvelope taskId does not match Mandate taskId')
+  }
   return buildChecked(domain, 'QuoteEnvelope', message)
 }
 
-export function buildOrderAcceptance(domain: RecordDomain, message: OrderAcceptance): CheckedRecord<'OrderAcceptance'> {
+export function buildOrderAcceptance(
+  domain: RecordDomain,
+  mandate: Mandate,
+  message: OrderAcceptance,
+): CheckedRecord<'OrderAcceptance'> {
+  assertExactRecordKeys('Mandate', mandate as unknown as Record<string, unknown>)
+  assertExactRecordKeys('OrderAcceptance', message as unknown as Record<string, unknown>)
+  assertValidFamily(mandate.family)
+  if (mandate.family !== FAMILY_PURCHASING) {
+    throw new RangeError(`OrderAcceptance is only valid for family 1 (purchasing), got ${mandate.family}`)
+  }
+  if (message.taskId !== mandate.taskId) {
+    throw new RangeError('OrderAcceptance taskId does not match Mandate taskId')
+  }
   return buildChecked(domain, 'OrderAcceptance', message)
 }
 
@@ -242,6 +425,31 @@ export function buildReleaseReceipt(domain: RecordDomain, message: ReleaseReceip
   return buildChecked(domain, 'ReleaseReceipt', message)
 }
 
+export function verifyReceiptChain(
+  domain: RecordDomain,
+  requestParentHash: Hex,
+  receipts: readonly ReleaseReceipt[],
+  actionReleaseReceiptHash: Hex,
+): readonly CheckedRecord<'ReleaseReceipt'>[] {
+  if (receipts.length === 0) {
+    throw new RangeError('ReleaseReceipt chain must contain at least one receipt')
+  }
+  const checked: CheckedRecord<'ReleaseReceipt'>[] = []
+  let expectedParent = requestParentHash
+  for (let i = 0; i < receipts.length; i++) {
+    const built = buildReleaseReceipt(domain, receipts[i]!)
+    if (built.message.parentHash.toLowerCase() !== expectedParent.toLowerCase()) {
+      throw new RangeError(`ReleaseReceipt chain break at index ${i}: expected parentHash ${expectedParent}`)
+    }
+    checked.push(built)
+    expectedParent = built.digest
+  }
+  if (expectedParent.toLowerCase() !== actionReleaseReceiptHash.toLowerCase()) {
+    throw new RangeError(`ActionRecord releaseReceiptHash must match last receipt ${expectedParent}`)
+  }
+  return Object.freeze(checked)
+}
+
 export function buildActionRecord(
   domain: RecordDomain,
   mandate: Mandate,
@@ -250,6 +458,9 @@ export function buildActionRecord(
   assertExactRecordKeys('Mandate', mandate as unknown as Record<string, unknown>)
   assertExactRecordKeys('ActionRecord', message as unknown as Record<string, unknown>)
   assertValidFamily(mandate.family)
+  if (message.taskId !== mandate.taskId) {
+    throw new RangeError('ActionRecord taskId does not match Mandate taskId')
+  }
   assertActionFeeAndRecipientForFamily(mandate.family, message.invoicedFee, message.payoutRecipient)
   assertArtifactHashForFamily(mandate.family, message.artifactHash)
   return buildChecked(domain, 'ActionRecord', message)

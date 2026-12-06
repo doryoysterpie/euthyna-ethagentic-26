@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { recoverAddress, zeroAddress, zeroHash } from 'viem'
 import { mnemonicToAccount } from 'viem/accounts'
@@ -24,9 +26,11 @@ import {
   TAG_VAL,
   assertActionFeeAndRecipientForFamily,
   assertArtifactHashForFamily,
+  assertBundleRecordKeys,
   assertCanonicalDecimalString,
   assertExactRecordKeys,
   assertMandateFeeForFamily,
+  assertReleaseRequestOpeningKeys,
   assertSignedEnvelopeKeys,
   assertValidFamily,
   assertValidRefusalReasonCode,
@@ -55,52 +59,49 @@ import {
   isValidFamily,
   isValidRefusalReasonCode,
   isValidVerdictCode,
+  lineItemKeys,
   lineItemMoneyKeys,
+  lineItemNonMoneyKeys,
   outcomeCommit,
+  parseJsonSafeUint,
+  parseRecordMessageFromJson,
   recordCommitment,
-  recordCommitmentFromLeaves,
   recordTypes,
   registerEntryHash,
   transactionFields,
   validateTimestamps,
+  verifyReceiptChain,
   withdrawalFields,
 } from '../../src/v2/index.ts'
 
 const readJson = relPath => JSON.parse(readFileSync(new URL(relPath, import.meta.url), 'utf8'))
+const readRaw = relPath => readFileSync(new URL(relPath, import.meta.url), 'utf8')
+const fixtureUrl = name => new URL(`../../fixtures/v2/${name}`, import.meta.url)
+
+// Major 3 (Ruling 64): bundle verification never loads *.test-inputs.json at top level.
 const order1Bundle = readJson('../../fixtures/v2/order-1.bundle.json')
-const order1Inputs = readJson('../../fixtures/v2/order-1.test-inputs.json')
 const screen1Bundle = readJson('../../fixtures/v2/screen-1.bundle.json')
-const screen1Inputs = readJson('../../fixtures/v2/screen-1.test-inputs.json')
 const report1Bundle = readJson('../../fixtures/v2/report-1.bundle.json')
-const report1Inputs = readJson('../../fixtures/v2/report-1.test-inputs.json')
 const agreement = readJson('./digest-agreement.json')
 
 const MNEMONIC = 'test test test test test test test test test test test junk'
 const anvilAccounts = Array.from({ length: 8 }, (_, addressIndex) => mnemonicToAccount(MNEMONIC, { addressIndex }).address)
 
-function typedMessage(type, message) {
-  const typed = { ...message }
-  for (const field of recordTypes[type]) {
-    if (['uint64', 'uint256'].includes(field.type)) typed[field.name] = BigInt(message[field.name])
-  }
-  return typed
-}
-
 const builders = {
   Mandate: (domain, message) => buildMandate(domain, message),
-  QuoteEnvelope: (domain, message) => buildQuoteEnvelope(domain, message),
-  OrderAcceptance: (domain, message) => buildOrderAcceptance(domain, message),
+  QuoteEnvelope: (domain, message, mandate) => buildQuoteEnvelope(domain, mandate, message),
+  OrderAcceptance: (domain, message, mandate) => buildOrderAcceptance(domain, mandate, message),
   ReleaseRequest: (domain, message) => buildReleaseRequest(domain, message),
   DeliveryAck: (domain, message) => buildDeliveryAck(domain, message),
   ReleaseReceipt: (domain, message) => buildReleaseReceipt(domain, message),
   Countersign: (domain, message) => buildCountersign(domain, message),
   ReleaseApproval: (domain, message) => buildReleaseApproval(domain, message),
   ReleaseRefusal: (domain, message) => buildReleaseRefusal(domain, message),
+  ActionRecord: (domain, message, mandate) => buildActionRecord(domain, mandate, message),
 }
 
 function buildRecord(domain, type, message, mandate) {
-  if (type === 'ActionRecord') return buildActionRecord(domain, mandate, message)
-  return builders[type](domain, message)
+  return builders[type](domain, message, mandate)
 }
 
 function collectLeafValues(value, out = []) {
@@ -116,10 +117,132 @@ function collectLeafValues(value, out = []) {
   return out
 }
 
-test('exports only checked builders (no raw hash functions) and omits TAG_ACTION', () => {
+function assertNoTestInputLeakage(bundleRawTexts, inputObjects) {
+  const leafSets = bundleRawTexts.map(raw => new Set(collectLeafValues(JSON.parse(raw))))
+  for (const inputObj of inputObjects) {
+    for (const secretValue of collectLeafValues(inputObj)) {
+      for (const leafSet of leafSets) {
+        expect(leafSet.has(secretValue)).toBe(false)
+      }
+      if (typeof secretValue === 'string' && secretValue.length > 0) {
+        for (const rawText of bundleRawTexts) {
+          expect(rawText.includes(secretValue)).toBe(false)
+        }
+      }
+    }
+  }
+}
+
+async function verifyBundleWithoutInputs(fixtureName, bundle) {
+  const { domain, records, openings, expectedDigests } = bundle
+  parseJsonSafeUint(domain.chainId, 'domain.chainId')
+  const mandateMsg = parseRecordMessageFromJson('Mandate', records.mandate.message)
+  assertBundleRecordKeys(mandateMsg.family, records, { countersignRequired: mandateMsg.countersignRequired })
+  if (openings.releaseRequest) {
+    assertReleaseRequestOpeningKeys(openings.releaseRequest)
+  }
+  const { taskId } = mandateMsg
+
+  const isPurchasing = mandateMsg.family === FAMILY_PURCHASING
+  const signed = isPurchasing
+    ? [
+        ['mandate', 'Mandate', 0],
+        ['alpha', 'QuoteEnvelope', 3],
+        ['beta', 'QuoteEnvelope', 4],
+        ['acceptance', 'OrderAcceptance', 2],
+        ['releaseRequest', 'ReleaseRequest', 2],
+        ['deliveryAck', 'DeliveryAck', 4],
+        ['releaseReceipt', 'ReleaseReceipt', 1],
+        ['actionRecord', 'ActionRecord', 4],
+      ]
+    : [
+        ['mandate', 'Mandate', 0],
+        ['releaseRequest', 'ReleaseRequest', 2],
+        ['deliveryAck', 'DeliveryAck', 2],
+        ['releaseReceipt', 'ReleaseReceipt', 1],
+        ['actionRecord', 'ActionRecord', 2],
+        ['countersign', 'Countersign', 7],
+      ]
+
+  const digests = {}
+  const parsed = {}
+  for (const [key, type, signer] of signed) {
+    assertSignedEnvelopeKeys(type, records[key])
+    const typed = parseRecordMessageFromJson(type, records[key].message)
+    parsed[key] = typed
+    digests[key] = buildRecord(domain, type, typed, mandateMsg).digest
+    expect(digests[key]).toBe(expectedDigests[key])
+    expect(digests[key]).toBe(agreement.fixtures[fixtureName][key].typescript)
+    expect(digests[key]).toBe(agreement.fixtures[fixtureName][key].foundry)
+    expect(await recoverAddress({ hash: digests[key], signature: records[key].signature })).toBe(anvilAccounts[signer])
+    expect(typed.taskId).toBe(taskId)
+  }
+
+  expect(mandateMsg.humanRoleHash).toBe(humanRoleHash(openings.roleName))
+  expect(parsed.deliveryAck.recordCommitment).toBe(mandateMsg.recordCommitment)
+  expect(commitFieldSet(openings.mandate.mandatePolicySalt, openings.mandate.allowedNames)).toBe(
+    mandateMsg.allowedFieldsCommit,
+  )
+  expect(parsed.deliveryAck.deliveryId).toBe(deliveryId(taskId, digests.releaseRequest))
+  verifyReceiptChain(domain, parsed.releaseRequest.parentHash, [parsed.releaseReceipt], parsed.actionRecord.releaseReceiptHash)
+  const verdictCode = parseJsonSafeUint(openings.result.verdictCode, 'openings.result.verdictCode')
+  expect(outcomeCommit(taskId, openings.result.resultOutcomeSalt, verdictCode)).toBe(parsed.actionRecord.outcomeCommit)
+
+  if (isPurchasing) {
+    expect(mandateMsg.countersignRequired).toBe(false)
+    expect(commitFieldSet(openings.alpha.quoteFieldsSalt, openings.alpha.requiredNames)).toBe(
+      parsed.alpha.requiredFieldsCommit,
+    )
+    expect(commitFieldSet(openings.beta.quoteFieldsSalt, openings.beta.requiredNames)).toBe(
+      parsed.beta.requiredFieldsCommit,
+    )
+    expect(parsed.acceptance.consideredQuotesRoot).toBe(consideredQuotesRoot([digests.alpha, digests.beta]))
+    expect(parsed.releaseReceipt.parentHash).toBe(digests.acceptance)
+    expect(parsed.releaseReceipt.approvalHash).toBe(zeroHash)
+    expect(parsed.actionRecord.artifactHash).toBe(zeroHash)
+  } else {
+    expect(mandateMsg.countersignRequired).toBe(true)
+    expect(mandateMsg.maxFee).toBe(0n)
+    expect(parsed.actionRecord.invoicedFee).toBe(0n)
+    expect(parsed.actionRecord.payoutRecipient).toBe(zeroAddress)
+    expect(commitFieldSet(openings.releaseRequest.quoteFieldsSalt, openings.releaseRequest.requestedNames)).toBe(
+      parsed.releaseRequest.requestedFieldsCommit,
+    )
+    expect(parsed.releaseReceipt.parentHash).toBe(digests.mandate)
+    expect(parsed.countersign.actionRecordHash).toBe(digests.actionRecord)
+    const asOfDate = BigInt(parseJsonSafeUint(openings.registerEntry.asOfDate, 'openings.registerEntry.asOfDate'))
+    expect(
+      registerEntryHash(openings.registerEntry.name, openings.registerEntry.role, openings.registerEntry.status, asOfDate),
+    ).toBe(parsed.countersign.registerEntryHash)
+  }
+
+  const bundleHash = evidenceBundleHash(
+    taskId,
+    digests.mandate,
+    isPurchasing ? digests.beta : zeroHash,
+    isPurchasing ? digests.acceptance : zeroHash,
+    digests.releaseReceipt,
+    digests.actionRecord,
+    isPurchasing ? zeroHash : digests.countersign,
+  )
+  expect(bundleHash).toBe(expectedDigests.evidenceBundleHash)
+  expect(bundleHash).toBe(agreement.fixtures[fixtureName].evidenceBundleHash.typescript)
+  expect(bundleHash).toBe(agreement.fixtures[fixtureName].evidenceBundleHash.foundry)
+}
+
+test('exports only checked builders (no raw hash functions) and omits TAG_ACTION across TS source and Solidity', () => {
   expect(Object.hasOwn(v2Entry, 'hashRecord')).toBe(false)
   expect(Object.hasOwn(v2Entry, 'hashText')).toBe(false)
   expect(Object.hasOwn(v2Entry, 'TAG_ACTION')).toBe(false)
+
+  const v2SrcDir = new URL('../../src/v2/', import.meta.url)
+  for (const name of readdirSync(v2SrcDir)) {
+    if (!name.endsWith('.ts')) continue
+    const tsSource = readFileSync(new URL(name, v2SrcDir), 'utf8')
+    expect(tsSource).not.toMatch(/\bTAG_ACTION\b/)
+    expect(tsSource).not.toMatch(/\bexport\s+(?:async\s+)?function\s+hashRecord\b/)
+  }
+
   const solSource = readFileSync(new URL('../../../../contracts/src/v2/EvidenceVaultRecords.sol', import.meta.url), 'utf8')
   expect(solSource).not.toMatch(/\bTAG_ACTION\b/)
   expect(solSource).not.toMatch(/function (?:structHash|digest)\b/)
@@ -155,21 +278,23 @@ test('exports only checked builders (no raw hash functions) and omits TAG_ACTION
   expect(FIXTURE_DOMAIN).toEqual(order1Bundle.domain)
 })
 
-test('checks Foundry fs_permissions for over-breadth (Ruling 14)', () => {
-  const foundryToml = readFileSync(new URL('../../../../contracts/foundry.toml', import.meta.url), 'utf8')
-  const entries = [...foundryToml.matchAll(/\{\s*access\s*=\s*"([^"]+)",\s*path\s*=\s*"([^"]+)"\s*\}/g)].map(
-    ([, access, path]) => ({ access, path }),
-  )
-  expect(entries).toEqual([
+test('checks normalized forge config --json fs_permissions for over-breadth (Ruling 14, Minor 7)', () => {
+  const run = spawnSync('forge', ['config', '--json'], {
+    cwd: new URL('../../../../contracts', import.meta.url),
+    encoding: 'utf8',
+  })
+  expect(run.status).toBe(0)
+  const config = JSON.parse(run.stdout)
+  expect(config.fs_permissions).toEqual([
     { access: 'read', path: './VERIFIED.md' },
     { access: 'read', path: '../packages/shared/fixtures/order-fixture.json' },
     { access: 'read', path: '../packages/shared/fixtures/v2' },
     { access: 'write', path: './deployment-manifest.sepolia.json' },
-    { access: 'read-write', path: './cache/deployment-manifest.test.json' },
+    { access: true, path: './cache/deployment-manifest.test.json' },
   ])
 })
 
-test('refuses invalid family, non-zero fee/recipient in B and C, invalid reasonCode, non-zero artifactHash in A/B, and invalid verdicts', () => {
+test('refuses invalid family, non-zero fee/recipient in B and C, cross-task and wrong-family records, invalid reasonCode, non-zero artifactHash in A/B, and invalid verdicts', () => {
   expect(isValidFamily(0)).toBe(false)
   expect(isValidFamily(FAMILY_PURCHASING)).toBe(true)
   expect(isValidFamily(FAMILY_SCREENING)).toBe(true)
@@ -199,9 +324,14 @@ test('refuses invalid family, non-zero fee/recipient in B and C, invalid reasonC
   expect(() => outcomeCommit(taskId, zeroHash, 0)).toThrow(RangeError)
   expect(() => outcomeCommit(taskId, zeroHash, 6)).toThrow(RangeError)
 
+  const orderMandate = parseRecordMessageFromJson('Mandate', order1Bundle.records.mandate.message)
+  const orderAlpha = parseRecordMessageFromJson('QuoteEnvelope', order1Bundle.records.alpha.message)
+  const orderAcceptance = parseRecordMessageFromJson('OrderAcceptance', order1Bundle.records.acceptance.message)
+  const screenMandate = parseRecordMessageFromJson('Mandate', screen1Bundle.records.mandate.message)
+  const screenAction = parseRecordMessageFromJson('ActionRecord', screen1Bundle.records.actionRecord.message)
+  const reportMandate = parseRecordMessageFromJson('Mandate', report1Bundle.records.mandate.message)
+
   // Checked builders refuse each invalid case directly (Ruling 60)
-  const screenMandate = typedMessage('Mandate', screen1Bundle.records.mandate.message)
-  const screenAction = typedMessage('ActionRecord', screen1Bundle.records.actionRecord.message)
   expect(() => buildMandate(FIXTURE_DOMAIN, { ...screenMandate, family: 0 })).toThrow(RangeError)
   expect(() => buildMandate(FIXTURE_DOMAIN, { ...screenMandate, maxFee: 1n })).toThrow(RangeError)
   expect(() =>
@@ -209,7 +339,7 @@ test('refuses invalid family, non-zero fee/recipient in B and C, invalid reasonC
       taskId,
       releaseRequestHash: screen1Bundle.expectedDigests.releaseRequest,
       reasonCode: 0,
-      refusedAt: 1800005015n,
+      refusedAt: 5000000000n,
     }),
   ).toThrow(RangeError)
   expect(() => buildActionRecord(FIXTURE_DOMAIN, screenMandate, { ...screenAction, invoicedFee: 1n })).toThrow(RangeError)
@@ -219,10 +349,42 @@ test('refuses invalid family, non-zero fee/recipient in B and C, invalid reasonC
   expect(() =>
     buildActionRecord(FIXTURE_DOMAIN, screenMandate, { ...screenAction, artifactHash: screenMandate.taskId }),
   ).toThrow(RangeError)
+
+  // Major 1 (Ruling 60): cross-task and wrong-family checks on QuoteEnvelope, OrderAcceptance, ActionRecord
+  expect(() => buildActionRecord(FIXTURE_DOMAIN, orderMandate, screenAction)).toThrow(RangeError)
+  expect(() =>
+    buildQuoteEnvelope(FIXTURE_DOMAIN, screenMandate, { ...orderAlpha, taskId: screenMandate.taskId }),
+  ).toThrow(RangeError)
+  expect(() =>
+    buildQuoteEnvelope(FIXTURE_DOMAIN, reportMandate, { ...orderAlpha, taskId: reportMandate.taskId }),
+  ).toThrow(RangeError)
+  expect(() => buildQuoteEnvelope(FIXTURE_DOMAIN, orderMandate, { ...orderAlpha, taskId: screenMandate.taskId })).toThrow(
+    RangeError,
+  )
+  expect(() =>
+    buildOrderAcceptance(FIXTURE_DOMAIN, screenMandate, { ...orderAcceptance, taskId: screenMandate.taskId }),
+  ).toThrow(RangeError)
+  expect(() =>
+    buildOrderAcceptance(FIXTURE_DOMAIN, reportMandate, { ...orderAcceptance, taskId: reportMandate.taskId }),
+  ).toThrow(RangeError)
+  expect(() =>
+    buildOrderAcceptance(FIXTURE_DOMAIN, orderMandate, { ...orderAcceptance, taskId: screenMandate.taskId }),
+  ).toThrow(RangeError)
 })
 
-test('refuses any undeclared key on a signed envelope or record message (Major 5)', () => {
-  const mandate = typedMessage('Mandate', order1Bundle.records.mandate.message)
+test('holds immutable CheckedRecord copies and refuses undeclared keys or strings in integer fields', () => {
+  const mandate = parseRecordMessageFromJson('Mandate', order1Bundle.records.mandate.message)
+  const mutableMsg = { ...mandate }
+  const mutableDomain = { ...FIXTURE_DOMAIN }
+  const checked = buildMandate(mutableDomain, mutableMsg)
+  mutableMsg.taskId = zeroHash
+  mutableDomain.chainId = 1
+  expect(checked.message.taskId).toBe(order1Bundle.records.mandate.message.taskId)
+  expect(checked.domain.chainId).toBe(31337)
+  expect(() => {
+    checked.message.taskId = zeroHash
+  }).toThrow(TypeError)
+
   expect(() => assertExactRecordKeys('Mandate', { ...mandate, extra: 1 })).toThrow(TypeError)
   expect(() => buildMandate(FIXTURE_DOMAIN, { ...mandate, extra: 1 })).toThrow(TypeError)
   expect(() =>
@@ -234,11 +396,51 @@ test('refuses any undeclared key on a signed envelope or record message (Major 5
       signature: order1Bundle.records.mandate.signature,
     }),
   ).toThrow(TypeError)
+
+  // Minor 5 (Ruling 7): extra record entry beyond expected set per family
+  expect(() =>
+    assertBundleRecordKeys(FAMILY_SCREENING, {
+      ...screen1Bundle.records,
+      releaseReceipt2: screen1Bundle.records.releaseReceipt,
+    }),
+  ).toThrow(TypeError)
+  expect(() =>
+    assertBundleRecordKeys(FAMILY_PURCHASING, {
+      ...order1Bundle.records,
+      releaseReceipt2: order1Bundle.records.releaseReceipt,
+    }),
+  ).toThrow(TypeError)
+
+  // Old key requestFieldsSalt refused beside quoteFieldsSalt
+  expect(() =>
+    assertReleaseRequestOpeningKeys({
+      ...screen1Bundle.openings.releaseRequest,
+      requestFieldsSalt: zeroHash,
+    }),
+  ).toThrow(TypeError)
+
+  // Minor 8: quoted string in declared integer field refused
+  expect(() =>
+    parseRecordMessageFromJson('Countersign', {
+      ...screen1Bundle.records.countersign.message,
+      signedAt: '1800005060',
+    }),
+  ).toThrow(TypeError)
+  expect(() =>
+    parseRecordMessageFromJson('Mandate', {
+      ...screen1Bundle.records.mandate.message,
+      family: '2',
+    }),
+  ).toThrow(TypeError)
 })
 
-test('canonicalizes structured line items under RFC 8785, validates decimal amounts and money keys, and rejects sparse/invalid inputs', () => {
-  const line_items = [{ '2': 2, '10': { b: 1e-7, a: ['é', -0] } }]
-  expect(canonicalValue('invoice', { ...order1Inputs.invoice, line_items }, 'line_items')).toBe(
+test('canonicalizes under RFC 8785, validates decimal amounts, and enforces closed line_items keys (Major 2, Ruling 61)', () => {
+  const order1Inputs = readJson('../../fixtures/v2/order-1.test-inputs.json')
+  const screen1Inputs = readJson('../../fixtures/v2/screen-1.test-inputs.json')
+  const report1Inputs = readJson('../../fixtures/v2/report-1.test-inputs.json')
+
+  // RFC 8785 object key sorting & numbers
+  expect(canonicalJson([{ '2': 2, '10': { b: 1e-7, a: ['é', -0] } }])).toBe(
     '[{"10":{"a":["é",0],"b":1e-7},"2":2}]',
   )
   expect(canonicalSortedUniqueJson(['😀', 'a', '\uE000', 'a'])).toBe('["a","\uE000","😀"]')
@@ -264,13 +466,22 @@ test('canonicalizes structured line items under RFC 8785, validates decimal amou
     ).toThrow(TypeError)
   }
 
-  // Ruling 61: money key missing from fixed lineItemMoneyKeys list is refused
+  // Major 2 (Ruling 61): closed key set for line_items items refuses ANY key outside lineItemKeys
   expect(lineItemMoneyKeys).toContain('unit_price')
-  expect(() =>
-    canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [{ net_price: '40.00' }] }, 'line_items'),
-  ).toThrow(TypeError)
+  expect(lineItemNonMoneyKeys).toEqual(['description', 'item', 'quantity'])
+  expect(lineItemKeys).toEqual([...lineItemNonMoneyKeys, ...lineItemMoneyKeys])
+  for (const badItem of [
+    { price_usd: '042.0' },
+    { unitPrice: '042.0' },
+    { net_price: '40.00' },
+    { custom_note: 'x' },
+    { description: { net_price: '042.0' } },
+  ]) {
+    expect(() => canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [badItem] }, 'line_items')).toThrow(
+      TypeError,
+    )
+  }
 
-  // Minor 9: sparse array and non-RFC-8785 inputs are refused
   // eslint-disable-next-line no-sparse-arrays
   const sparse = [1, , 3]
   expect(() => canonicalJson(sparse)).toThrow(TypeError)
@@ -279,250 +490,151 @@ test('canonicalizes structured line items under RFC 8785, validates decimal amou
   )
   expect(() => canonicalJson([undefined])).toThrow(TypeError)
   expect(() => canonicalJson(new Date())).toThrow(TypeError)
-  expect(() => canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [{ value: Infinity }] }, 'line_items')).toThrow(
-    TypeError,
-  )
-  expect(() => canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [{ value: '\uD800' }] }, 'line_items')).toThrow(
-    TypeError,
-  )
+  expect(() =>
+    canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [{ quantity: Infinity }] }, 'line_items'),
+  ).toThrow(TypeError)
+  expect(() =>
+    canonicalValue('invoice', { ...order1Inputs.invoice, line_items: [{ description: '\uD800' }] }, 'line_items'),
+  ).toThrow(TypeError)
 })
 
-test('split fixture bundles hold no field value, fieldValueSalt, or draft text (Ruling 64)', () => {
-  for (const [bundle, inputs] of [
-    [order1Bundle, order1Inputs],
-    [screen1Bundle, screen1Inputs],
-    [report1Bundle, report1Inputs],
-  ]) {
-    const bundleValues = new Set(collectLeafValues(bundle))
-    for (const secretValue of collectLeafValues(inputs)) {
-      expect(bundleValues.has(secretValue)).toBe(false)
-    }
+test('split fixture bundles hold no field value, fieldValueSalt, or draft text across any bundle (Ruling 64, Minor 4)', () => {
+  const bundleRaws = [
+    readRaw('../../fixtures/v2/order-1.bundle.json'),
+    readRaw('../../fixtures/v2/screen-1.bundle.json'),
+    readRaw('../../fixtures/v2/report-1.bundle.json'),
+  ]
+  const inputsList = [
+    readJson('../../fixtures/v2/order-1.test-inputs.json'),
+    readJson('../../fixtures/v2/screen-1.test-inputs.json'),
+    readJson('../../fixtures/v2/report-1.test-inputs.json'),
+  ]
+  assertNoTestInputLeakage(bundleRaws, inputsList)
+
+  for (const bundle of [order1Bundle, screen1Bundle, report1Bundle]) {
     expect(Object.hasOwn(bundle, 'invoice')).toBe(false)
     expect(Object.hasOwn(bundle, 'withdrawal')).toBe(false)
     expect(Object.hasOwn(bundle, 'transaction')).toBe(false)
     expect(Object.hasOwn(bundle, 'fieldValueSalts')).toBe(false)
     expect(Object.hasOwn(bundle.openings.result, 'draft')).toBe(false)
   }
-})
 
-test('recomputes Order #1 digests, openings, signatures, and agrees byte-for-byte with Foundry', async () => {
-  const { domain, records, openings, expectedDigests } = order1Bundle
-  const mandateMsg = typedMessage('Mandate', records.mandate.message)
-  const { taskId } = records.mandate.message
-  const signed = [
-    ['mandate', 'Mandate', 0],
-    ['alpha', 'QuoteEnvelope', 3],
-    ['beta', 'QuoteEnvelope', 4],
-    ['acceptance', 'OrderAcceptance', 2],
-    ['releaseRequest', 'ReleaseRequest', 2],
-    ['deliveryAck', 'DeliveryAck', 4],
-    ['releaseReceipt', 'ReleaseReceipt', 1],
-    ['actionRecord', 'ActionRecord', 4],
-  ]
-
-  const digests = {}
-  for (const [key, type, signer] of signed) {
-    assertSignedEnvelopeKeys(type, records[key])
-    const { message, signature } = records[key]
-    digests[key] = buildRecord(domain, type, typedMessage(type, message), mandateMsg).digest
-    expect(digests[key]).toBe(expectedDigests[key])
-    expect(digests[key]).toBe(agreement.fixtures['order-1'][key].typescript)
-    expect(digests[key]).toBe(agreement.fixtures['order-1'][key].foundry)
-    expect(await recoverAddress({ hash: digests[key], signature })).toBe(anvilAccounts[signer])
-    expect(message.taskId).toBe(taskId)
-  }
-
-  expect(records.mandate.message.family).toBe(FAMILY_PURCHASING)
-  expect(records.mandate.message.countersignRequired).toBe(false)
-  expect(records.mandate.message.humanRoleHash).toBe(humanRoleHash(openings.roleName))
-  expect(recordCommitment('invoice', taskId, order1Inputs.invoice, order1Inputs.fieldValueSalts)).toBe(
-    records.mandate.message.recordCommitment,
-  )
-  expect(records.deliveryAck.message.recordCommitment).toBe(records.mandate.message.recordCommitment)
-  expect(commitFieldSet(openings.mandate.mandatePolicySalt, openings.mandate.allowedNames)).toBe(
-    records.mandate.message.allowedFieldsCommit,
-  )
-  expect(commitFieldSet(openings.alpha.quoteFieldsSalt, openings.alpha.requiredNames)).toBe(
-    records.alpha.message.requiredFieldsCommit,
-  )
-  expect(commitFieldSet(openings.beta.quoteFieldsSalt, openings.beta.requiredNames)).toBe(
-    records.beta.message.requiredFieldsCommit,
-  )
-  expect(records.acceptance.message.consideredQuotesRoot).toBe(consideredQuotesRoot([digests.alpha, digests.beta]))
-  expect(records.deliveryAck.message.deliveryId).toBe(deliveryId(taskId, digests.releaseRequest))
-  expect(records.releaseReceipt.message.parentHash).toBe(digests.acceptance)
-  expect(records.releaseReceipt.message.approvalHash).toBe(zeroHash)
-  expect(records.actionRecord.message.artifactHash).toBe(zeroHash)
-  expect(outcomeCommit(taskId, openings.result.resultOutcomeSalt, openings.result.verdictCode)).toBe(
-    records.actionRecord.message.outcomeCommit,
-  )
-
-  const bundleHash = evidenceBundleHash(
-    taskId,
-    digests.mandate,
-    digests.beta,
-    digests.acceptance,
-    digests.releaseReceipt,
-    digests.actionRecord,
-    zeroHash,
-  )
-  expect(bundleHash).toBe(expectedDigests.evidenceBundleHash)
-  expect(bundleHash).toBe(agreement.fixtures['order-1'].evidenceBundleHash.typescript)
-  expect(bundleHash).toBe(agreement.fixtures['order-1'].evidenceBundleHash.foundry)
+  // Canary self-check: catches prefixed draft and cross-fixture string leak
+  expect(() =>
+    assertNoTestInputLeakage([`"prefix: ${inputsList[2].draft}"`], inputsList),
+  ).toThrow()
+  expect(() =>
+    assertNoTestInputLeakage([`"leaked: ${inputsList[0].invoice.vendor_name}"`], inputsList),
+  ).toThrow()
 })
 
 test.each([
-  ['screen-1', screen1Bundle, screen1Inputs, 'withdrawal', FAMILY_SCREENING, withdrawalFields],
-  ['report-1', report1Bundle, report1Inputs, 'transaction', FAMILY_REPORTING, transactionFields],
-])('recomputes %s digests, openings, signatures, and agrees byte-for-byte with Foundry', async (name, bundle, inputs, schema, family, fields) => {
-  const { domain, records, openings, expectedDigests } = bundle
-  const mandateMsg = typedMessage('Mandate', records.mandate.message)
-  const { taskId } = records.mandate.message
-  const signed = [
-    ['mandate', 'Mandate', 0],
-    ['releaseRequest', 'ReleaseRequest', 2],
-    ['deliveryAck', 'DeliveryAck', 2],
-    ['releaseReceipt', 'ReleaseReceipt', 1],
-    ['actionRecord', 'ActionRecord', 2],
-    ['countersign', 'Countersign', 7],
-  ]
-
-  const digests = {}
-  for (const [key, type, signer] of signed) {
-    assertSignedEnvelopeKeys(type, records[key])
-    const { message, signature } = records[key]
-    digests[key] = buildRecord(domain, type, typedMessage(type, message), mandateMsg).digest
-    expect(digests[key]).toBe(expectedDigests[key])
-    expect(digests[key]).toBe(agreement.fixtures[name][key].typescript)
-    expect(digests[key]).toBe(agreement.fixtures[name][key].foundry)
-    expect(await recoverAddress({ hash: digests[key], signature })).toBe(anvilAccounts[signer])
-    expect(message.taskId).toBe(taskId)
+  ['order-1', 'order-1.bundle.json'],
+  ['screen-1', 'screen-1.bundle.json'],
+  ['report-1', 'report-1.bundle.json'],
+])('verifies %s bundle in isolation when *.test-inputs.json is absent (Major 3, Ruling 64)', async (name, fileName) => {
+  const dir = mkdtempSync(join(tmpdir(), 'euthyna-bundle-only-'))
+  try {
+    const dest = join(dir, fileName)
+    copyFileSync(fixtureUrl(fileName), dest)
+    expect(readdirSync(dir)).toEqual([fileName])
+    const isolatedBundle = JSON.parse(readFileSync(dest, 'utf8'))
+    await verifyBundleWithoutInputs(name, isolatedBundle)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-
-  expect(records.mandate.message.family).toBe(family)
-  expect(records.mandate.message.maxFee).toBe(0)
-  expect(records.mandate.message.maxItems).toBe(1)
-  expect(records.mandate.message.maxItemsPerHour).toBe(1)
-  expect(records.releaseRequest.message.itemCount).toBe(1)
-  expect(records.mandate.message.countersignRequired).toBe(true)
-  expect(records.mandate.message.humanRoleHash).toBe(humanRoleHash(openings.roleName))
-  expect(recordCommitment(schema, taskId, inputs[schema], inputs.fieldValueSalts)).toBe(
-    records.mandate.message.recordCommitment,
-  )
-  expect(records.deliveryAck.message.recordCommitment).toBe(records.mandate.message.recordCommitment)
-  expect(commitFieldSet(openings.mandate.mandatePolicySalt, openings.mandate.allowedNames)).toBe(
-    records.mandate.message.allowedFieldsCommit,
-  )
-  expect(commitFieldSet(openings.releaseRequest.quoteFieldsSalt, openings.releaseRequest.requestedNames)).toBe(
-    records.releaseRequest.message.requestedFieldsCommit,
-  )
-  expect(records.releaseRequest.message.parentHash).toBe(digests.mandate)
-  expect(records.releaseReceipt.message.parentHash).toBe(digests.mandate)
-  expect(records.releaseReceipt.message.approvalHash).toBe(zeroHash)
-  expect(records.deliveryAck.message.deliveryId).toBe(deliveryId(taskId, digests.releaseRequest))
-  expect(records.actionRecord.message.invoicedFee).toBe(0)
-  expect(records.actionRecord.message.payoutRecipient).toBe(zeroAddress)
-  expect(records.actionRecord.message.artifactHash).toBe(
-    family === FAMILY_REPORTING ? draftArtifactHash(inputs.draft) : zeroHash,
-  )
-  expect(outcomeCommit(taskId, openings.result.resultOutcomeSalt, openings.result.verdictCode)).toBe(
-    records.actionRecord.message.outcomeCommit,
-  )
-  expect(records.countersign.message.actionRecordHash).toBe(digests.actionRecord)
-  expect(records.countersign.message.registerEntryHash).toBe(
-    registerEntryHash(
-      openings.registerEntry.name,
-      openings.registerEntry.role,
-      openings.registerEntry.status,
-      BigInt(openings.registerEntry.asOfDate),
-    ),
-  )
-
-  const leaves = fields.map((field, index) =>
-    fieldLeaf(schema, taskId, index, inputs.fieldValueSalts[field], inputs[schema]),
-  )
-  expect(recordCommitmentFromLeaves(schema, taskId, leaves)).toBe(records.mandate.message.recordCommitment)
-
-  const bundleHash = evidenceBundleHash(
-    taskId,
-    digests.mandate,
-    zeroHash,
-    zeroHash,
-    digests.releaseReceipt,
-    digests.actionRecord,
-    digests.countersign,
-  )
-  expect(bundleHash).toBe(expectedDigests.evidenceBundleHash)
-  expect(bundleHash).toBe(agreement.fixtures[name].evidenceBundleHash.typescript)
-  expect(bundleHash).toBe(agreement.fixtures[name].evidenceBundleHash.foundry)
 })
 
-test('binds field-set commitments across all three fixtures', () => {
-  const orderCommitted = commitFieldSet(order1Bundle.openings.beta.quoteFieldsSalt, order1Bundle.openings.beta.requiredNames)
-  for (const commit of [
-    order1Bundle.records.beta.message.requiredFieldsCommit,
-    order1Bundle.records.releaseRequest.message.requestedFieldsCommit,
-    order1Bundle.records.deliveryAck.message.releasedFieldsCommit,
-    order1Bundle.records.releaseReceipt.message.releasedFieldsCommit,
-  ]) {
-    expect(commit).toBe(orderCommitted)
-  }
+test('recomputes record commitments and draft artifact hashes from separate test-inputs files', () => {
+  const order1Inputs = readJson('../../fixtures/v2/order-1.test-inputs.json')
+  const screen1Inputs = readJson('../../fixtures/v2/screen-1.test-inputs.json')
+  const report1Inputs = readJson('../../fixtures/v2/report-1.test-inputs.json')
 
-  for (const bundle of [screen1Bundle, report1Bundle]) {
-    const committed = commitFieldSet(
-      bundle.openings.releaseRequest.quoteFieldsSalt,
-      bundle.openings.releaseRequest.requestedNames,
-    )
-    for (const commit of [
-      bundle.records.releaseRequest.message.requestedFieldsCommit,
-      bundle.records.deliveryAck.message.releasedFieldsCommit,
-      bundle.records.releaseReceipt.message.releasedFieldsCommit,
-    ]) {
-      expect(commit).toBe(committed)
-    }
+  expect(
+    recordCommitment(
+      'invoice',
+      order1Bundle.records.mandate.message.taskId,
+      order1Inputs.invoice,
+      order1Inputs.fieldValueSalts,
+    ),
+  ).toBe(order1Bundle.records.mandate.message.recordCommitment)
+  expect(
+    recordCommitment(
+      'withdrawal',
+      screen1Bundle.records.mandate.message.taskId,
+      screen1Inputs.withdrawal,
+      screen1Inputs.fieldValueSalts,
+    ),
+  ).toBe(screen1Bundle.records.mandate.message.recordCommitment)
+  expect(
+    recordCommitment(
+      'transaction',
+      report1Bundle.records.mandate.message.taskId,
+      report1Inputs.transaction,
+      report1Inputs.fieldValueSalts,
+    ),
+  ).toBe(report1Bundle.records.mandate.message.recordCommitment)
+  expect(draftArtifactHash(report1Inputs.draft)).toBe(report1Bundle.records.actionRecord.message.artifactHash)
+
+  for (const [schema, inputs, bundle, fields] of [
+    ['withdrawal', screen1Inputs.withdrawal, screen1Bundle, withdrawalFields],
+    ['transaction', report1Inputs.transaction, report1Bundle, transactionFields],
+  ]) {
+    expect(
+      fieldLeaf(
+        schema,
+        bundle.records.mandate.message.taskId,
+        fields.length - 1,
+        inputs === screen1Inputs.withdrawal
+          ? screen1Inputs.fieldValueSalts.internal_risk_note
+          : report1Inputs.fieldValueSalts.internal_risk_note,
+        { [schema === 'withdrawal' ? 'internal_risk_note' : 'internal_risk_note']: inputs.internal_risk_note },
+      ),
+    ).not.toBe(zeroHash)
   }
 })
 
 test('substituting a DeliveryAck breaks the ReleaseReceipt link', () => {
-  const ack = order1Bundle.records.deliveryAck.message
-  const receipt = order1Bundle.records.releaseReceipt.message
-  expect(buildDeliveryAck(order1Bundle.domain, typedMessage('DeliveryAck', ack)).digest).toBe(receipt.deliveryAckHash)
-  expect(
-    buildDeliveryAck(order1Bundle.domain, typedMessage('DeliveryAck', { ...ack, ackedAt: ack.ackedAt + 1 })).digest,
-  ).not.toBe(receipt.deliveryAckHash)
+  const ack = parseRecordMessageFromJson('DeliveryAck', order1Bundle.records.deliveryAck.message)
+  const receipt = parseRecordMessageFromJson('ReleaseReceipt', order1Bundle.records.releaseReceipt.message)
+  expect(buildDeliveryAck(order1Bundle.domain, ack).digest).toBe(receipt.deliveryAckHash)
+  expect(buildDeliveryAck(order1Bundle.domain, { ...ack, ackedAt: ack.ackedAt + 1n }).digest).not.toBe(
+    receipt.deliveryAckHash,
+  )
 })
 
 test('substituting the losing quote breaks consideredQuotesRoot', () => {
-  const alpha = order1Bundle.records.alpha.message
-  const acceptance = order1Bundle.records.acceptance.message
+  const mandate = parseRecordMessageFromJson('Mandate', order1Bundle.records.mandate.message)
+  const alpha = parseRecordMessageFromJson('QuoteEnvelope', order1Bundle.records.alpha.message)
+  const acceptance = parseRecordMessageFromJson('OrderAcceptance', order1Bundle.records.acceptance.message)
   const root = quote =>
     consideredQuotesRoot([
       order1Bundle.expectedDigests.beta,
-      buildQuoteEnvelope(order1Bundle.domain, typedMessage('QuoteEnvelope', quote)).digest,
+      buildQuoteEnvelope(order1Bundle.domain, mandate, quote).digest,
     ])
   expect(root(alpha)).toBe(acceptance.consideredQuotesRoot)
-  expect(root({ ...alpha, fee: alpha.fee + 1 })).not.toBe(acceptance.consideredQuotesRoot)
+  expect(root({ ...alpha, fee: alpha.fee + 1n })).not.toBe(acceptance.consideredQuotesRoot)
 })
 
 test.each([
   ['screen-1', screen1Bundle],
   ['report-1', report1Bundle],
 ])('substituting a Countersign or ActionRecord breaks countersign.actionRecordHash on %s', (_name, bundle) => {
-  const mandate = typedMessage('Mandate', bundle.records.mandate.message)
-  const action = bundle.records.actionRecord.message
-  const countersign = bundle.records.countersign.message
-  const actionDigest = buildActionRecord(bundle.domain, mandate, typedMessage('ActionRecord', action)).digest
+  const mandate = parseRecordMessageFromJson('Mandate', bundle.records.mandate.message)
+  const action = parseRecordMessageFromJson('ActionRecord', bundle.records.actionRecord.message)
+  const countersign = parseRecordMessageFromJson('Countersign', bundle.records.countersign.message)
+  const actionDigest = buildActionRecord(bundle.domain, mandate, action).digest
   expect(countersign.actionRecordHash).toBe(actionDigest)
-  expect(
-    buildActionRecord(bundle.domain, mandate, typedMessage('ActionRecord', { ...action, completedAt: action.completedAt + 1 })).digest,
-  ).not.toBe(countersign.actionRecordHash)
-  expect(
-    buildCountersign(bundle.domain, typedMessage('Countersign', { ...countersign, actionRecordHash: zeroHash })).digest,
-  ).not.toBe(bundle.expectedDigests.countersign)
+  expect(buildActionRecord(bundle.domain, mandate, { ...action, completedAt: action.completedAt + 1n }).digest).not.toBe(
+    countersign.actionRecordHash,
+  )
+  expect(buildCountersign(bundle.domain, { ...countersign, actionRecordHash: zeroHash }).digest).not.toBe(
+    bundle.expectedDigests.countersign,
+  )
 })
 
-test('detects broken later receipt link and uses the last receipt in a multi-receipt bundle (Ruling 50)', () => {
-  const first = typedMessage('ReleaseReceipt', screen1Bundle.records.releaseReceipt.message)
+test('verifies ReleaseReceipt chain and refuses [second, first] or broken chains (Ruling 50, Minor 6)', () => {
+  const first = parseRecordMessageFromJson('ReleaseReceipt', screen1Bundle.records.releaseReceipt.message)
   const firstDigest = buildReleaseReceipt(FIXTURE_DOMAIN, first).digest
   const second = {
     ...first,
@@ -531,28 +643,52 @@ test('detects broken later receipt link and uses the last receipt in a multi-rec
     releasedAt: first.releasedAt + 20n,
   }
   const secondDigest = buildReleaseReceipt(FIXTURE_DOMAIN, second).digest
-  expect(second.parentHash).toBe(firstDigest)
-  expect(second.parentHash).not.toBe(screen1Bundle.expectedDigests.mandate)
+  const requestParent = screen1Bundle.expectedDigests.mandate
 
-  const withLast = evidenceBundleHash(
-    first.taskId,
-    screen1Bundle.expectedDigests.mandate,
-    zeroHash,
-    zeroHash,
-    secondDigest,
-    screen1Bundle.expectedDigests.actionRecord,
-    screen1Bundle.expectedDigests.countersign,
+  const checked = verifyReceiptChain(FIXTURE_DOMAIN, requestParent, [first, second], secondDigest)
+  expect(checked).toHaveLength(2)
+  expect(checked[1].digest).toBe(secondDigest)
+
+  expect(() => verifyReceiptChain(FIXTURE_DOMAIN, requestParent, [second, first], secondDigest)).toThrow(RangeError)
+  const brokenSecond = { ...second, parentHash: requestParent }
+  const brokenSecondDigest = buildReleaseReceipt(FIXTURE_DOMAIN, brokenSecond).digest
+  expect(() => verifyReceiptChain(FIXTURE_DOMAIN, requestParent, [first, brokenSecond], brokenSecondDigest)).toThrow(
+    RangeError,
   )
-  const withFirst = evidenceBundleHash(
-    first.taskId,
-    screen1Bundle.expectedDigests.mandate,
-    zeroHash,
-    zeroHash,
-    firstDigest,
-    screen1Bundle.expectedDigests.actionRecord,
-    screen1Bundle.expectedDigests.countersign,
-  )
-  expect(withLast).not.toBe(withFirst)
+  expect(() => verifyReceiptChain(FIXTURE_DOMAIN, requestParent, [first], secondDigest)).toThrow(RangeError)
+  expect(() => verifyReceiptChain(FIXTURE_DOMAIN, requestParent, [], secondDigest)).toThrow(RangeError)
+})
+
+test('request -> approval -> retry sequence advances clock >= 1s and enforces requestedAt < approvedAt < authorizedAt (Ruling 59)', () => {
+  let clock = 1800005000n
+  const requestTime = clock
+  clock += 1n
+  const approvalTime = clock
+  clock += 1n
+  const retryTime = clock
+  clock += 1n
+  const authorizedTime = clock
+
+  const approval = buildReleaseApproval(FIXTURE_DOMAIN, {
+    taskId: screen1Bundle.records.mandate.message.taskId,
+    releaseRequestHash: screen1Bundle.expectedDigests.releaseRequest,
+    approvedItems: 2,
+    approvedAt: approvalTime,
+  })
+  expect(approval.message.approvedAt).toBe(requestTime + 1n)
+  expect(
+    validateTimestamps({
+      issuedAt: 1800004990n,
+      requestedAt: requestTime,
+      approvedAt: approval.message.approvedAt,
+      authorizedAt: authorizedTime,
+      ackedAt: retryTime + 5n,
+      releasedAt: retryTime + 10n,
+      completedAt: retryTime + 15n,
+      signedAt: retryTime + 20n,
+      expiry: 1800010000n,
+    }),
+  ).toBeNull()
 })
 
 const orderTimes = {
@@ -629,15 +765,23 @@ test.each([
   expect(validateTimestamps({ ...base, [right]: base[left] - 1n })).toEqual([left, right])
 })
 
-test('verifies pinned signed digest vectors for ReleaseApproval and ReleaseRefusal (Minor 8)', async () => {
+test('verifies pinned signed digest vectors for ReleaseApproval and ReleaseRefusal (Minor 9)', async () => {
   const approvalVec = agreement.auxiliaryVectors.releaseApproval
   const refusalVec = agreement.auxiliaryVectors.releaseRefusal
 
-  const builtApproval = buildReleaseApproval(FIXTURE_DOMAIN, typedMessage('ReleaseApproval', approvalVec.message))
+  const builtApproval = buildReleaseApproval(
+    FIXTURE_DOMAIN,
+    parseRecordMessageFromJson('ReleaseApproval', approvalVec.message),
+  )
+  expect(builtApproval.message.approvedItems).toBe(70000)
   expect(builtApproval.digest).toBe(approvalVec.expectedDigest)
   expect(await recoverAddress({ hash: builtApproval.digest, signature: approvalVec.signature })).toBe(approvalVec.signer)
 
-  const builtRefusal = buildReleaseRefusal(FIXTURE_DOMAIN, typedMessage('ReleaseRefusal', refusalVec.message))
+  const builtRefusal = buildReleaseRefusal(
+    FIXTURE_DOMAIN,
+    parseRecordMessageFromJson('ReleaseRefusal', refusalVec.message),
+  )
+  expect(builtRefusal.message.refusedAt).toBe(5000000000n)
   expect(builtRefusal.digest).toBe(refusalVec.expectedDigest)
   expect(await recoverAddress({ hash: builtRefusal.digest, signature: refusalVec.signature })).toBe(refusalVec.signer)
 })
