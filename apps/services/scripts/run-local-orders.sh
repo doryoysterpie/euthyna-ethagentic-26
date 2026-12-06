@@ -53,7 +53,14 @@ tx=$(node -p 'require(process.argv[1]).txHash' "${order_dirs[0]}/settlement.json
 node packages/verifier/bin/verifyctl.js verify --manifest "$deployment/manifest.json" --bundle "$bundle" --rpc "$rpc" --tx "$tx" >"$run_dir/report.json"
 node -e 'const r=require(process.argv[1]); console.log(...[r.stage1,r.stage2,r.stage3].map(s=>s.status))' "$run_dir/report.json"
 node apps/services/scripts/outage.ts --rpc "$rpc" --manifest "$deployment/manifest.json" --bundle "$bundle" --tx "$tx" --out "$run_dir/outage" >"$run_dir/outage.jsonl"
-node -e 'for(const line of require("node:fs").readFileSync(process.argv[1],"utf8").trim().split("\n")) { const r=JSON.parse(line); console.log(r.mode,...r.stages.map(s=>s.status)) }' "$run_dir/outage.jsonl"
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { parseStrictJson } from "./apps/services/src/chain/strict-json.ts";
+  for (const line of readFileSync(process.argv[1], "utf8").trim().split("\n")) {
+    const report = parseStrictJson(line);
+    console.log(report.mode, ...report.stages.map(stage => stage.status));
+  }
+' "$run_dir/outage.jsonl"
 stop_stack
 kill "$chain_pid"
 wait "$chain_pid" || true
