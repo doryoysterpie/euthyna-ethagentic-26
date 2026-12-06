@@ -60,7 +60,7 @@ function inspectPrivacy(directory: string, frozen: boolean): void {
     const otherAbsolutePath = /(?:^|[\s"'=(,:])\/(?!\/)[^\s"'/?#]+\/[^\s"'?#]+/m;
     const outsideContainer = plain.replace(/\/app\/docker\/addresses\.json(?=$|[\s"'\]},;)])/g, '<ADDRESSES>');
     const localHost = tokens.some(token => /(?:^|\.)[a-z0-9-]+\.(?:lan|internal|corp|home|localdomain)\b/.test(token));
-    if ((frozen && (localRoot.test(plain) || otherAbsolutePath.test(outsideContainer))) ||
+    if (localRoot.test(plain) || (frozen && otherAbsolutePath.test(outsideContainer)) ||
         tokens.includes(host) || localHost || home.test(plain) || lower.includes(username.toLowerCase()) || hostname.test(plain) ||
         (plain.includes('@') && Array.from(plain.matchAll(email)).some(([address]) => !refusal.test(address.replace(/^['`]+/, ''))))) {
       throw new LocalIdentifierError();
