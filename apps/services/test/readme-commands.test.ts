@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -50,4 +51,43 @@ test('stack cleanup refuses a failed image listing', () => {
   const result = spawnSync('bash', ['-c', [stub, cleanup[0], 'if stop_stack; then exit 0; else exit 1; fi'].join('\n')], { encoding: 'utf8' });
   assert.equal(result.stderr, 'listing reached\n');
   assert.equal(result.status, 1, 'failed image listing accepted');
+});
+
+test('every shell example runs the documented commands for both orders', () => {
+  const blocks = Array.from(guide.matchAll(/^```bash\n([\s\S]*?)^```$/gm), m => m[1]);
+  assert.ok(blocks.length, 'missing shell examples');
+  const cwd = mkdtempSync(join(tmpdir(), 'readme-orders-'));
+  const log = join(cwd, 'commands');
+  try {
+    mkdirSync(join(cwd, 'contracts'));
+    const evidence = join(cwd, 'apps/web/public/evidence');
+    mkdirSync(evidence, { recursive: true });
+    writeFileSync(join(evidence, 'rpc.json'), JSON.stringify(['https://rpc.test']));
+    writeFileSync(join(evidence, 'settlements.json'), JSON.stringify({ 'order1.json': 'live1', 'order4.json': 'live4' }));
+    for (const n of [1, 4]) {
+      const dir = join(cwd, 'orders', 'order' + n + '-run');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'settlement.json'), JSON.stringify({ txHash: 'local' + n }));
+    }
+    const shell = [read('apps/services/test/fixtures/readme-shell.sh'), ...blocks].join('\n');
+    const runGuide = (deployStatus: number) => spawnSync('bash', ['-c', shell], {
+      cwd, encoding: 'utf8', env: { COMMAND_LOG: log, NODE_BIN: process.execPath, DEPLOY_STATUS: String(deployStatus) },
+    });
+    const run = runGuide(0);
+    assert.equal(run.status, 0, 'README command failed');
+    assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+      'nvm', 'pnpm install --frozen-lockfile', 'pnpm --filter @euthyna/shared build', 'build-verifier', 'anvil',
+      'pnpm keys:generate', 'forge soldeer install', 'forge build', 'deploy', 'compose up --build -d --wait',
+      'pnpm check:isolation', 'run order1', 'run order4', 'verify orders/order1-run/AuditBundle.json',
+      'verify orders/order4-run/AuditBundle.json', 'compose down -v', 'compose down', 'rotate', 'pnpm keys:generate',
+      'deploy', 'pnpm stack:up', 'compose down -v', 'verify apps/web/public/evidence/order1.json', 'verify apps/web/public/evidence/order4.json',
+    ]);
+    writeFileSync(log, '');
+    assert.notEqual(runGuide(1).status, 0, 'failed deployment accepted');
+    const stopped = readFileSync(log, 'utf8').trim().split('\n');
+    assert.equal(stopped.filter(line => line === 'deploy').length, 1, 'expected one deployment attempt');
+    assert.equal(stopped.at(-1), 'deploy', 'stack command ran after failed deployment');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
