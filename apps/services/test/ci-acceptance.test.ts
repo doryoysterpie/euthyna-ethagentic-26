@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseShell, walk, type Node as ShellNode } from 'sh-syntax/sync';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { checkoutCaseResult } from '../scripts/ci-checkout-cases.ts';
 import { countTests } from '../scripts/ci-test-command.ts';
 import { checkSelectedParts } from '../scripts/ci-acceptance.ts';
@@ -48,15 +48,18 @@ test('a failed process with passing counts stays failed and its raw output is om
 });
 
 test('the pull request job runs full acceptance with its own keys, project and cleanup', () => {
-  const workflow = readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8');
-  const keys = workflow.indexOf('keys:generate');
-  const run = workflow.indexOf('ci-acceptance.ts --containers');
-  const other = workflow.indexOf('node apps/services/scripts/ci-acceptance.ts;');
-  const cleanup = workflow.indexOf('docker compose down -v --remove-orphans');
-  assert.doesNotMatch(workflow.slice(workflow.indexOf('id: keys'), keys), /hashFiles/, 'container checks skipped on this checkout');
-  assert.ok(other >= 0 && other < keys && keys < run && run < cleanup, 'complete Docker acceptance steps missing');
-  assert.match(workflow, /COMPOSE_PROJECT_NAME: .*github\.run_id.*github\.run_attempt/, 'project must be unique to the run');
-  assert.match(workflow.slice(run), /if:.*always\(\)/, 'cleanup must run after failure');
+  const { steps } = servicesWorkflow().jobs.services;
+  const names = steps.map(step => step.name);
+  const stages = ['Run the non-Docker acceptance stages', 'Generate the local role files',
+    'Run the container acceptance stage', 'Remove the acceptance stack'].map(name => names.indexOf(name));
+  assert.ok(stages.every((index, i) => index >= 0 && (!i || index > stages[i - 1]!)), 'complete Docker acceptance steps missing');
+  for (const index of stages.slice(2)) {
+    assert.match(steps[index]?.env?.COMPOSE_PROJECT_NAME ?? '', /github\.run_id.*github\.run_attempt/, 'project must be unique to the run');
+    assert.match(steps[index]?.env?.EUTHYNA_IMAGE ?? '', /github\.run_id.*github\.run_attempt/, 'image must be unique to the run');
+  }
+  const cleanup = steps[stages[3]!]!;
+  assert.equal(cleanup.if, 'always()', 'cleanup must run after failure');
+  assert.match(cleanup.run ?? '', /docker compose down -v --remove-orphans/);
 });
 
 test('the container stage requires every container case and passing part', () => {
@@ -87,7 +90,7 @@ function shellWord(node: ShellNode): string {
 }
 
 function checkCheckoutWorkflow(source: string) {
-  type Step = { run?: string; uses?: string; with?: { ref?: unknown } };
+  type Step = { run?: string; uses?: string; with?: { ref?: unknown; repository?: unknown } };
   const workflow: { jobs: Record<string, { steps?: Step[] }> } = parse(source);
   const commands = new Set(['node', 'pnpm', 'forge', 'docker', 'printf', 'echo', 'exit', 'test', 'rm']);
   const safeGit = new Set(['status --short', 'rev-parse HEAD']);
@@ -96,7 +99,7 @@ function checkCheckoutWorkflow(source: string) {
     let checkedOut = false;
     for (const step of job.steps ?? []) {
       if (step.uses?.toLowerCase().startsWith('actions/checkout@')) {
-        if (checkedOut || Object.hasOwn(step.with ?? {}, 'ref')) refuse();
+        if (checkedOut || ['ref', 'repository'].some(key => Object.hasOwn(step.with ?? {}, key))) refuse();
         checkedOut = true;
       }
       if (!step.run) continue;
@@ -105,11 +108,15 @@ function checkCheckoutWorkflow(source: string) {
         const [executable, ...args] = node.args.map(shellWord);
         if (executable?.split('/').at(-1) === 'git') {
           if (!safeGit.has(args.join(' '))) refuse();
-        } else if (!commands.has(executable!)) refuse();
+        } else if (!commands.has(executable!) || args.some(arg => /\b(?:git|gh)\b/i.test(arg))) refuse();
       });
     }
   }
 }
+
+test('checkout refuses an alternate repository on the first step', () => {
+  assert.throws(() => checkCheckoutWorkflow('jobs: { check: { steps: [{uses: actions/checkout@pin, with: {repository: alternate/source}}] } }'), /another revision/);
+});
 
 test('a renamed mapped test fails the checkout case', () => {
   const ran = new Set(['renamed test']);
@@ -129,7 +136,7 @@ test('a complete mapped checkout case passes', () => {
 
 test('an expected unavailable case still requires its mapped contract result', () => {
   assert.equal(checkoutCaseResult('T5a', new Set(['testFeeMismatch']), new Set()),
-    'NOT RUN T5a: not on this head', 'missing absence reason');
+    'PARTIAL T5a: Foundry passed, remaining checks are not on this head', 'contract result omitted');
   assert.throws(() => checkoutCaseResult('T5a', new Set(), new Set()), /missing mapped contract test for T5a/,
     'missing contract result accepted');
 });
@@ -145,6 +152,9 @@ test('acceptance runs only the checked-out revision', () => {
 });
 
 for (const [label, step] of [
+  ['package runner', '- run: pnpm exec git fetch origin main'],
+  ['embedded process', `- run: node -e "require('node:child_process').execSync('git fetch')"`],
+  ['container command', '- run: docker run --rm builder git fetch origin main'],
   ['fetch', '- run: |\n    git fetch origin main'],
   ['merge', '- run: |\n    git merge alternate'],
   ['cherry-pick', '- run: |\n    git cherry-pick --no-commit FETCH_HEAD'],
@@ -216,4 +226,68 @@ esac\n`, { mode: 0o700 });
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
   assert.equal(result.stdout.trim(), 'Container checks: four services running, isolation passed, buyer order CHECK_MATCHED');
+});
+
+type GateStep = { env?: Record<string, string>; name?: string; run?: string; uses?: string; if?: unknown; 'continue-on-error'?: boolean; with?: Record<string, unknown> };
+type GateJob = { steps: GateStep[]; if?: unknown; 'continue-on-error'?: boolean };
+type Workflow = { on: Record<string, unknown>; jobs: { services: GateJob } };
+const servicesWorkflow = () => parse(readFileSync(new URL('../../../.github/workflows/services.yml', import.meta.url), 'utf8')) as Workflow;
+
+function requireServiceGates(workflow: Workflow) {
+  assert.deepEqual(workflow.on.pull_request, null, 'required pull request trigger');
+  assert.deepEqual(workflow.on.push, { branches: ['main'] }, 'required push trigger');
+  const job = workflow.jobs.services;
+  assert.ok(job && job.if === undefined && !job['continue-on-error'], 'required services job');
+  const required = [
+    'node --test apps/services/test/ci-acceptance.test.ts',
+    'forge soldeer install && forge build', 'forge test',
+    'pnpm --filter @euthyna/services typecheck',
+    'node apps/services/scripts/ci-test-command.ts services',
+    'node apps/services/scripts/ci-test-command.ts keys',
+    'if ! node apps/services/scripts/ci-acceptance.ts; then\n  node apps/services/scripts/ci-test-command.ts services\n  exit 1\nfi',
+    'test -s docker/domain.env\npnpm --silent keys:generate > /dev/null',
+    'node apps/services/scripts/ci-acceptance.ts --containers',
+  ];
+  for (const command of required) {
+    const steps = job.steps.filter(s => s.run?.trim() === command);
+    assert.equal(steps.length, 1, 'missing required command: ' + command.split('\n')[0]);
+    const step = steps[0]!;
+    assert.ok(step.if === undefined && !step['continue-on-error'], 'required command can be skipped: ' + command.split('\n')[0]);
+  }
+  const checkout = job.steps.find(s => s.uses?.startsWith('actions/checkout@'));
+  assert.ok(checkout, 'required checkout');
+  const sparse = checkout.with?.['sparse-checkout'];
+  if (sparse !== undefined) assert.equal(String(sparse).trimEnd().split('\n').at(-1)?.trim(), '/docker/domain.env', 'missing tracked domain file');
+  checkCheckoutWorkflow(stringify(workflow));
+}
+
+test('the services workflow requires each gate on the checked-out tree', () => {
+  requireServiceGates(servicesWorkflow());
+});
+for (const [label, command, change] of [
+  ['missing forge', 'forge test', 'delete'],
+  ['missing typecheck', 'pnpm --filter @euthyna/services typecheck', 'delete'],
+  ['missing services', 'node apps/services/scripts/ci-test-command.ts services', 'delete'],
+  ['missing keys', 'node apps/services/scripts/ci-test-command.ts keys', 'delete'],
+  ['disabled containers', 'node apps/services/scripts/ci-acceptance.ts --containers', 'disable'],
+  ['ignored keys failure', 'node apps/services/scripts/ci-test-command.ts keys', 'ignore'],
+  ['hidden acceptance failure', 'if ! node apps/services/scripts/ci-acceptance.ts;', 'exit'],
+] as const) {
+  test('the workflow refuses ' + label, () => {
+    const workflow = servicesWorkflow();
+    const steps = workflow.jobs.services.steps;
+    const index = steps.findIndex(step => step.run?.startsWith(command));
+    assert.ok(index >= 0, 'missing fixture step');
+    const step = steps[index]!;
+    if (change === 'delete') steps.splice(index, 1);
+    if (change === 'disable') step.if = false;
+    if (change === 'ignore') step['continue-on-error'] = true;
+    if (change === 'exit') step.run = step.run!.replace('exit 1', 'exit 0');
+    assert.throws(() => requireServiceGates(workflow), /required|missing/);
+  });
+}
+test('the workflow refuses a missing pull request trigger', () => {
+  const workflow = servicesWorkflow();
+  delete workflow.on.pull_request;
+  assert.throws(() => requireServiceGates(workflow), /trigger/);
 });

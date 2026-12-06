@@ -71,6 +71,7 @@ export function checkoutCaseResult(id: Case, passedContracts: ReadonlySet<string
   const service = SERVICE_TESTS[id] ?? [];
   if (contract && !passedContracts.has(contract)) throw new Error('missing mapped contract test for ' + id);
   if (service.some(name => !passedServices.has(name))) throw new Error('missing mapped service test for ' + id);
+  if (contract && NOT_ON_HEAD.has(id)) return 'PARTIAL ' + id + ': Foundry passed, remaining checks are not on this head';
   if (NOT_ON_HEAD.has(id)) return 'NOT RUN ' + id + ': not on this head';
   if (!contract && !service.length) throw new Error('no tests mapped for ' + id);
   return 'PASS ' + id;

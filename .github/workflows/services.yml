@@ -22,6 +22,7 @@ jobs:
             !*.env
             !**/.env*
             !**/docker/secrets/
+            /docker/domain.env
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.14.0
@@ -55,18 +56,15 @@ jobs:
       - name: Generate the local role files
         id: keys
         run: |
+          test -s docker/domain.env
           pnpm --silent keys:generate > /dev/null
-          if [[ ! -e docker/domain.env ]]; then
-            printf '%s\n' 'RECORD_CHAIN_ID=31337' 'RECORD_VERIFYING_CONTRACT=0x0000000000000000000000000000000000000001' > docker/domain.env
-          fi
       - name: Run the container acceptance stage
-        if: steps.keys.outcome == 'success'
         env:
           COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
           EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
         run: node apps/services/scripts/ci-acceptance.ts --containers
       - name: Remove the acceptance stack
-        if: always() && steps.keys.outcome == 'success'
+        if: always()
         env:
           COMPOSE_PROJECT_NAME: acceptance-${{ github.run_id }}-${{ github.run_attempt }}
           EUTHYNA_IMAGE: local-services:acceptance-${{ github.run_id }}-${{ github.run_attempt }}
@@ -85,5 +83,5 @@ jobs:
           done
           image_id=$(docker image ls -q "$image")
           test -z "$image_id"
-          rm -r -- docker/secrets
+          rm -rf -- docker/secrets
           echo "Acceptance cleanup: 0 containers, 0 volumes, 0 networks, 0 images"
