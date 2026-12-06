@@ -28,17 +28,20 @@ interface Index {
 
 const hasIndex = (dir: string) => existsSync(join(dir, 'INDEX.json'));
 
+function setEntries(dir: string) {
+  return readdirSync(dir, { withFileTypes: true }).filter(entry => dir !== ROOT || entry.name !== 'breaks');
+}
+
 /** Every directory under the root, the root included, that holds an INDEX.json. */
 function indexedDirs(dir: string): string[] {
-  const subs = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => indexedDirs(join(dir, d.name)));
+  const subs = setEntries(dir).filter((d) => d.isDirectory()).flatMap((d) => indexedDirs(join(dir, d.name)));
   return hasIndex(dir) ? [dir, ...subs] : subs;
 }
 
 /** The files of one set: everything under dir but its INDEX.json and any subdirectory with its own index. */
 function setFiles(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+  return setEntries(dir).flatMap((d) => {
     const path = join(dir, d.name);
-    if (dir === ROOT && d.isDirectory() && d.name === 'breaks') return [];
     if (d.isDirectory()) return hasIndex(path) ? [] : setFiles(path, base);
     return dir === base && d.name === 'INDEX.json' ? [] : [relative(base, path)];
   });
