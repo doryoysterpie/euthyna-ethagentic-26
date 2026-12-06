@@ -53,9 +53,14 @@ function inspectPrivacy(directory: string, frozen: boolean): void {
   const host = machineHostname().toLowerCase();
   const check = (text: string) => {
     const plain = normalized(text);
-    const tokens = plain.toLowerCase().split(/[^a-z0-9_.-]+/);
-    const localPath = /(?:^|[\s"'=(,:])(?:[a-z]:\/+|\/(?!\/)[^\s"'/?#]+\/[^\s"'?#]+)/im;
-    if ((frozen && localPath.test(plain)) || tokens.includes(host) || home.test(plain) || plain.includes(username) || (plain.toLowerCase().includes('.local') && hostname.test(plain)) ||
+    const lower = plain.toLowerCase();
+    const tokens = lower.split(/[^a-z0-9_.-]+/);
+    const localRoot = /file:\/\/|~\/|\/(?:tmp|var\/folders|private|Users|home|opt|root)(?:\/|\b)|[a-zA-Z]:\/(?!\/)/;
+    const otherAbsolutePath = /(?:^|[\s"'=(,:])\/(?!\/)[^\s"'/?#]+\/[^\s"'?#]+/m;
+    const outsideContainer = plain.replace(/\/app\/docker\/addresses\.json(?=$|[\s"'\]},;)])/g, '<ADDRESSES>');
+    const localHost = tokens.some(token => /(?:^|\.)[a-z0-9-]+\.(?:lan|internal|corp|home|localdomain)\b/.test(token));
+    if ((frozen && (localRoot.test(plain) || otherAbsolutePath.test(outsideContainer))) ||
+        tokens.includes(host) || localHost || home.test(plain) || lower.includes(username.toLowerCase()) || hostname.test(plain) ||
         (plain.includes('@') && Array.from(plain.matchAll(email)).some(([address]) => !refusal.test(address.replace(/^['`]+/, ''))))) {
       throw new LocalIdentifierError();
     }

@@ -165,6 +165,17 @@ for (const [label, marker] of [
   ['Unix path', ['', 'home', 'fixture', 'file'].join('/')],
   ['Windows path', ['C:', 'Users', 'fixture', 'file'].join(String.fromCharCode(92))],
   ['account name', userInfo().username],
+  ['stack frame URL', '(file:' + '///private/var/folders/74/abc/T/run/contracts.ts:49:11)'],
+  ['temporary file URL', 'file:' + '///tmp/report'],
+  ['bracketed path', '[/tmp/build/out]'],
+  ['quoted path', '`/private/var/x/y`'],
+  ['tagged path', '<path>/var/folders/cache'],
+  ['semicolon path', 'a;/opt/runner/work'],
+  ['tilde path', '~' + '/work/report'],
+  ['drive after punctuation', 'value>' + ['Q:', 'report.txt'].join(String.fromCharCode(92))],
+  ['upper-case account name', userInfo().username.toUpperCase()],
+  ...['lan', 'corp', 'home', 'localdomain'].map(suffix => [suffix + ' host', ['builder-mbp', suffix].join('.')] as const),
+  ['nested internal host', ['ci-runner-7', 'corp', 'internal'].join('.')],
   ['temporary path', ['', 'tmp', 'sample'].join('/')],
   ['system cache path', ['', 'var', 'folders', 'sample'].join('/')],
   ['private path', ['', 'private', 'sample'].join('/')],
@@ -185,6 +196,15 @@ for (const [label, marker] of [
     untouched(s);
   });
 }
+
+test('the freeze keeps container paths and loopback URLs', t => {
+  const s = setUp();
+  t.after(() => rmSync(resolve(s.to, '..'), { recursive: true, force: true }));
+  writeFileSync(join(s.from, 'deployment-manifest.anvil.json'), JSON.stringify({
+    container: '/app/docker/addresses.json', rpc: 'http://127.0.0.1:8545',
+  }));
+  assert.equal(freeze(s).status, 0, 'container path or loopback URL refused');
+});
 
 test('both forge runs can write their checkout-local signature cache', t => {
   const s = setUp();
