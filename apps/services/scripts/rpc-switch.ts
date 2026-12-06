@@ -8,6 +8,7 @@
 // up forwards each request to the upstream; down answers HTTP 503 without forwarding; stall holds
 // the request open until the client gives up. Each endpoint counts what it received and forwarded.
 
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { parseArgs } from 'node:util';
@@ -105,7 +106,7 @@ export async function startControl(sw: RpcSwitch, port: number): Promise<Server>
       if (req.method === 'POST' && req.url === '/set') {
         let asked: { endpoint: number | 'all'; state: EndpointState };
         try {
-          asked = JSON.parse((await readBody(req)).toString('utf8')) as typeof asked;
+          asked = parseStrictJson((await readBody(req)).toString('utf8')) as typeof asked;
         } catch {
           return reply(400, { error: 'the body must be JSON: {"endpoint": 1 to 3 or "all", "state": "up", "down" or "stall"}' });
         }

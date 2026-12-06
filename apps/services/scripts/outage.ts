@@ -15,6 +15,7 @@
 // For the order runner, start `rpc-switch.ts serve`, switch endpoints with `rpc-switch.ts set`, and
 // pass the three endpoint URLs to run-order.ts as three --rpc options.
 
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { spawn } from 'node:child_process';
 import { basename, join, resolve } from 'node:path';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -78,9 +79,9 @@ export function runnerSettled(run: { status: number; stdout: string }): boolean 
   if (run.status !== 0) return false;
   const hash = /^0x[0-9a-f]{64}$/i;
   try {
-    const records = run.stdout.split('\n').filter(line => line.startsWith('{"scenario"')).map(line => JSON.parse(line));
+    const records = run.stdout.split('\n').filter(line => line.startsWith('{"scenario"')).map(line => parseStrictJson(line) as { ok?: boolean; settlementTx?: string; txHash?: string });
     const results = records.filter(record => !(record.ok === undefined && typeof record.settlementTx === 'string' && hash.test(record.settlementTx)));
-    return results.length === 1 && results[0].ok === true && typeof results[0].txHash === 'string' && hash.test(results[0].txHash);
+    return results.length === 1 && results[0]!.ok === true && typeof results[0]!.txHash === 'string' && hash.test(results[0]!.txHash);
   } catch {
     return false;
   }
@@ -113,7 +114,7 @@ export async function runMode(sw: RpcSwitch, mode: OutageMode, input: OutageInpu
     const after = sw.view();
     let report: { stage1: Stage; stage2: Stage; stage3: Stage; statusLines: string[] };
     try {
-      report = JSON.parse(stdout);
+      report = parseStrictJson(stdout) as typeof report;
     } catch {
       throw new Error(`verifyctl printed no report in mode ${mode} (exit ${status}, ${stderr === '' ? 'nothing' : 'text'} on stderr)`);
     }

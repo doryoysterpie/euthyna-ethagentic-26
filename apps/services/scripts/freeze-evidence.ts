@@ -1,3 +1,4 @@
+import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { checkArtifactPrivacy, checkEvidencePrivacy, LocalIdentifierError, scrubOutput } from './evidence-privacy.ts';
 import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
 // Freezes the evidence directory from a finished acceptance run on a local Anvil chain:
@@ -67,7 +68,7 @@ function scenarioDir(scenario: string): string | undefined {
 
 // Validate the run before staging any evidence.
 if (!existsSync(join(from, 'acceptance-summary.json'))) throw new Error('no acceptance-summary.json in the acceptance output: run pnpm test:acceptance first');
-const summary = JSON.parse(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0] };
+const summary = parseStrictJson(readFileSync(join(from, 'acceptance-summary.json'), 'utf8')) as { summary: Parameters<typeof checkSummary>[0] };
 checkSummary(summary.summary);
 const log = values['acceptance-log'];
 if (!log || !existsSync(log)) throw new Error('missing acceptance transcript');
@@ -77,7 +78,7 @@ checkLog(transcript);
 // Digest agreement on the shared order fixture: the TypeScript digests beside the fixture's
 // expected values, and the Foundry parity test that asserts the same expected values.
 const fixturePath = join(repoRoot, 'packages', 'shared', 'fixtures', 'order-fixture.json');
-const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
+const fixture = parseStrictJson(readFileSync(fixturePath, 'utf8')) as {
   domain: Parameters<typeof digestOf>[0];
   records: Record<string, { message: Record<string, unknown>; signature: string }>;
   expectedDigests: Record<string, string>;
@@ -136,8 +137,8 @@ function fill() {
     const caches = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.receipt-cache.json')) : [];
     if (caches.length !== 1) throw new Error(file + ': expected one receipt cache');
     const cache = join(dir, caches[0]!);
-    const cacheOrder = JSON.parse(readFileSync(cache, 'utf8')).orderId;
-    const order = JSON.parse(readFileSync(join(staged, file + '.json'), 'utf8')).records.mandate.message.orderId;
+    const cacheOrder = (parseStrictJson(readFileSync(cache, 'utf8')) as { orderId?: unknown }).orderId;
+    const order = (parseStrictJson(readFileSync(join(staged, file + '.json'), 'utf8')) as { records: { mandate: { message: { orderId?: unknown } } } }).records.mandate.message.orderId;
     if (typeof order !== 'string' || cacheOrder !== order) throw new Error(file + ': receipt cache order mismatch');
     copy(file + '.receipt-cache.json', cache);
     copy(scenario + '-outage-modes.json', join(from, 'outage', scenario + '-outage.json'));
