@@ -34,6 +34,8 @@ Order #1 pays beta 4.00 mUSDC. Order #4 pays alpha 3.00 mUSDC. The auditor links
 
 The payments use test tokens on Sepolia. Stages 1 and 2 check signatures and whether the records agree. A live Stage 3 PASS confirms the settlement on the configured chain. CACHED means the verifier checked a saved receipt at its recorded block. UNCONFIRMED means it could not confirm the settlement. Timestamps are assertions by the signers.
 
+The exchange screening agent and the fintech reporting agent are designed and not built.
+
 ## Run locally
 
 The local order runner is in [pull request #20](https://github.com/doryoysterpie/euthyna-ethagentic-26/pull/20). The [container guide](docker/README.md) covers the services in this revision.
