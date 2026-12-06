@@ -11,10 +11,10 @@ import { invoiceFields } from '@euthyna/shared';
 import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, stringToHex, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
-import { deployLocal, loadArtifact, localDevAccount, localDevKey } from '../src/chain/contracts.ts';
+import { deployLocal, InvalidArtifact, loadArtifact, localDevAccount, localDevKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
 import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
+import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, InvalidSettleInput, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
@@ -159,6 +159,55 @@ test('Order #4 settles on Anvil: alpha paid 3000000', async () => {
   const { orderId, bundle } = await buy();
   const s = await settleAndCheck(bundle, w.pinned.providers.alpha.payout, 3_000_000n);
   assertCalldataClean(orderId, bundle, s.calldata);
+});
+
+// The delta audit's case: an OrderSettled whose orderId is not indexed keeps the event's signature and
+// topic, so a check by signature alone accepted it, the settlement was sent, and only the read-back of
+// the real receipt failed (DecodeLogDataMismatch). Every entry is now compared with its pinned form:
+// settle refuses that ABI before it reads the chain, with the relayer nonce unchanged, and readBack
+// refuses it on the same successful receipt before it decodes anything.
+test('an OrderSettled ABI whose orderId is not indexed: settle refuses with InvalidArtifact before any request and the relayer nonce is unchanged; readBack refuses it on the real receipt', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('2000000', [...invoiceFields]));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const unindexed = (JSON.parse(JSON.stringify(vaultAbi)) as { type: string; name?: string; inputs?: { name: string; indexed?: boolean }[] }[]).map((e) =>
+    e.type === 'event' && e.name === 'OrderSettled' ? { ...e, inputs: e.inputs!.map((i) => (i.name === 'orderId' ? { ...i, indexed: false } : i)) } : e,
+  ) as unknown as typeof vaultAbi;
+  const refused = (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the ABI cannot encode OrderSettled(bytes32,bytes32,address,uint256)';
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337).address;
+  await alignBlockTime();
+  const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
+  await assert.rejects(settle({ rpcUrl, manifest, vaultAbi: unindexed, relayerKey: localDevKey(31337), bundle }), refused);
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
+  const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
+  await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: unindexed, bundle, txHash: s.txHash }), refused);
+});
+
+// settle checks its other inputs before the first request: a malformed RPC URL, relayer key or
+// manifest is refused with a fixed message that quotes nothing it was given, and nothing is sent.
+test('settle with a malformed RPC URL, relayer key or manifest: InvalidSettleInput with a fixed message, and the relayer nonce is unchanged', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const marker = 'SETTLE-INPUT-MARKER-91d2';
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const relayer = localDevAccount(31337).address;
+  const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
+  const key = localDevKey(31337);
+  const cases: [string, Parameters<typeof settle>[0], string][] = [
+    ['an RPC URL that does not parse', { rpcUrl: marker, manifest, vaultAbi, relayerKey: key, bundle }, 'settle: the RPC URL is not an http or https URL'],
+    ['an RPC URL that is not http or https', { rpcUrl: `ftp://${marker}`, manifest, vaultAbi, relayerKey: key, bundle }, 'settle: the RPC URL is not an http or https URL'],
+    ['a relayer key that is a marker', { rpcUrl, manifest, vaultAbi, relayerKey: marker as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a relayer key of 31 bytes', { rpcUrl, manifest, vaultAbi, relayerKey: key.slice(0, 64) as Hex, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a relayer key of zero', { rpcUrl, manifest, vaultAbi, relayerKey: `0x${'0'.repeat(64)}`, bundle }, 'settle: the relayer key is not a valid 32-byte secp256k1 key'],
+    ['a manifest whose bank authority is a marker', { rpcUrl, manifest: { ...manifest, bankAuthority: marker as Hex }, vaultAbi, relayerKey: key, bundle }, 'settle: the manifest is not a valid manifest'],
+    ['a chain timeout of zero', { rpcUrl, manifest, vaultAbi, relayerKey: key, bundle, chainTime: { timeoutMs: 0 } }, 'settle: the chain-time options are not positive integers'],
+  ];
+  for (const [what, args, message] of cases) {
+    await assert.rejects(settle(args), (err: unknown) => err instanceof InvalidSettleInput && err.message === message && !err.message.includes(marker), what);
+  }
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
 });
 
 test('the post-settle checks run verifyctl Stage 3 on the settlement: all pass for the manifest deployed, and only stage3 fails for a manifest naming other token decimals, which no other host check reads', async () => {

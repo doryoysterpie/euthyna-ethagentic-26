@@ -6,13 +6,14 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { createPublicClient, http, type Hex } from 'viem';
+import { createPublicClient, getAddress, http, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, predictLocalDeployment, ZeroAuthority } from '../src/chain/contracts.ts';
+import { DeployedCodeMismatch, deployLocal, InvalidArtifact, localDevAccount, InvalidDeployInput, predictLocalDeployment } from '../src/chain/contracts.ts';
 
 const OUT = resolve(import.meta.dirname, '../../../contracts/out');
 let anvil: ChildProcess;
@@ -85,6 +86,61 @@ function deployRun(outRoot: string, contractsOut = OUT, editPins: (pins: Record<
   writeFileSync(addresses, JSON.stringify(pins));
   return spawnSync(process.execPath, [deployScript, '--rpc', rpcUrl, '--contracts-out', contractsOut, '--addresses', addresses, '--out-root', outRoot], { encoding: 'utf8' });
 }
+
+/**
+ * An RPC endpoint that counts every request it receives and forwards it to the Anvil node. The count
+ * is read only after the client has finished: with deployRunAsync the child runs while this process's
+ * event loop is free, so every request the child sends is received and counted before it exits.
+ */
+async function countingRpc(): Promise<{ url: string; count: () => number; close: () => Promise<void> }> {
+  let n = 0;
+  const server = createHttpServer((req, res) => {
+    n += 1;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      fetch(rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: Buffer.concat(chunks) })
+        .then(async (r) => {
+          res.writeHead(r.status, { 'content-type': 'application/json' });
+          res.end(Buffer.from(await r.arrayBuffer()));
+        })
+        .catch(() => res.destroy());
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address() as { port: number };
+  return { url: `http://127.0.0.1:${port}`, count: () => n, close: () => new Promise((r) => server.close(() => r())) };
+}
+
+/** deployRun as an asynchronous child against `rpc`, so a recorder in this process keeps serving while it runs. */
+async function deployRunAsync(rpc: string, outRoot: string, editPins: (pins: Record<string, never>) => void = () => {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-run-'));
+  const addresses = join(dir, 'addresses.json');
+  const word = (c: string) => `0x${c.repeat(40)}`;
+  const pins = { ...roles(), providers: { alpha: { signer: word('4'), payout: word('5') }, beta: { signer: word('6'), payout: word('7') } } };
+  editPins(pins as never);
+  writeFileSync(addresses, JSON.stringify(pins));
+  const child = spawn(process.execPath, [deployScript, '--rpc', rpc, '--contracts-out', OUT, '--addresses', addresses, '--out-root', outRoot], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout!.on('data', (c: Buffer) => (stdout += c.toString('utf8')));
+  child.stderr!.on('data', (c: Buffer) => (stderr += c.toString('utf8')));
+  const status = await new Promise<number | null>((r) => child.on('close', (code) => r(code)));
+  return { status, stdout, stderr };
+}
+
+test('the counting RPC endpoint counts what a child sends: deploy-local into an --out-root that is a regular file reads the chain first, and each read is counted', async () => {
+  const outRoot = join(mkdtempSync(join(tmpdir(), 'deploy-root-')), 'not-a-directory');
+  writeFileSync(outRoot, 'kept\n');
+  const rpc = await countingRpc();
+  try {
+    const r = await deployRunAsync(rpc.url, outRoot);
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(rpc.count() >= 1, 'the chain reads before the directory step were not counted');
+  } finally {
+    await rpc.close();
+  }
+});
 
 test('deploy-local with an --out-root that is a regular file: exit 1 naming the step, and the deployer nonce is unchanged', async () => {
   const outRoot = join(mkdtempSync(join(tmpdir(), 'deploy-root-')), 'not-a-directory');
@@ -168,6 +224,12 @@ const retyped = (type: string, name: string | undefined, types: string[]) => (a:
   assert.ok(e !== undefined && e.inputs !== undefined && e.inputs.length === types.length, `the artifact has no ${type} ${name ?? ''} of ${types.length} inputs`);
   e.inputs.forEach((input, n) => (input.type = types[n]!));
 };
+// The same selector with another output type decodes differently: the output is retyped in place.
+const outputType = (name: string, type: string) => (a: { abi: AbiEntry[] }) => {
+  const f = a.abi.find((e) => e.type === 'function' && e.name === name) as { outputs: { type: string }[] } | undefined;
+  assert.ok(f !== undefined && f.outputs.length === 1, `the artifact has no ${name} with one output`);
+  f.outputs[0]!.type = type;
+};
 const ABI_FAULTS = [
   ['no mint function', 'MockUSDC', 'mint(address,uint256)', without('function', 'mint')],
   ['mint(address,uint128) in place of mint(address,uint256)', 'MockUSDC', 'mint(address,uint256)', retyped('function', 'mint', ['address', 'uint128'])],
@@ -178,6 +240,24 @@ const ABI_FAULTS = [
     const d = a.abi.find((e) => e.type === 'function' && e.name === 'decimals');
     assert.ok(d !== undefined);
     d.outputs = [];
+  }],
+  ...(['uint7', 'uint257', 'uint0', 'uint16'] as const).map((t) => [`a decimals function returning ${t}`, 'MockUSDC', 'decimals()', outputType('decimals', t)] as const),
+  ['a balanceOf function returning uint128', 'MockUSDC', 'balanceOf(address)', outputType('balanceOf', 'uint128')],
+  ['a balanceOf function returning int256', 'MockUSDC', 'balanceOf(address)', outputType('balanceOf', 'int256')],
+  ['a decimals function that is view, not pure', 'MockUSDC', 'decimals()', (a: { abi: AbiEntry[] }) => {
+    const d = a.abi.find((e) => e.type === 'function' && e.name === 'decimals') as AbiEntry & { stateMutability: string };
+    assert.equal(d.stateMutability, 'pure');
+    d.stateMutability = 'view';
+  }],
+  ['a mint function whose amount input is renamed', 'MockUSDC', 'mint(address,uint256)', (a: { abi: AbiEntry[] }) => {
+    const m = a.abi.find((e) => e.type === 'function' && e.name === 'mint') as unknown as { inputs: { name: string }[] };
+    assert.equal(m.inputs[1]!.name, 'amount');
+    m.inputs[1]!.name = 'value';
+  }],
+  ['a constructor whose token input is renamed', 'SettlementVault', 'its constructor', (a: { abi: AbiEntry[] }) => {
+    const c = a.abi.find((e) => e.type === 'constructor') as unknown as { inputs: { name: string }[] };
+    assert.equal(c.inputs[2]!.name, 'token');
+    c.inputs[2]!.name = 'asset';
   }],
   ['no constructor', 'SettlementVault', 'its constructor', without('constructor')],
   ['a constructor taking (address,address,bytes20)', 'SettlementVault', 'its constructor', retyped('constructor', undefined, ['address', 'address', 'bytes20'])],
@@ -199,35 +279,86 @@ for (const [what, name, entry, edit] of ABI_FAULTS) {
   });
 }
 
-// Every authority is refused as the zero address before anything is sent: the three deployment
-// roles through deployLocal, and those three and each provider's signer and payout through
-// deploy-local (the pinned addresses file).
+// Every role and pin is refused before anything is sent unless it is a nonzero 20-byte address:
+// 0x and 40 hex digits, single case or a valid EIP-55 checksum. Each malformed form is tried for the
+// three deployment roles through deployLocal and for those three and each provider's signer and
+// payout through deploy-local (the pinned addresses file). The message is fixed and never quotes the
+// value: the non-hex form carries a marker that must not appear in it. Each run goes to a counting
+// RPC endpoint, which must receive nothing, and the deployer nonce must be unchanged.
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+const MARKER = 'ROLE-TEXT-MARKER-5c1e';
+const VALID = getAddress('0x52908400098527886e0f7030069857d2e4169ee7');
+const badChecksum = () => {
+  const n = [...VALID].findIndex((c, i) => i > 1 && /[a-fA-F]/.test(c));
+  const c = VALID[n]!;
+  return `${VALID.slice(0, n)}${c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()}${VALID.slice(n + 1)}`;
+};
+const MALFORMED: [string, () => string][] = [
+  ["'0x1'", () => '0x1'],
+  ['short hex (39 digits)', () => VALID.slice(0, 41)],
+  ['long hex (41 digits)', () => `${VALID}0`],
+  ['a bad checksum', badChecksum],
+  ['a non-hex marker', () => MARKER],
+  ['zero', () => ZERO_ADDRESS],
+];
+test('the bad-checksum fixture differs from a valid address only in the case of one letter', () => {
+  const b = badChecksum();
+  assert.notEqual(b, VALID);
+  assert.equal(b.toLowerCase(), VALID.toLowerCase());
+});
 for (const role of ['bankAuthority', 'releaseAuthority', 'buyerAgent'] as const) {
-  test(`deployLocal with ${role} the zero address: ZeroAuthority, and the deployer nonce is unchanged`, async () => {
+  for (const [form, value] of MALFORMED) {
+    test(`deployLocal with ${role} as ${form}: InvalidDeployInput with a fixed message, no RPC request, and the deployer nonce is unchanged`, async () => {
+      const before = await nonce();
+      const rpc = await countingRpc();
+      try {
+        await assert.rejects(
+          deployLocal(rpc.url, OUT, { ...roles(), [role]: value() } as never),
+          (err: unknown) => err instanceof InvalidDeployInput && err.message === `deployLocal: ${role} is not a nonzero 20-byte address` && !err.message.includes(MARKER),
+        );
+      } finally {
+        await rpc.close();
+      }
+      assert.equal(rpc.count(), 0, 'an RPC request was sent');
+      assert.equal(await nonce(), before, 'a transaction was sent');
+    });
+  }
+}
+for (const [what, value] of [['an RPC URL that is not http or https', 'ftp://127.0.0.1:1'], ['an RPC URL that does not parse', MARKER]] as const) {
+  test(`deployLocal with ${what}: InvalidDeployInput with a fixed message, and the deployer nonce is unchanged`, async () => {
     const before = await nonce();
-    await assert.rejects(deployLocal(rpcUrl, OUT, { ...roles(), [role]: ZERO_ADDRESS }), (err: unknown) => err instanceof ZeroAuthority && err.message === `deployLocal: ${role} is the zero address`);
+    await assert.rejects(deployLocal(value, OUT, roles()), (err: unknown) => err instanceof InvalidDeployInput && err.message === 'deployLocal: the RPC URL is not an http or https URL');
     assert.equal(await nonce(), before, 'a transaction was sent');
   });
 }
-const ZERO_PINS: [string, (p: Record<string, any>) => void][] = [
-  ['bankAuthority', (p) => (p.bankAuthority = ZERO_ADDRESS)],
-  ['releaseAuthority', (p) => (p.releaseAuthority = ZERO_ADDRESS)],
-  ['buyerAgent', (p) => (p.buyerAgent = ZERO_ADDRESS)],
-  ['alpha signer', (p) => (p.providers.alpha.signer = ZERO_ADDRESS)],
-  ['alpha payout', (p) => (p.providers.alpha.payout = ZERO_ADDRESS)],
-  ['beta signer', (p) => (p.providers.beta.signer = ZERO_ADDRESS)],
-  ['beta payout', (p) => (p.providers.beta.payout = ZERO_ADDRESS)],
+const PIN_SLOTS: [string, (p: Record<string, any>, v: string) => void][] = [
+  ['bankAuthority', (p, v) => (p.bankAuthority = v)],
+  ['releaseAuthority', (p, v) => (p.releaseAuthority = v)],
+  ['buyerAgent', (p, v) => (p.buyerAgent = v)],
+  ['alpha signer', (p, v) => (p.providers.alpha.signer = v)],
+  ['alpha payout', (p, v) => (p.providers.alpha.payout = v)],
+  ['beta signer', (p, v) => (p.providers.beta.signer = v)],
+  ['beta payout', (p, v) => (p.providers.beta.payout = v)],
 ];
-for (const [what, edit] of ZERO_PINS) {
-  test(`deploy-local with the ${what} pinned as the zero address: exit 1 naming the addresses step, nothing under --out-root, and the deployer nonce is unchanged`, async () => {
-    const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
-    const before = await nonce();
-    const r = deployRun(outRoot, OUT, edit as never);
-    assert.equal(r.status, 1, r.stdout);
-    assert.equal(r.stdout, '');
-    assert.equal(r.stderr, 'deploy-local: reading --addresses failed (Error)\n');
-    assert.deepEqual(readdirSync(outRoot), []);
-    assert.equal(await nonce(), before, 'a transaction was sent');
-  });
+for (const [what, edit] of PIN_SLOTS) {
+  for (const [form, value] of MALFORMED) {
+    test(`deploy-local with the ${what} pinned as ${form}: exit 1 naming the addresses step, nothing under --out-root, no RPC request, and the deployer nonce is unchanged`, async () => {
+      const outRoot = mkdtempSync(join(tmpdir(), 'deploy-root-'));
+      const before = await nonce();
+      const rpc = await countingRpc();
+      let r: Awaited<ReturnType<typeof deployRunAsync>>;
+      try {
+        r = await deployRunAsync(rpc.url, outRoot, (p) => edit(p, value()));
+      } finally {
+        await rpc.close();
+      }
+      assert.equal(r.status, 1, r.stdout);
+      assert.equal(r.stdout, '');
+      assert.equal(r.stderr, 'deploy-local: reading --addresses failed (Error)\n');
+      assert.ok(!r.stderr.includes(MARKER));
+      assert.deepEqual(readdirSync(outRoot), []);
+      assert.equal(rpc.count(), 0, 'an RPC request was sent');
+      assert.equal(await nonce(), before, 'a transaction was sent');
+    });
+  }
 }

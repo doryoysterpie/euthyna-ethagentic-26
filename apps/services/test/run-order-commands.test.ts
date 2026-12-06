@@ -18,10 +18,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
-import { keccak256, type Hex } from 'viem';
+import { keccak256, toEventSignature, toFunctionSignature, type Hex } from 'viem';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { pinsOf } from '../src/chain/manifest.ts';
+import { PINNED } from '../src/chain/pinned-abi.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { openStore } from '../src/store.ts';
@@ -124,8 +125,29 @@ function run(mode: string, options: { buyer?: { orderId: string; answer: unknown
   return { ...r, files: existsSync(s.runs) ? readdirSync(s.runs, { recursive: true }) : [], commands, dir: s.dir };
 }
 
-/** A JSON-RPC endpoint that records every method asked of it and answers each with an error. */
-async function recordingRpc(): Promise<{ url: string; methods: string[]; close: () => void }> {
+/**
+ * run as an asynchronous child, so a recording endpoint in this process keeps answering while the
+ * child runs: every request the child sends is received and recorded before the child exits, and
+ * the record is read only after that. (A synchronous spawn would block this event loop, so a request
+ * could not be recorded until after the assertion.)
+ */
+async function runAsync(mode: string, options: { out?: (dir: string) => string; rpc: string; contractsOut?: string }) {
+  const s = setUp(alphaWins);
+  const out = options.out?.(s.dir) ?? s.runs;
+  const child = spawn(process.execPath, [script, 'order4', '--deployment', s.deployment, '--contracts-out', options.contractsOut ?? contractsOut, '--out', out, '--rpc', options.rpc], {
+    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, STUB_MODE: mode },
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  const status = await new Promise<number | null>((ok) => child.on('close', ok));
+  const commands = existsSync(s.log) ? readFileSync(s.log, 'utf8').trim().split('\n') : [];
+  return { status, stdout, stderr, files: existsSync(s.runs) ? readdirSync(s.runs, { recursive: true }) : [], commands, dir: s.dir };
+}
+
+/** A JSON-RPC endpoint that records every method asked of it and answers each with an error; close waits for it to stop. */
+async function recordingRpc(): Promise<{ url: string; methods: string[]; close: () => Promise<void> }> {
   const methods: string[] = [];
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -139,8 +161,26 @@ async function recordingRpc(): Promise<{ url: string; methods: string[]; close: 
     res.writeHead(500).end();
   });
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, methods, close: () => server.close() };
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    methods,
+    close: () => new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); }),
+  };
 }
+
+// The control for every "no chain request" assertion below: a run that does reach the chain (the
+// stubbed containers succeed, so settle reads the chain ID) is recorded, so an empty record means
+// that nothing was asked, not that the recorder missed it.
+test('the recording endpoint records what the child asks: a run that reaches settle records at least eth_chainId', async () => {
+  const rpc = await recordingRpc();
+  try {
+    const r = await runAsync('ok', { rpc: rpc.url });
+    assert.notEqual(r.status, 0);
+    assert.ok(rpc.methods.includes('eth_chainId'), `recorded: ${rpc.methods.join(', ')}`);
+  } finally {
+    await rpc.close();
+  }
+});
 
 // The run directory's root is staged, and the run directory checked to be free, before settleOrder is
 // sent: an --out that cannot hold the run files stops the run with nothing asked of the chain.
@@ -152,14 +192,14 @@ for (const [what, out, ran] of [
   test(`${what}: stops at "output directory" with no RPC request, so the relayer nonce cannot change, and runs ${ran} container commands`, async () => {
     const rpc = await recordingRpc();
     try {
-      const r = await new Promise<ReturnType<typeof run>>((ok) => setImmediate(() => ok(run('ok', { out, rpc: rpc.url }))));
+      const r = await runAsync('ok', { out, rpc: rpc.url });
       assert.notEqual(r.status, 0);
       assert.equal(r.stdout, '');
       assert.match(r.stderr, /^run-order order4: output directory: /);
       assert.deepEqual(r.commands, ALL.slice(0, ran));
       assert.deepEqual(rpc.methods, [], 'a request reached the chain');
     } finally {
-      rpc.close();
+      await rpc.close();
     }
   });
 }
@@ -389,14 +429,44 @@ test('a settlement whose receipt shows a revert: the signed transaction hash is 
   }
 });
 
-// Every vault function the runner reads after the settlement is resolved by its full signature before
-// anything is asked of the containers or the chain: an ABI without anchoredEvidence(bytes32), or with
-// it taking another type, stops the run at "contracts", so no settlement is broadcast that could not
-// be read back.
+// Every vault entry the runner uses is checked in full against its pinned form before anything is
+// asked of the containers or the chain: a missing entry, another input type, another output type or
+// state mutability, a changed indexed flag on OrderSettled, or a renamed or retyped settleOrder tuple
+// component stops the run at "contracts", so no settlement is broadcast that could not be read back
+// and decoded as the contract emits it.
+type Entry = { type: string; name?: string; inputs?: Param[]; outputs?: Param[]; stateMutability?: string };
+type Param = { name: string; type: string; indexed?: boolean; components?: Param[] };
+const SETTLE = toFunctionSignature(PINNED.SettlementVault.settleOrder);
+const EVENT = toEventSignature(PINNED.SettlementVault.OrderSettled);
+const onEntry = (type: string, name: string, f: (e: Entry) => void) => (abi: Entry[]) => {
+  const copy = JSON.parse(JSON.stringify(abi)) as Entry[];
+  const e = copy.find((x) => x.type === type && x.name === name);
+  assert.ok(e !== undefined, `the ABI has no ${type} ${name}`);
+  f(e);
+  return copy;
+};
+const eventInput = (name: string, f: (p: Param) => void) => onEntry('event', 'OrderSettled', (e) => {
+  const p = e.inputs!.find((x) => x.name === name);
+  assert.ok(p !== undefined);
+  f(p);
+});
+const mandateField = (name: string, f: (p: Param) => void) => onEntry('function', 'settleOrder', (e) => {
+  const p = e.inputs![0]!.components!.find((x) => x.name === 'mandate')!.components!.find((x) => x.name === 'message')!.components!.find((x) => x.name === name);
+  assert.ok(p !== undefined);
+  f(p);
+});
 for (const [what, edit, signature] of [
-  ['no anchoredEvidence function', (abi: { type: string; name?: string }[]) => abi.filter((e) => !(e.type === 'function' && e.name === 'anchoredEvidence')), 'anchoredEvidence(bytes32)'],
-  ['anchoredEvidence(uint256) in place of anchoredEvidence(bytes32)', (abi: { type: string; name?: string; inputs?: { type: string }[] }[]) => abi.map((e) => (e.type === 'function' && e.name === 'anchoredEvidence' ? { ...e, inputs: [{ ...e.inputs![0]!, type: 'uint256' }] } : e)), 'anchoredEvidence(bytes32)'],
-  ['a settledOrders that returns uint256', (abi: { type: string; name?: string; outputs?: { type: string }[] }[]) => abi.map((e) => (e.type === 'function' && e.name === 'settledOrders' ? { ...e, outputs: [{ ...e.outputs![0]!, type: 'uint256' }] } : e)), 'settledOrders(bytes32)'],
+  ['no anchoredEvidence function', (abi: Entry[]) => abi.filter((e) => !(e.type === 'function' && e.name === 'anchoredEvidence')), 'anchoredEvidence(bytes32)'],
+  ['anchoredEvidence(uint256) in place of anchoredEvidence(bytes32)', onEntry('function', 'anchoredEvidence', (e) => { e.inputs![0]!.type = 'uint256'; }), 'anchoredEvidence(bytes32)'],
+  ['a settledOrders that returns uint256', onEntry('function', 'settledOrders', (e) => { e.outputs![0]!.type = 'uint256'; }), 'settledOrders(bytes32)'],
+  ['an anchoredEvidence that returns bytes31', onEntry('function', 'anchoredEvidence', (e) => { e.outputs![0]!.type = 'bytes31'; }), 'anchoredEvidence(bytes32)'],
+  ['a settledOrders that is nonpayable, not view', onEntry('function', 'settledOrders', (e) => { e.stateMutability = 'nonpayable'; }), 'settledOrders(bytes32)'],
+  ['an OrderSettled whose orderId is not indexed', eventInput('orderId', (p) => { p.indexed = false; }), EVENT],
+  ['an OrderSettled whose evidenceBundleHash is also indexed', eventInput('evidenceBundleHash', (p) => { p.indexed = true; }), EVENT],
+  ['an OrderSettled whose agreedFee is a uint128', eventInput('agreedFee', (p) => { p.type = 'uint128'; }), EVENT],
+  ['an OrderSettled whose payoutRecipient is renamed', eventInput('payoutRecipient', (p) => { p.name = 'recipient'; }), EVENT],
+  ['a settleOrder whose mandate orderId component is renamed', mandateField('orderId', (p) => { p.name = 'id'; }), SETTLE],
+  ['a settleOrder whose mandate issuedAt component is a uint128', mandateField('issuedAt', (p) => { p.type = 'uint128'; }), SETTLE],
 ] as const) {
   test(`a vault ABI with ${what}: exit 1 at "contracts" naming ${signature}, no container command and no chain request`, async () => {
     const out = mkdtempSync(join(tmpdir(), 'run-order-abi-'));
@@ -409,7 +479,7 @@ for (const [what, edit, signature] of [
     }
     const rpc = await recordingRpc();
     try {
-      const r = await new Promise<ReturnType<typeof run>>((ok) => setImmediate(() => ok(run('ok', { rpc: rpc.url, contractsOut: out }))));
+      const r = await runAsync('ok', { rpc: rpc.url, contractsOut: out });
       assert.equal(r.status, 1);
       assert.equal(r.stdout, '');
       assert.equal(r.stderr, `run-order order4: contracts: SettlementVault: the ABI cannot encode ${signature}\n`);
@@ -417,7 +487,7 @@ for (const [what, edit, signature] of [
       assert.deepEqual(r.files, [], 'a run file was written');
       assert.deepEqual(rpc.methods, [], 'a request reached the chain');
     } finally {
-      rpc.close();
+      await rpc.close();
     }
   });
 }
