@@ -126,14 +126,18 @@ test('cancellation during RPC verification stops before returning the report', a
 })
 
 test('RPC verification receives the caller’s abort signal', async () => {
-  const { signal } = new AbortController()
+  const caller = new AbortController()
+  const reason = new Error('cancel the live read')
   files['sample.json'] = 'bundle'
-  verify.mockResolvedValueOnce({ stage3: { status: 'PASS' } })
-  await inspect(evidence, 1, 'sample.json', signal)
+  let request
+  verify.mockImplementationOnce(async (_manifest, _bundle, input) => {
+    request = input.signal
+    caller.abort(reason)
+    return { stage3: { status: 'PASS' } }
+  })
+  await expect(inspect(evidence, 1, 'sample.json', caller.signal)).rejects.toBe(reason)
   expect(verify).toHaveBeenCalledTimes(1)
-  const options = verify.mock.calls[0][2]
-  expect(options.mode).toBe('rpc')
-  expect(options.signal, 'RPC verification signal').toBe(signal)
+  expect(request?.reason, 'RPC verification must receive the caller’s cancellation').toBe(reason)
 })
 
 test('live reports use the selected sample and order transaction without reading a cache', async () => {
@@ -146,7 +150,7 @@ test('live reports use the selected sample and order transaction without reading
       const live = { stage3: { status } }
       verify.mockResolvedValueOnce(live)
       expect(await inspect(evidence, n, 'sample.json')).toEqual({ report: live })
-      expect(verify).toHaveBeenLastCalledWith(manifest, 'signed bytes', { mode: 'rpc', tx, urls })
+      expect(verify).toHaveBeenLastCalledWith(manifest, 'signed bytes', { mode: 'rpc', tx, urls, signal: expect.any(AbortSignal) })
     }
   expect(fetchFile.mock.calls.map(([url]) => url)).toEqual(Array(6).fill(root + 'sample.json'))
   expect(statusLines).not.toHaveBeenCalled()
@@ -172,7 +176,7 @@ test('offline reports keep local verification and display the chosen receipt cac
     playback: 'playback',
   })
   expect(verify.mock.calls).toEqual([
-    ...Array(4).fill([manifest, 'bundle', { mode: 'rpc', tx: four, urls }]),
+    ...Array(4).fill([manifest, 'bundle', { mode: 'rpc', tx: four, urls, signal: expect.any(AbortSignal) }]),
     [manifest, 'bundle', { mode: 'cache', tx: four, cache: 'cached receipt' }],
   ])
   expect(statusLines.mock.calls).toEqual([[live], [cached]])
@@ -301,6 +305,82 @@ test('four live reads rotate the first endpoint and increase the wait between re
       endpoints, ['second', 'third', 'first'], ['third', 'first', 'second'], endpoints,
     ])
   } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a stalled live read stops at eight seconds and serves a labelled cache', async () => {
+  vi.useFakeTimers()
+  try {
+    files['sample.json'] = 'bundle'
+    files['cache/order1.json'] = 'recorded receipt'
+    const unavailable = { stage3: { status: 'UNCONFIRMED' } }
+    const cached = { stage3: { status: 'CACHED' } }
+    const started = Date.now()
+    const reads = []
+    let liveSignal
+    verify.mockImplementation(async (_manifest, _bundle, input) => {
+      if (input.mode === 'cache') return cached
+      if (input.mode === 'offline') return unavailable
+      liveSignal = input.signal
+      const read = { start: Date.now() - started }
+      reads.push(read)
+      input.signal?.addEventListener('abort', () => { read.end = Date.now() - started }, { once: true })
+      await new Promise(resolve => setTimeout(resolve, 15000))
+      return unavailable
+    })
+    statusLines.mockReturnValue(['', '', 'CACHED', 'unsigned'])
+    const pending = inspect(evidence, 1, 'sample.json')
+    await vi.advanceTimersByTimeAsync(7999)
+    expect(verify.mock.calls.some(([, , input]) => input.mode === 'cache')).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(liveSignal?.aborted, 'the stalled read must stop at eight seconds').toBe(true)
+    expect(reads, 'all four stalled reads must have bounded lifetimes').toEqual([
+      { start: 0, end: 4000 }, { start: 4000, end: 6000 },
+      { start: 6000, end: 7000 }, { start: 7000, end: 8000 },
+    ])
+    expect((await pending).report.stage3.status).toBe('CACHED')
+  } finally {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  }
+})
+
+test('a live reply after the deadline cannot replace the cached result', async () => {
+  let now = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  try {
+    files['sample.json'] = 'bundle'
+    files['cache/order1.json'] = 'saved receipt'
+    statusLines.mockReturnValue(['', '', '', ''])
+    verify.mockImplementation(async (_manifest, _bundle, input) => {
+      if (input.mode === 'rpc') {
+        now = 8001
+        return { stage3: { status: 'PASS' } }
+      }
+      return { stage3: { status: input.mode === 'cache' ? 'CACHED' : 'UNCONFIRMED' } }
+    })
+    const result = await inspect(evidence, 1, 'sample.json')
+    expect(result.report.stage3.status, 'late RPC reply must yield to cache').toBe('CACHED')
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+test('a healthy first verification can finish after the first backoff interval', async () => {
+  vi.useFakeTimers()
+  try {
+    files['sample.json'] = 'bundle'
+    verify.mockImplementation(async () => {
+      await new Promise(resolve => setTimeout(resolve, 2500))
+      return { stage3: { status: 'PASS' } }
+    })
+    const pending = inspect(evidence, 1, 'sample.json')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(verify.mock.calls.length, 'one healthy read must finish without restarting').toBe(1)
+    expect((await pending).report.stage3.status).toBe('PASS')
+  } finally {
+    vi.clearAllTimers()
     vi.useRealTimers()
   }
 })

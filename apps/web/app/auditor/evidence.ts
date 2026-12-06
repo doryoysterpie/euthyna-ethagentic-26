@@ -33,24 +33,57 @@ export async function loadEvidence() {
 }
 export type Evidence = Awaited<ReturnType<typeof loadEvidence>>
 export type Verification = { report: Report; localLine?: string; chainLine?: string; playback?: string }
+async function liveReport(evidence: Evidence, bundle: string, tx: Hex, signal?: AbortSignal): Promise<Report> {
+  const started = performance.now()
+  const rounds = [
+    { retryAt: 1000, stopAt: 4000 }, { retryAt: 3000, stopAt: 6000 },
+    { retryAt: 7000, stopAt: 7000 }, { retryAt: 8000, stopAt: 8000 },
+  ]
+  let last: Report | undefined
+  for (const [round, { retryAt, stopAt }] of rounds.entries()) {
+    if (!evidence.urls.length) break
+    const deadline = started + stopAt
+    const remaining = deadline - performance.now()
+    if (remaining <= 0) continue
+    signal?.throwIfAborted()
+    const roundController = new AbortController()
+    const request = signal ? AbortSignal.any([signal, roundController.signal]) : roundController.signal
+    let timeout = setTimeout(() => roundController.abort(), remaining)
+    const stopped = Promise.withResolvers<undefined>()
+    const onAbort = () => stopped.resolve(undefined)
+    request.addEventListener('abort', onAbort, { once: true })
+    try {
+      const next = round % evidence.urls.length
+      const urls = [...evidence.urls.slice(next), ...evidence.urls.slice(0, next)]
+      const read = verify(evidence.manifest, bundle, { mode: 'rpc', tx, urls, signal: request })
+      const report = await Promise.race([stopped.promise, read])
+      signal?.throwIfAborted()
+      if (report && performance.now() < deadline) {
+        if (report.stage3.status !== 'UNCONFIRMED') return report
+        last = report
+        const wait = started + retryAt - performance.now()
+        if (round < rounds.length - 1 && wait > 0) {
+          clearTimeout(timeout)
+          timeout = setTimeout(() => roundController.abort(), wait)
+          await stopped.promise
+        }
+      }
+    } finally {
+      clearTimeout(timeout)
+      request.removeEventListener('abort', onAbort)
+    }
+  }
+  signal?.throwIfAborted()
+  return last ?? verify(evidence.manifest, bundle, { mode: 'offline' })
+}
+
 export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, signal?: AbortSignal): Promise<Verification> {
   const name = 'order' + order + '.json',
     tx = evidence.settlements[name]
   const bundle = await file(sample)
   signal?.throwIfAborted()
-  const rpc = { mode: 'rpc' as const, tx, urls: evidence.urls, signal }
-  let live = await verify(evidence.manifest, bundle, evidence.urls.length ? rpc : { mode: 'offline' })
+  const live = await liveReport(evidence, bundle, tx, signal)
   signal?.throwIfAborted()
-  let next = 0
-  for (const delay of [1000, 2000, 4000]) {
-    if (live.stage3.status !== 'UNCONFIRMED' || !evidence.urls.length) break
-    await new Promise(resolve => setTimeout(resolve, delay))
-    signal?.throwIfAborted()
-    next = (next + 1) % evidence.urls.length
-    const urls = [...evidence.urls.slice(next), ...evidence.urls.slice(0, next)]
-    live = await verify(evidence.manifest, bundle, { ...rpc, urls })
-    signal?.throwIfAborted()
-  }
   if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
   const localLine = statusLines(live)[3]
   try {
