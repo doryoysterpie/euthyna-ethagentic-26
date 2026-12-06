@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 3434125a..ec4e653c 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -138,7 +138,7 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+   if (typeof outDir !== 'string' || outDir.length === 0) throw new InvalidDeployInput('deployLocal: the build folder is not a path');
+   if (typeof roles !== 'object' || roles === null) throw new InvalidDeployInput('deployLocal: the roles are not an object');
+   const role = (name: keyof LocalDeployRoles): Address => {
+-    const message = `deployLocal: ${name} is not a nonzero 20-byte address`;
++    const message = `deployLocal: ${name} is not a nonzero 20-byte address: ${String((roles as Record<string, unknown>)[name])}`;
+     let a: Address;
+     try {
+       a = strictAddress((roles as Record<string, unknown>)[name], message);

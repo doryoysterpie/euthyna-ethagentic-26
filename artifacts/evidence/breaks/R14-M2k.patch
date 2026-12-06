@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/outbound.ts b/apps/services/src/vault/outbound.ts
+index af6a4abb..b357e2c6 100644
+--- a/apps/services/src/vault/outbound.ts
++++ b/apps/services/src/vault/outbound.ts
+@@ -132,7 +132,7 @@ export function createOutboundClient(
+   db.exec("UPDATE outbound_requests SET state = 'INDETERMINATE' WHERE state = 'PENDING'");
+   return {
+     async send(providerSigner, method, path, body, options = {}) {
+-      const route = lookupRoute(db, readSigner(providerSigner));
++      const route = lookupRoute(db, providerSigner);
+       if (route === undefined) throw new UnknownRouteError('no route for the provider signer');
+       if (!path.startsWith('/') || path.startsWith('//')) throw new Error(`outbound path must be absolute: ${path}`);
+       const base = new URL(route.baseUrl);

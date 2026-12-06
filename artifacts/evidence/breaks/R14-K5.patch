@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/apply-breaks.ts b/apps/services/scripts/apply-breaks.ts
+index c4cfcd50..7c3b4921 100644
+--- a/apps/services/scripts/apply-breaks.ts
++++ b/apps/services/scripts/apply-breaks.ts
+@@ -100,7 +100,7 @@ for (const b of selected) {
+     const caught = r.status !== 0 && Number(fail) > 0;
+     // When a name pattern selects no test in a file, node reports the file itself as one passing test.
+     const selectsNone = b.cmd.some((a) => out.split('\n').some((l) => l.startsWith(`✔ ${a} (`)));
+-    const passed = r.status === 0 && Number(tests) > 0 && Number(fail) === 0 && !selectsNone;
++    const passed = r.status === 0 && Number(tests) > 0 && Number(fail) === 0;
+     let result: string;
+     if (isControl(b)) {
+       result = passed ? 'CONTROL PASSED' : caught ? 'CONTROL OVER-SENSITIVE' : 'CONTROL NOT PASSED';

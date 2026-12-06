@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/apply-breaks.ts b/apps/services/scripts/apply-breaks.ts
+index c4cfcd50..d0d2b4d6 100644
+--- a/apps/services/scripts/apply-breaks.ts
++++ b/apps/services/scripts/apply-breaks.ts
+@@ -46,7 +46,7 @@ if ([...wanted].some((id) => !known.has(id)) || selected.length === 0) {
+ 
+ const isControl = (b: { control?: unknown }) => b.control !== undefined;
+ for (const b of index.breaks.filter(isControl)) {
+-  if (b.control !== true || typeof b.reason !== 'string' || b.reason.trim() === '' || /[\r\n]/.test(b.reason)) {
++  if (b.control !== true) {
+     console.error(`apply-breaks: ${b.id} is marked as a control without "control": true and a one-line reason`);
+     process.exit(1);
+   }

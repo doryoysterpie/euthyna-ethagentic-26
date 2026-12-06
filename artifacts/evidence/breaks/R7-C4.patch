@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/buyer/release-store.ts b/apps/services/src/buyer/release-store.ts
+index a854fde3..a01a7668 100644
+--- a/apps/services/src/buyer/release-store.ts
++++ b/apps/services/src/buyer/release-store.ts
+@@ -86,7 +86,6 @@ export function readStoredRelease(db: DatabaseSync, orderId: string): StoredRele
+ /** Stores the body, and its context if given, unless a body is already stored for the order; returns the stored one. */
+ export function storeRelease(db: DatabaseSync, orderId: string, release: StoredRelease): StoredRelease {
+   const id = orderId.toLowerCase();
+-  checkRelease(release);
+   db.exec('BEGIN IMMEDIATE');
+   try {
+     const added = db.prepare('INSERT OR IGNORE INTO releases (order_id, provider, body) VALUES (?, ?, ?)').run(id, release.provider, release.body);

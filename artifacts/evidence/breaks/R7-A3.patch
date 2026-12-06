@@ -1,0 +1,14 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..1fb28365 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -48,8 +48,8 @@ export interface Stage {
+  * failure. `opened` is called once the exclusive open has succeeded, before anything is written.
+  */
+ function writeWhole(path: string, text: string, opened: () => void): void {
+-  const fd = openSync(path, 'wx', 0o600);
+   opened();
++  const fd = openSync(path, 'wx', 0o600);
+   try {
+     const bytes = Buffer.from(text, 'utf8');
+     let done = 0;

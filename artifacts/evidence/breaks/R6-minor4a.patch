@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/release.ts b/apps/services/src/vault/release.ts
+index 559c2f34..3f80a3bf 100644
+--- a/apps/services/src/vault/release.ts
++++ b/apps/services/src/vault/release.ts
+@@ -97,7 +97,7 @@ export async function handleRelease(deps: ReleaseDeps, raw: unknown): Promise<Ht
+     mandateExpiry: mandate.expiry,
+   });
+ 
+-  deps.onReservationDecision?.(outcome.kind);
++  if (outcome.kind === 'reserved') deps.onReservationDecision?.(outcome.kind);
+   switch (outcome.kind) {
+     case 'refused':
+       return json(outcome.status, { code: outcome.code });

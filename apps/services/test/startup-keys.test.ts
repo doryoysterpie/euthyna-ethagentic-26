@@ -1,15 +1,15 @@
 // Every service checks each private key it holds against its pinned address when it starts:
 // vault-release the bank and release keys, each provider its signer key, the buyer its own key.
-// A wrong key stops the process before it listens.
+// A wrong key stops the process before it listens and before it opens its store.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts';
-import { LAYOUT, ROLES, type Role } from '../src/roles.ts';
+import { LAYOUT, ROLES, storePath, type Role } from '../src/roles.ts';
 
 const main = join(import.meta.dirname, '..', 'src', 'main.ts');
 const keys = {
@@ -38,7 +38,7 @@ const held: Record<Role, Record<string, string>> = {
 };
 
 /** Starts the role; resolves 'listening' (and stops it) or the exit code with stderr. */
-function start(role: Role, env: Record<string, string>): Promise<{ outcome: 'listening' | number | null; stderr: string }> {
+function start(role: Role, env: Record<string, string>): Promise<{ outcome: 'listening' | number | null; stderr: string; storeCreated: boolean }> {
   const dir = mkdtempSync(join(tmpdir(), 'startup-keys-'));
   mkdirSync(join(dir, 'data', LAYOUT[role].dir), { recursive: true });
   writeFileSync(join(dir, 'addresses.json'), JSON.stringify(pinned));
@@ -50,6 +50,7 @@ function start(role: Role, env: Record<string, string>): Promise<{ outcome: 'lis
         PORT: '0',
         DATA_DIR: join(dir, 'data'),
         ADDRESSES_FILE: join(dir, 'addresses.json'),
+        RECORD_CHAIN_ID: '31337',
         RECORD_VERIFYING_CONTRACT: privateKeyToAddress(generatePrivateKey()),
         ...env,
       },
@@ -63,7 +64,7 @@ function start(role: Role, env: Record<string, string>): Promise<{ outcome: 'lis
         child.kill('SIGTERM');
       }
     });
-    child.on('close', (code) => ok({ outcome: listening ? 'listening' : code, stderr }));
+    child.on('close', (code) => ok({ outcome: listening ? 'listening' : code, stderr, storeCreated: existsSync(storePath(join(dir, 'data'), role)) }));
   });
 }
 
@@ -77,6 +78,7 @@ for (const role of ROLES) {
       const r = await start(role, { ...held[role], [variable]: generatePrivateKey() });
       assert.equal(r.outcome, 1, r.stderr);
       assert.match(r.stderr, new RegExp(`${variable} does not belong to the pinned address`));
+      assert.equal(r.storeCreated, false, 'the store was created before the key was checked');
     });
   }
 }

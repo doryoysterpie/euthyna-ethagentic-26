@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 3434125a..acfa0608 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -257,7 +257,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+     // The receipt's address is read by the one strict reader, then compared in checksummed form.
+     let deployedAt: Address | undefined;
+     try {
+-      deployedAt = strictAddress(receipt.contractAddress, 'the receipt names no deployed address');
++      deployedAt = strictAddress(receipt.contractAddress?.toLowerCase(), 'the receipt names no deployed address');
+     } catch {
+       deployedAt = undefined;
+     }

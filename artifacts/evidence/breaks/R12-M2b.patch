@@ -1,0 +1,39 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 6a41700a..0e45b298 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -1,4 +1,4 @@
+-import { bytesToHex, type Address, type Hex } from 'viem'
++import { bytesToHex, getAddress, type Address, type Hex } from 'viem'
+ import { invoiceFields, recordTypes, strictAddress, withinUint, type AuditBundle, type BoundedUint, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
+ import { parseIntegerJson } from './json.js'
+ 
+@@ -75,19 +75,23 @@ function names(value: unknown, path: string): FieldName[] {
+   if (!Array.isArray(value) || !value.every(name => invoiceFields.includes(name))) throw Error(path + ': invalid field names')
+   return value
+ }
++function earlierAddress(value: unknown, path: string): Address {
++  if (typeof value !== 'string' || !/^0x[\da-f]{40}$/i.test(value)) throw Error(path + ': expected address')
++  return getAddress(value)
++}
+ function provider(value: unknown, path: string) {
+   const p = object(value, ['signer','payoutRecipient'], path)
+-  return { signer: address(p.signer, path + '.signer'), payoutRecipient: address(p.payoutRecipient, path + '.payoutRecipient') }
++  return { signer: earlierAddress(p.signer, path + '.signer'), payoutRecipient: earlierAddress(p.payoutRecipient, path + '.payoutRecipient') }
+ }
+ export function parseManifest(value: unknown): Manifest {
+   if (typeof value === 'string') value = parseIntegerJson(value)
+   const m = object(value, ['chainId','settlementVault','mockUSDC','paymentTokenDecimals','bankAuthority','releaseAuthority','buyerAgent','providers'], 'manifest')
+   const p = object(m.providers, providers, 'manifest.providers')
+   return {
+-    chainId: smallUint(m.chainId, 'chainId', 'chainId'), settlementVault: address(m.settlementVault, 'settlementVault'),
+-    mockUSDC: address(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: smallUint(m.paymentTokenDecimals, 'uint8', 'paymentTokenDecimals'),
+-    bankAuthority: address(m.bankAuthority, 'bankAuthority'), releaseAuthority: address(m.releaseAuthority, 'releaseAuthority'),
+-    buyerAgent: address(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
++    chainId: smallUint(m.chainId, 'chainId', 'chainId'), settlementVault: earlierAddress(m.settlementVault, 'settlementVault'),
++    mockUSDC: earlierAddress(m.mockUSDC, 'mockUSDC'), paymentTokenDecimals: smallUint(m.paymentTokenDecimals, 'uint8', 'paymentTokenDecimals'),
++    bankAuthority: earlierAddress(m.bankAuthority, 'bankAuthority'), releaseAuthority: earlierAddress(m.releaseAuthority, 'releaseAuthority'),
++    buyerAgent: earlierAddress(m.buyerAgent, 'buyerAgent'), providers: { alpha: provider(p.alpha, 'providers.alpha'), beta: provider(p.beta, 'providers.beta') },
+   }
+ }
+ function parseRecord<K extends RecordKey>(key: K, value: unknown) {

@@ -1,0 +1,13 @@
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 6f512d12..1fc6dbc1 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -60,7 +60,7 @@ services:
+     environment:
+       SERVICE_ROLE: buyer-agent
+     env_file:
+-      - path: ${EUTHYNA_DEPLOYMENT_DIR:-docker/no-deployment}/chain.env
++      - path: docker/chain.env
+         required: true
+       - path: docker/secrets/buyer-agent.env
+         required: true

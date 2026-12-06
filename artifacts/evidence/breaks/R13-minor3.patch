@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/run-checks.ts b/apps/services/src/chain/run-checks.ts
+index b91691e1..a5ffce97 100644
+--- a/apps/services/src/chain/run-checks.ts
++++ b/apps/services/src/chain/run-checks.ts
+@@ -40,7 +40,7 @@ export async function preSettleChecks(args: {
+   // (a null entry, no settleOrder) throws InvalidArtifact. Only the parsed manifest and the pinned
+   // ABI are used below.
+   const manifest = requireManifest(args.manifest, 'preSettleChecks');
+-  const vaultAbi = vaultInterface(args.vaultAbi);
++  const vaultAbi = args.vaultAbi;
+   const { bundle, expect } = args;
+   const text = JSON.stringify(bundle);
+   const checks = {

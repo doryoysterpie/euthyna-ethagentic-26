@@ -1,0 +1,13 @@
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5d..e3b019b9 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -802,7 +802,7 @@ export function canonicalAbiEntry(x: unknown): string {
+     if (v !== null && typeof v === 'object') {
+       return Object.fromEntries(
+         Object.keys(v)
+-          .filter((k) => k !== 'internalType')
++          .filter((k) => k !== 'internalType' && k !== 'stateMutability')
+           .sort()
+           .map((k) => [k, walk((v as Record<string, unknown>)[k])]),
+       )

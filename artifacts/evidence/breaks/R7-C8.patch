@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/clock.ts b/apps/services/src/clock.ts
+index a2a55a60..c4aeae12 100644
+--- a/apps/services/src/clock.ts
++++ b/apps/services/src/clock.ts
+@@ -48,7 +48,7 @@ export function clockFromEnv(env: NodeJS.ProcessEnv = process.env): Clock {
+   const raw = env[TEST_CLOCK_VARIABLE];
+   if (raw === undefined) return systemClock();
+   if (!/^-?\d+$/.test(raw)) {
+-    throw new Error(`${TEST_CLOCK_VARIABLE} must be an integer number of seconds`);
++    throw new Error(`${TEST_CLOCK_VARIABLE} must be an integer number of seconds; got ${JSON.stringify(raw)}`);
+   }
+   const clock = systemClock(BigInt(raw));
+   readClock(clock);

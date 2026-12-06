@@ -1,0 +1,20 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 469d20b7..91f073cd 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -362,13 +362,14 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+   // The manifest and the ABI are checked before the first request; only the parsed manifest is used.
+   const manifest = requireManifest(args.manifest, 'readBack');
+   const { rpcUrl, bundle, txHash } = args;
+-  const vaultAbi = vaultInterface(args.vaultAbi);
++  let vaultAbi = args.vaultAbi as ReturnType<typeof vaultInterface>;
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const orderId = envelopeOf(bundle).mandate.message.orderId;
+   const vault = { address: manifest.settlementVault, abi: vaultAbi } as const;
+   // One chain state: the getters are read at the receipt's block, and that block's hash is checked
+   // against the receipt before and after the reads, as packages/verifier/src/chain.ts reads them.
+   const receipt = await pub.getTransactionReceipt({ hash: txHash });
++  vaultAbi = vaultInterface(args.vaultAbi);
+   const { blockNumber, blockHash } = receipt;
+   const canonical = async () => {
+     const block = await pub.getBlock({ blockNumber });

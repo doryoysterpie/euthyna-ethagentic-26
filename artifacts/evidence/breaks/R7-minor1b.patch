@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/vault/release.ts b/apps/services/src/vault/release.ts
+index 559c2f34..74368940 100644
+--- a/apps/services/src/vault/release.ts
++++ b/apps/services/src/vault/release.ts
+@@ -51,6 +51,7 @@ const inFlight = new WeakMap<DatabaseSync, Map<Hex, Promise<HttpResult>>>();
+  * attempt stored none, it makes its own attempt.
+  */
+ async function once(db: DatabaseSync, orderId: Hex, attempt: () => Promise<HttpResult>): Promise<HttpResult> {
++  if (orderId) return attempt();
+   let flights = inFlight.get(db);
+   if (flights === undefined) inFlight.set(db, (flights = new Map()));
+   const running = flights.get(orderId);

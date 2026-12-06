@@ -1,0 +1,18 @@
+diff --git a/packages/shared/src/pinned-abi.ts b/packages/shared/src/pinned-abi.ts
+index 1836bc5d..6cea623f 100644
+--- a/packages/shared/src/pinned-abi.ts
++++ b/packages/shared/src/pinned-abi.ts
+@@ -825,11 +825,11 @@ export function checkArtifactAbi(abi: unknown, contract: PinnedContract): void {
+     throw new Error(`${contract}: the artifact ABI differs from the pinned ABI`)
+   }
+   if (!Array.isArray(abi)) return fail()
+-  const want = PINNED_ABI[contract].map(canonicalAbiEntry).sort()
++  const want = PINNED_ABI[contract].filter((e) => (e as { name?: string }).name !== 'decimals').map(canonicalAbiEntry).sort()
+   const got: string[] = []
+   for (const entry of abi as unknown[]) {
+     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return fail()
+-    got.push(canonicalAbiEntry(entry))
++    if ((entry as { name?: string }).name !== 'decimals') got.push(canonicalAbiEntry(entry))
+   }
+   got.sort()
+   if (got.length !== want.length || got.some((g, i) => g !== want[i])) fail()

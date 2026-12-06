@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/buyer/buyer.ts b/apps/services/src/buyer/buyer.ts
+index 2dd4c724..4a36b253 100644
+--- a/apps/services/src/buyer/buyer.ts
++++ b/apps/services/src/buyer/buyer.ts
+@@ -26,6 +26,7 @@ if (command !== 'run-order' || orderId === undefined || !/^0x[0-9a-fA-F]{64}$/.t
+ try {
+   // Every value of configuration is checked before the store is opened, so a refusal leaves no
+   // buyer store behind.
++  openStore(storePath(process.env.DATA_DIR ?? '/data', 'buyer-agent')).close();
+   const pinned = loadPinned(process.env.ADDRESSES_FILE ?? '/app/docker/addresses.json');
+   const domain = domainFromEnv();
+   const clock = clockFromEnv();

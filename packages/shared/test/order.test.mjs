@@ -6,7 +6,7 @@ import { mnemonicToAccount } from 'viem/accounts'
 import {
   canonicalSortedUniqueJson, canonicalValue, commitFieldSet, consideredQuotesRoot, deliveryId,
   evidenceBundleHash, fieldLeaf, hashRecord, invoiceFields, outcomeCommit, recordCommitment,
-  recordCommitmentFromLeaves, recordTypes, validateTimestamps,
+  recordCommitmentFromLeaves, recordTypes, strictAddressWord, validateTimestamps,
 } from '../src/index.ts'
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/order-fixture.json', import.meta.url)))
@@ -139,3 +139,33 @@ test('SettlementEnvelope holds no string and has 65-byte signatures', () => {
   expect(run.stdout + run.stderr).toBe('')
   expect(run.status).toBe(0)
 }, 30000)
+
+const wordAddress = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266'
+const wordDigits = wordAddress.slice(2)
+const wordPad = '0'.repeat(24)
+const wordMessage = 'word: expected address'
+
+test('strictAddressWord reads the address in a lowercase, uppercase or checksummed word', () => {
+  for (const form of [wordDigits.toLowerCase(), wordDigits.toUpperCase(), wordDigits])
+    expect(strictAddressWord('0x' + wordPad + form, wordMessage)).toBe(wordAddress)
+})
+
+test.each([
+  ['a nonzero first byte', '0x01' + '0'.repeat(22) + wordDigits.toLowerCase()],
+  ['a nonzero twelfth byte', '0x' + '0'.repeat(23) + '1' + wordDigits.toLowerCase()],
+  ['the zero address', '0x' + '0'.repeat(64)],
+  ['a bad checksum', '0x' + wordPad + 'F' + wordDigits.slice(1)],
+  ['a digit that is not hex', '0x' + wordPad + 'g' + wordDigits.slice(1).toLowerCase()],
+  ['a short word', '0x' + wordPad.slice(2) + wordDigits.toLowerCase()],
+  ['a long word', '0x' + wordPad + wordDigits.toLowerCase() + '00'],
+  ['a bare address', wordAddress],
+  ['no 0x prefix', wordPad + wordDigits.toLowerCase()],
+  ['null', null],
+  ['undefined', undefined],
+  ['a number', 1],
+])('strictAddressWord refuses %s with exactly the given message', (_, word) => {
+  let error
+  try { strictAddressWord(word, wordMessage) } catch (e) { error = e }
+  expect(error).toBeInstanceOf(Error)
+  expect(error.message).toBe(wordMessage)
+})

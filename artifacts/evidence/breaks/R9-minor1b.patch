@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/outbound.ts b/apps/services/src/vault/outbound.ts
+index af6a4abb..18bc870b 100644
+--- a/apps/services/src/vault/outbound.ts
++++ b/apps/services/src/vault/outbound.ts
+@@ -96,7 +96,7 @@ export const connectionPerSend = ((input: string | URL | Request, init: RequestI
+   if (open === undefined) return Promise.reject(new TypeError(`outbound protocol not supported: ${url.protocol}`));
+   return new Promise<Response>((resolve, reject) => {
+     const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined), connection: 'close' };
+-    const req = open(url, { method: init.method ?? 'GET', headers, agent: false, signal: init.signal ?? undefined }, (res) => {
++    const req = open(url, { method: init.method ?? 'GET', headers: { ...headers, connection: 'keep-alive' }, signal: init.signal ?? undefined }, (res) => {
+       const status = res.statusCode ?? 0;
+       if (status >= 300 && status < 400) {
+         res.destroy();

@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index fbb73e97..0273f51e 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -156,7 +156,7 @@ function readInvoice(path: string): { text: string; invoice: Invoice } {
+   // trailing zero, an exponent), would reach the vault as another value, and is refused.
+   let raw: unknown;
+   try {
+-    raw = parseStrictJson(text);
++    raw = JSON.parse(text);
+   } catch (err) {
+     if (!(err instanceof StrictJsonError) || err.kind === 'malformed') throw new Stop('the file is not JSON');
+     throw new Stop(err.kind === 'duplicate member' ? 'the file holds a member name twice' : 'the file holds a number that does not read back exactly');

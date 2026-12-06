@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { formatUnits, toHex } from 'viem'
+import { formatUnits, getAddress, toHex } from 'viem'
 import fc from 'fast-check'
 import { parseManifest, parseBundle, statusLines, verify } from '../dist/src/index.js'
 import { parseIntegerJson } from '../dist/src/json.js'
@@ -72,6 +72,51 @@ test('input errors identify invalid shapes, values and paths', () => {
   const parsed = parseBundle(b)
   expect(parsed.records.alpha.signature).toBe('0x0fef')
   expect(parsed.records.mandate.message.orderId).toBe('0x' + 'ab'.repeat(32))
+})
+
+// Every address in the bundle is read by the one strict reader the manifest uses: the domain's
+// verifying contract and each record's address fields refuse a bad mixed-case checksum, zero and the
+// other malformed forms, and accept the all-uppercase form of a valid address, which Stages 1 and 2
+// then read exactly as the checksummed form.
+const BUNDLE_ADDRESSES = [
+  ['domain.verifyingContract', 'domain.verifyingContract'],
+  ['records.mandate.message.buyerAgent', 'mandate.buyerAgent'],
+  ['records.alpha.message.providerSigner', 'alpha.providerSigner'],
+  ['records.alpha.message.payoutRecipient', 'alpha.payoutRecipient'],
+  ['records.beta.message.providerSigner', 'beta.providerSigner'],
+  ['records.beta.message.payoutRecipient', 'beta.payoutRecipient'],
+  ['records.acceptance.message.payoutRecipient', 'acceptance.payoutRecipient'],
+  ['records.result.message.payoutRecipient', 'result.payoutRecipient'],
+]
+const at = (input, path) => { const keys = path.split('.'), last = keys.pop(); return [keys.reduce((o, k) => o[k], input), last] }
+const badChecksum = value => {
+  const checksummed = getAddress(value), i = [...checksummed].findIndex((c, j) => j > 1 && /[a-fA-F]/.test(c))
+  const c = checksummed[i]
+  return checksummed.slice(0, i) + (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()) + checksummed.slice(i + 1)
+}
+test('every bundle address refuses a bad checksum, zero and malformed hex, and accepts the all-uppercase form', async () => {
+  let refused = 0
+  for (const [path, label] of BUNDLE_ADDRESSES) {
+    const [holder, key] = at(bundle(), path)
+    const valid = holder[key]
+    for (const bad of [badChecksum(valid), '0x' + '0'.repeat(40), '0x1', '0x' + 'a'.repeat(39), '0x' + 'a'.repeat(41), 'NOT-AN-ADDRESS']) {
+      const input = bundle(), [o, k] = at(input, path)
+      o[k] = bad
+      expect(() => parseBundle(input), path + ' as ' + bad).toThrow(label + ': expected address')
+      await expect(verify(manifest, input, { mode: 'rpc', tx: zero, urls: ['http://127.0.0.1:9'] })).rejects.toThrow(label + ': expected address')
+      refused += 1
+    }
+    const input = bundle(), [o, k] = at(input, path)
+    o[k] = '0x' + valid.slice(2).toUpperCase()
+    const [p, pk] = at(parseBundle(input), path.replace(/^records\.(\w+)\.message\./, 'records.$1.message.'))
+    expect(p[pk]).toBe(getAddress(valid))
+  }
+  expect(refused).toBe(48)
+  const upper = bundle()
+  upper.domain.verifyingContract = '0x' + upper.domain.verifyingContract.slice(2).toUpperCase()
+  const order = orderContext(parseManifest(manifest), parseBundle(upper))
+  expect(codes(await signatures(order))).toEqual([])
+  expect(codes(links(order))).toEqual([])
 })
 
 test('CLI rejects ambiguous modes and missing arguments before reading evidence', async () => {
@@ -414,4 +459,25 @@ test.each([
   const { stage } = await replay(c)
   expect(codes(stage)).toEqual([failure])
   expect(stage.status).toBe('FAIL')
+})
+
+// orderContext and chainStage are exported, so each reads its own inputs: orderContext runs the
+// manifest and the bundle through their parsers, and chainStage re-reads the order it is given before
+// any mode is chosen. Reading parsed values again gives the same order.
+test('orderContext and chainStage refuse a manifest or bundle with a malformed address, and accept parsed input unchanged', async () => {
+  const flip = a => { const c = getAddress(a), i = [...c].findIndex((ch, k) => k > 1 && /[a-f]/i.test(ch))
+    return c.slice(0, i) + (c[i] === c[i].toLowerCase() ? c[i].toUpperCase() : c[i].toLowerCase()) + c.slice(i + 1) }
+  const good = orderContext(manifest, bundle())
+  expect(orderContext(parseManifest(manifest), parseBundle(bundle()))).toEqual(good)
+  expect((await chainStage(good, { mode: 'offline' })).stage.status).toBe('UNCONFIRMED')
+  const zeroAddress = '0x' + '0'.repeat(40)
+  for (const [form, value] of [['bad checksum', flip(manifest.bankAuthority)], ['zero', zeroAddress], ['marker', 'ORDER-MARKER']]) {
+    const m = { ...structuredClone(manifest), bankAuthority: value }
+    const b = bundle()
+    b.domain.verifyingContract = value
+    expect(() => orderContext(m, bundle()), 'manifest ' + form).toThrow()
+    expect(() => orderContext(manifest, b), 'bundle ' + form).toThrow()
+    await expect(chainStage({ ...good, m }, { mode: 'offline' }), 'chainStage manifest ' + form).rejects.toThrow()
+    await expect(chainStage({ ...good, b }, { mode: 'offline' }), 'chainStage bundle ' + form).rejects.toThrow()
+  }
 })

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/strict-json.ts b/apps/services/src/chain/strict-json.ts
+index ac4971c0..d3165c6a 100644
+--- a/apps/services/src/chain/strict-json.ts
++++ b/apps/services/src/chain/strict-json.ts
+@@ -96,7 +96,7 @@ export function checkStrictJson(text: string): void {
+     if (c === 'n') return literal('null');
+     const n = token(NUMBER);
+     if (INTEGER.test(n)) {
+-      if (n === '-0' || BigInt(n) > SAFE || BigInt(n) < -SAFE) fail('inexact number');
++      if (n === '-0') fail('inexact number');
+     } else if (!FRACTION.test(n) || JSON.stringify(Number(n)) !== n) fail('inexact number');
+   };
+   value(0);

@@ -14,6 +14,16 @@ function integerToken(token: string): bigint {
   return digits / 10n ** -power
 }
 
+const OWN_MESSAGES = new Set(['JSON integer exceeds uint256', 'Expected integer JSON value'])
+
+// The JSON parser's own messages quote key names and positions from the input, so each is replaced by
+// a fixed message naming the kind of fault only.
 export function parseIntegerJson(source: string): unknown {
-  return parse(source, null, { parseNumber: integerToken })
+  try {
+    return parse(source, null, { parseNumber: integerToken })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (OWN_MESSAGES.has(message)) throw error
+    throw Error(message.startsWith('Duplicate key') ? 'JSON key held twice with different values' : 'Malformed JSON')
+  }
 }

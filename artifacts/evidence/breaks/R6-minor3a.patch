@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/buyer/flow.ts b/apps/services/src/buyer/flow.ts
+index bcb4e113..83abfe56 100644
+--- a/apps/services/src/buyer/flow.ts
++++ b/apps/services/src/buyer/flow.ts
+@@ -205,7 +205,6 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
+       requestedFieldsCommit: commitFieldSet(won.quoteFieldsSalt, won.requiredFields),
+       requestedAt: deps.clock.nowSeconds(),
+     };
+-    checkStorableTime(request.requestedAt, 'releaseRequest.requestedAt');
+     const sign = deps.sign ?? signRecord;
+     const body = JSON.stringify({
+       mandate: m.wire,

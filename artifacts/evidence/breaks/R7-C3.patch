@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 8c156a0a..5628b79a 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -266,7 +266,6 @@ function parsedQuote(quoteHash: string, orderId: string, quoteJson: string, open
+ export function saveQuote(db: DatabaseSync, q: Quote): void {
+   const quoteJson = JSON.stringify(signedToWire('QuoteEnvelope', q.quote));
+   const openingJson = JSON.stringify({ requiredFields: q.opening.requiredFields, quoteFieldsSalt: q.opening.quoteFieldsSalt });
+-  parsedQuote(q.quoteHash, q.orderId, quoteJson, openingJson);
+   writeTransaction(db, () => {
+     db.prepare('INSERT OR IGNORE INTO quotes (quote_hash, order_id, quote_json, opening_json) VALUES (?, ?, ?, ?)').run(
+       q.quoteHash,

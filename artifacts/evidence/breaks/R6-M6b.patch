@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c010..9a5df733 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -265,7 +265,6 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) =>
+   } catch {
+     throw new Error('manifest.json in the deployment directory is not a valid manifest');
+   }
+-  if (envText !== chainEnvText(manifest)) throw new Error('chain.env does not match manifest.json in the deployment directory');
+ }
+ 
+ /** Makes a staging directory under `root` for a run directory not yet named. Run before any transaction. */

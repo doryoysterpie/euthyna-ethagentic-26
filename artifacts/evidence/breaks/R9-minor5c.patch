@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/store.ts b/apps/services/src/provider/store.ts
+index 8c156a0a..78bce1c7 100644
+--- a/apps/services/src/provider/store.ts
++++ b/apps/services/src/provider/store.ts
+@@ -66,7 +66,7 @@ export interface ResultOpening {
+ }
+ 
+ function parseResultOpening(v: unknown): ResultOpening {
+-  if (!exactly(v, ['verdictCode', 'resultOutcomeSalt']) || (v.verdictCode !== 1 && v.verdictCode !== 2) || typeof v.resultOutcomeSalt !== 'string' || !BYTES32.test(v.resultOutcomeSalt)) {
++  if (typeof v !== 'object' || v === null || (v.verdictCode !== 1 && v.verdictCode !== 2) || typeof v.resultOutcomeSalt !== 'string' || !BYTES32.test(v.resultOutcomeSalt)) {
+     throw new StoredRecordError();
+   }
+   return { verdictCode: v.verdictCode, resultOutcomeSalt: v.resultOutcomeSalt as Hex };

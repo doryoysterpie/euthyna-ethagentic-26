@@ -1,0 +1,11 @@
+diff --git a/apps/services/src/buyer/outcome.ts b/apps/services/src/buyer/outcome.ts
+index b3d66a58..4f07cfb9 100644
+--- a/apps/services/src/buyer/outcome.ts
++++ b/apps/services/src/buyer/outcome.ts
+@@ -97,5 +97,5 @@ export function parseBuyerOutcome(value: unknown): BuyerOutcome {
+   if (typeof bundle.decisionRationale !== 'string') fail('bundle.decisionRationale');
+   if (o.bankStatus !== BANK_STATUS_FOR_VERDICT[r.verdictCode as 1 | 2]) fail('bankStatus');
+   const outcome = value as BuyerOutcome & { outcome: 'SETTLEABLE' };
+-  return { ...outcome, bundle: { ...outcome.bundle, domain: { ...outcome.bundle.domain, verifyingContract } } };
++  return { ...outcome, bundle: { ...outcome.bundle, domain: outcome.bundle.domain } };
+ }

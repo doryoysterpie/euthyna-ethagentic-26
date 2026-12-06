@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 469d20b7..54485d93 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -422,7 +422,7 @@ export interface SettlementExpectation {
+  * acceptance's agreed fee. It relies on the records only after requireLocalStages has passed.
+  */
+ export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): SettlementExpectation {
+-  const m = requireManifest(manifest, 'expectationOf');
++  const m = manifest;
+   const env = envelopeOf(bundle);
+   const { name } = winningQuoteOf(bundle);
+   return { orderId: env.mandate.message.orderId, payout: m.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };

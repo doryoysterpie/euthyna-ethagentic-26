@@ -548,11 +548,14 @@ const rows: Row[] = [
       ['required fields without the check inputs', { requiredFields: ['vendor_id', 'vendor_name'] }],
     ] as Array<[string, Record<string, unknown>]>
   ).map(([name, ch]): Row => ({
-    handler: 'POST /quote', name: `stored policy with ${name}`, ...refusal(503, 'INVALID_QUOTE_POLICY'),
+    // writeQuotePolicy refuses such a policy, so it is written into the store by hand; the store's
+    // reader refuses it, and the route answers the fixed stored-record code.
+    handler: 'POST /quote', name: `stored policy with ${name}`, ...refusal(500, 'STORE_RECORD_INVALID'),
     setup: async () => {
       const o = await w.freshOrder();
       const saved = readQuotePolicy<Record<string, unknown>>(w.providerDb.beta)!;
-      writeQuotePolicy(w.providerDb.beta, { ...saved, ...ch });
+      assert.throws(() => writeQuotePolicy(w.providerDb.beta, { ...saved, ...ch }));
+      w.providerDb.beta.prepare('UPDATE quote_policy SET policy_json = ? WHERE id = 1').run(JSON.stringify({ ...saved, ...ch }));
       return post(B('/quote'), { mandate: signedToWire('Mandate', o.mandate) }, () => writeQuotePolicy(w.providerDb.beta, saved));
     },
   })),

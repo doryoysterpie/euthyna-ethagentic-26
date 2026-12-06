@@ -1,0 +1,22 @@
+diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
+index 38a26a9f..66fe45d7 100644
+--- a/apps/services/src/records/wire.ts
++++ b/apps/services/src/records/wire.ts
+@@ -29,7 +29,7 @@ const DECIMAL = /^(0|[1-9][0-9]*)$/;
+  * that is 0..MAX_SECONDS.
+  */
+ export function fitsUint(type: 'uint64' | 'uint256', value: bigint): boolean {
+-  return withinUint(type, value);
++  return value >= 0n && value <= (type === 'uint64' ? (1n << 64n) - 1n : (1n << 256n) - 1n);
+ }
+ 
+ /** Throws IntegerRangeError unless every integer field of `message` lies in its type's interval. */
+@@ -64,7 +64,7 @@ function parseField(record: string, field: Field, value: unknown): unknown {
+     case 'uint256': {
+       if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
+       const n = BigInt(value);
+-      if (!withinUint(field.type, n)) throw new WireError(`${where}: out of range`);
++      if (n > (field.type === 'uint64' ? (1n << 64n) - 1n : (1n << 256n) - 1n)) throw new WireError(`${where}: out of range`);
+       return n;
+     }
+     case 'uint8':

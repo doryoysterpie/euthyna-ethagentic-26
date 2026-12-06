@@ -48,7 +48,7 @@ async function betaRelease() {
 const unchanged = (orderId: `0x${string}`) => {
   const row = readReservation(w.vaultDb, orderId);
   assert.equal(row?.state, 'RESERVED');
-  assert.equal(row?.receiptJson, null);
+  assert.equal(row?.receipt, null);
 };
 
 test('a provider that refuses /deliver: 502 PROVIDER_REFUSED with its status, no receipt', async () => {

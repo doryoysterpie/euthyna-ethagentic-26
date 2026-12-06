@@ -1,0 +1,32 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 469d20b7..b0cda234 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -237,13 +237,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
+   } catch {
+     throw new InvalidSettleInput('settle: the manifest is not a valid manifest');
+   }
+-  const t = args.chainTime;
+-  if (t !== undefined) {
+-    const positive = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0);
+-    if (typeof t !== 'object' || t === null || !positive((t as { timeoutMs?: unknown }).timeoutMs) || !positive((t as { pollMs?: unknown }).pollMs)) {
+-      throw new InvalidSettleInput('settle: the chain-time options are not positive integers');
+-    }
+-  }
+   // Each callback is a function when given, so a malformed one fails here, not after the broadcast.
+   for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
+     if (args[name] !== undefined && typeof args[name] !== 'function') throw new InvalidSettleInput(`settle: ${name} is not a function`);
+@@ -289,6 +282,13 @@ export async function settle(args: {
+   const env = envelopeOf(bundle);
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const chainId = await pub.getChainId();
++  const t = args.chainTime;
++  if (t !== undefined) {
++    const positive = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isSafeInteger(v) && v > 0);
++    if (typeof t !== 'object' || t === null || !positive((t as { timeoutMs?: unknown }).timeoutMs) || !positive((t as { pollMs?: unknown }).pollMs)) {
++      throw new InvalidSettleInput('settle: the chain-time options are not positive integers');
++    }
++  }
+   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
+   const chain = chainFor(chainId, rpcUrl);
+   // One deadline bounds every step from the first block read to the broadcast: the wait for chain

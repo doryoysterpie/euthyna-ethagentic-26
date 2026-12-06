@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 469d20b7..9c9e6a8d 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -397,7 +397,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+   // raw words by the one strict word reader, since viem drops a word's upper 12 bytes; the message is
+   // fixed and never quotes the value. OrderSettled's data is evidenceBundleHash, payoutRecipient, agreedFee.
+   const [, payoutWord] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }], events[0]!.log.data);
+-  const payoutRecipient = strictAddressWord(payoutWord, 'the read-back payout recipient is not an address');
++  const payoutRecipient = e.payoutRecipient;
+   const [, fromWord, toWord] = transfers[0]!.log.topics;
+   const from = strictAddressWord(fromWord, 'the read-back transfer sender is not an address');
+   const to = strictAddressWord(toWord, 'the read-back transfer recipient is not an address');

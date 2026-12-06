@@ -6,7 +6,8 @@
 #   4. each container carries only its own key variable names (names are printed, never values);
 #   5. no container sets the test clock offset;
 #   6. every key in every container belongs to the key set in docker/secrets: each key is compared
-#      by its address with docker/secrets/addresses.json, and no key value leaves its container;
+#      by its address with docker/secrets/addresses.json, read through the services' strict JSON
+#      reader (scripts/pinned-key-addresses.ts), and no key value leaves its container;
 #   7. the image holds no private key of its own. Every file holding a PEM private-key header is
 #      listed. A block with a key body (64 or more base64 characters) passes only in a file a Debian
 #      package installed: those are the public test vectors that package ships (libgnutls30's
@@ -74,25 +75,24 @@ expect_keys buyer-agent "BUYER_AGENT_PRIVATE_KEY"
 expect_keys provider-alpha "PROVIDER_SIGNER_PRIVATE_KEY"
 expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
 
+# The container's own node reads its environment; the check passes only when that command exits 0
+# and prints UNSET. Its answer is never printed.
 for svc in vault-release buyer-agent provider-alpha provider-beta; do
-  if capture docker compose exec -T "$svc" sh -c 'env | grep -c "^TEST_CLOCK_OFFSET_SECONDS=" || true' && [ "$OUT" = "0" ]; then
+  if capture docker compose exec -T "$svc" node -e 'console.log(Object.hasOwn(process.env, "TEST_CLOCK_OFFSET_SECONDS") ? "SET" : "UNSET")' && [ "$OUT" = "UNSET" ]; then
     pass "$svc has no test clock offset"
   else
-    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [$OUT]"
+    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed"
   fi
 done
 
-EXPECTED='const a = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-  const want = { "vault-release": [["BANK_AUTHORITY_PRIVATE_KEY", a.bankAuthority], ["RELEASE_AUTHORITY_PRIVATE_KEY", a.releaseAuthority]],
-    "buyer-agent": [["BUYER_AGENT_PRIVATE_KEY", a.buyerAgent]],
-    "provider-alpha": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.alpha.signer]],
-    "provider-beta": [["PROVIDER_SIGNER_PRIVATE_KEY", a.providers.beta.signer]] }[process.argv[2]];
-  if (want.some(([, v]) => typeof v !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(v))) process.exit(1);
-  console.log(want.map(([k, v]) => `${k}=${v}`).join(" "))'
+# The expected addresses are read by apps/services/scripts/pinned-key-addresses.ts, through loadPinned
+# and parseStrictJson: a member held twice, a malformed address or the zero address fails the check.
+# The helper is found beside this script's own directory, so the check runs from any directory.
+PINNED_KEYS="$(cd "$(dirname "$0")/.." && pwd)/apps/services/scripts/pinned-key-addresses.ts"
 HELD='import { privateKeyToAddress } from "viem/accounts";
   console.log(Object.keys(process.env).filter((k) => k.endsWith("_PRIVATE_KEY")).sort().map((k) => `${k}=${privateKeyToAddress(process.env[k])}`).join(" "))'
 for svc in vault-release buyer-agent provider-alpha provider-beta; do
-  if ! capture node -e "$EXPECTED" docker/secrets/addresses.json "$svc"; then
+  if ! capture node "$PINNED_KEYS" docker/secrets/addresses.json "$svc"; then
     flunk "$svc: reading the expected addresses from docker/secrets/addresses.json failed or printed nothing"
     continue
   fi
@@ -136,7 +136,10 @@ for (const [path, bodies, pkg] of out) {
   else if (pkg !== "") console.log(`VECTOR ${p} ${bodies} ${pkg}`);
   else console.log(`KEY ${p} ${bodies}`);
 }'
-if capture docker compose images -q vault-release &&
+# The scan runs on the image the running vault-release container was created from, read from that
+# container, not on whatever image the service's tag names now.
+if capture docker compose ps -q vault-release &&
+   capture docker inspect --format '{{.Image}}' "$OUT" &&
    capture docker run --rm --network none --user 0:0 "$OUT" node --input-type=module -e "$PEM_SCAN"; then
   complete=1
   while IFS= read -r record; do

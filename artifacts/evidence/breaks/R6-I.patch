@@ -1,0 +1,14 @@
+diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
+index bb4fd9a0..c04f6c1a 100644
+--- a/docker/check-isolation.sh
++++ b/docker/check-isolation.sh
+@@ -138,8 +138,7 @@ for (const [path, bodies, pkg] of out) {
+ }'
+ # The scan runs on the image the running vault-release container was created from, read from that
+ # container, not on whatever image the service's tag names now.
+-if capture docker compose ps -q vault-release &&
+-   capture docker inspect --format '{{.Image}}' "$OUT" &&
++if capture docker compose images -q vault-release &&
+    capture docker run --rm --network none --user 0:0 "$OUT" node --input-type=module -e "$PEM_SCAN"; then
+   complete=1
+   while IFS= read -r record; do

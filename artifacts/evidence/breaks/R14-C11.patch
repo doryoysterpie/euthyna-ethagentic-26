@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/flow.ts b/apps/services/src/buyer/flow.ts
+index bcb4e113..bdfbf73c 100644
+--- a/apps/services/src/buyer/flow.ts
++++ b/apps/services/src/buyer/flow.ts
+@@ -173,7 +173,7 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
+     const open = PROVIDERS.filter((p) => {
+       if (eligible(pinned, m, fresh[p], now)) return true;
+       const q = fresh[p].quote.message;
+-      if (!sameAddress(q.payoutRecipient, pinned.providers[p].payout)) setAside.push(`${p}: rejected, payout address is not the pinned one`);
++      if (q.payoutRecipient !== pinned.providers[p].payout) setAside.push(`${p}: rejected, payout address is not the pinned one`);
+       else if (now > q.quoteExpiry) setAside.push(`${p}: rejected, quote expired`);
+       else return true;
+       return false;

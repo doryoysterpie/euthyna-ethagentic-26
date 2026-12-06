@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 3434125a..ba88b388 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -59,7 +59,7 @@ export function loadArtifact(outDir: string, name: 'SettlementVault' | 'MockUSDC
+   const bytecode = raw.bytecode?.object;
+   const deployed = raw.deployedBytecode?.object;
+   if (typeof bytecode !== 'string' || !HEX_CODE.test(bytecode)) throw new InvalidArtifact(`${name}: the artifact holds no creation bytecode`);
+-  if (typeof deployed !== 'string' || !HEX_CODE.test(deployed)) throw new InvalidArtifact(`${name}: the artifact holds no deployed bytecode`);
++  if (typeof deployed !== 'string') throw new InvalidArtifact(`${name}: the artifact holds no deployed bytecode`);
+   const immutableRanges = Object.values(raw.deployedBytecode?.immutableReferences ?? {}).flat();
+   const size = (deployed.length - 2) / 2;
+   if (immutableRanges.some((r) => !Number.isSafeInteger(r.start) || !Number.isSafeInteger(r.length) || r.start < 0 || r.length <= 0 || r.start + r.length > size)) {

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 469d20b7..b1c9800a 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -275,7 +275,7 @@ export async function settle(args: {
+   // Every input is checked before the first request: the URL, the key, the manifest and the options
+   // (checkSettleInputs), every vault entry this run uses, the getters read after the broadcast
+   // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below).
+-  const manifest = checkSettleInputs(args);
++  const manifest = args.manifest;
+   const vaultAbi = vaultInterface(args.vaultAbi);
+   const account = privateKeyToAccount(relayerKey);
+   const signDigest = args.signDigest ?? keySigner(relayerKey);

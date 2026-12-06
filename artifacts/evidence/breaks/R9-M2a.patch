@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
+index 7e4928b0..0e288a1a 100644
+--- a/apps/services/src/vault/reservations.ts
++++ b/apps/services/src/vault/reservations.ts
+@@ -96,7 +96,7 @@ function toRow(raw: RawRow): ReservationRow {
+     authorizedAt: raw.authorized_at,
+     state: delivered ? 'DELIVERED' : 'RESERVED',
+     ack: raw.ack_json === null ? null : storedSigned('DeliveryAck', raw.ack_json),
+-    receipt: raw.receipt_json === null ? null : storedSigned('ReleaseReceipt', raw.receipt_json),
++    receipt: raw.receipt_json === null ? null : (JSON.parse(raw.receipt_json) as Signed<'ReleaseReceipt'>),
+   };
+ }
+ 

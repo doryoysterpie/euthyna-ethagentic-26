@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/vault/bankctl.ts b/apps/services/src/vault/bankctl.ts
+index b5ad41c1..57abebd7 100644
+--- a/apps/services/src/vault/bankctl.ts
++++ b/apps/services/src/vault/bankctl.ts
+@@ -78,6 +78,7 @@ function main(command: string | undefined): void {
+       const invoice = parseInvoice(stdinJson());
+       // Every input and every value of configuration is checked before the store is opened, so a
+       // refusal leaves no vault store behind.
++      openStore(storePath(dataRoot, 'vault-release')).close();
+       const pinned = loadPinned(addressesFile);
+       const domain = domainFromEnv();
+       const bankKey = keyFromEnv('BANK_AUTHORITY_PRIVATE_KEY', pinned.bankAuthority);

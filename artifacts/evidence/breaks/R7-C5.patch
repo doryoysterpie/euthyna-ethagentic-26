@@ -1,0 +1,22 @@
+diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
+index 7e4928b0..df62d762 100644
+--- a/apps/services/src/vault/reservations.ts
++++ b/apps/services/src/vault/reservations.ts
+@@ -1,7 +1,7 @@
+ import type { DatabaseSync } from 'node:sqlite';
+ import { strictAddress } from '@euthyna/shared';
+ import { ClockOutOfRange, readClock, type Clock } from '../clock.ts';
+-import { signedToWire, type Signed } from '../records/wire.ts';
++import { parseSigned, signedToWire, type Signed } from '../records/wire.ts';
+ import { readStatement, StoredRecordError, storedJson, storedSigned, writeTransaction } from '../store.ts';
+ 
+ // One reservation per order. The row is read and written inside one short BEGIN IMMEDIATE
+@@ -96,7 +96,7 @@ function toRow(raw: RawRow): ReservationRow {
+     authorizedAt: raw.authorized_at,
+     state: delivered ? 'DELIVERED' : 'RESERVED',
+     ack: raw.ack_json === null ? null : storedSigned('DeliveryAck', raw.ack_json),
+-    receipt: raw.receipt_json === null ? null : storedSigned('ReleaseReceipt', raw.receipt_json),
++    receipt: raw.receipt_json === null ? null : parseSigned('ReleaseReceipt', JSON.parse(raw.receipt_json)),
+   };
+ }
+ 

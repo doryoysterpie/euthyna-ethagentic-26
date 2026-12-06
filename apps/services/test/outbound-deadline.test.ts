@@ -115,9 +115,9 @@ test('a body that never finishes, from a transport that ignores the abort signal
   const clock = manualClock(T);
   const client = createOutboundClient(store(), clock, (async () =>
     new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"par')) }))) as typeof fetch, { timeoutMs: 300 });
-  const t0 = Date.now();
+  const t0 = performance.now();
   await assert.rejects(client.send(ALPHA, 'GET', '/deliveries/x/ack'), ExchangeTimeout);
-  assert.ok(Date.now() - t0 < 10_000, `the send took ${Date.now() - t0} ms`);
+  assert.ok(performance.now() - t0 < 10_000, `the send took ${performance.now() - t0} ms`);
 });
 
 let stalling: Server;

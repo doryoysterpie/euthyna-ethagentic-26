@@ -1,0 +1,13 @@
+diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
+index bb4fd9a0..7189a275 100644
+--- a/docker/check-isolation.sh
++++ b/docker/check-isolation.sh
+@@ -81,7 +81,7 @@ for svc in vault-release buyer-agent provider-alpha provider-beta; do
+   if capture docker compose exec -T "$svc" node -e 'console.log(Object.hasOwn(process.env, "TEST_CLOCK_OFFSET_SECONDS") ? "SET" : "UNSET")' && [ "$OUT" = "UNSET" ]; then
+     pass "$svc has no test clock offset"
+   else
+-    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed"
++    flunk "$svc sets TEST_CLOCK_OFFSET_SECONDS, or the check failed: [$OUT]"
+   fi
+ done
+ 

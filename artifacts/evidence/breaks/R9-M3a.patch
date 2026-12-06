@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/app.ts b/apps/services/src/vault/app.ts
+index ecfa5423..e4a2c6a9 100644
+--- a/apps/services/src/vault/app.ts
++++ b/apps/services/src/vault/app.ts
+@@ -14,7 +14,7 @@ export function vaultApp(deps: ReleaseDeps): Hono {
+   const send = (c: Context, r: HttpResult) => c.body(r.body, r.status as 200, { 'content-type': 'application/json' });
+   const readJson = async (c: Context): Promise<unknown> => {
+     try {
+-      return parseStrictJson(await c.req.text());
++      return await c.req.json();
+     } catch {
+       return undefined;
+     }

@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/provider/providerctl.ts b/apps/services/src/provider/providerctl.ts
+index ac41d4be..c848f4dc 100644
+--- a/apps/services/src/provider/providerctl.ts
++++ b/apps/services/src/provider/providerctl.ts
+@@ -41,6 +41,7 @@ let db: DatabaseSync | undefined;
+ try {
+   // The policy, the clock and the input are checked before the store is opened, so a refusal leaves
+   // no provider store behind.
++  openStore(storePath(process.env.DATA_DIR ?? '/data', role)).close();
+   const policy = command === 'set-policy' ? stdinJson() : undefined;
+   const now = command === 'set-policy' ? clockFromEnv().nowSeconds() : undefined;
+   if (command === 'set-policy') parseQuotePolicy(policy, now);

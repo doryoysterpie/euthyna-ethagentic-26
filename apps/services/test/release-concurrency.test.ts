@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { ReservationOutcome } from '../src/vault/reservations.ts';
 import { parseSigned } from '../src/records/wire.ts';
+import { connectionPerSend } from '../src/vault/outbound.ts';
 import { ALLOWED, startWorld } from './world.ts';
 
 type World = Awaited<ReturnType<typeof startWorld>>;
@@ -13,13 +14,17 @@ let w: World;
 let recordDecision: ((kind: ReservationOutcome['kind']) => void) | undefined;
 let holdDelivery: (() => Promise<void>) | undefined;
 before(async () => {
+  // Delivery is held at a barrier; the outbound client waits 120,000 ms for an answer, so on a
+  // loaded machine the 10,000 ms default exchange timeout does not cut the held /deliver off. The
+  // held send goes through the vault's own transport, which opens a new connection for it.
   w = await startWorld({
+    outboundTimeoutMs: 120_000,
     onReservationDecision(kind) {
       recordDecision?.(kind);
     },
     async outboundFetch(url, init) {
       if (String(url).endsWith('/deliver')) await holdDelivery?.();
-      return fetch(url, init);
+      return connectionPerSend(url, init);
     },
   });
 });
@@ -44,20 +49,18 @@ async function overlappingReleases(bodies: unknown[], otherDecision: 'retry' | '
     sent++;
   };
   const responses = Promise.all(bodies.map(release));
-  const deadline = Promise.withResolvers<never>();
-  const timer = setTimeout(() => deadline.reject(new Error('missing reservation decision before delivery')), 15_000);
   try {
+    // Barriers only: either every decision is recorded and the delivery is held, or every response
+    // came back first. No clock decides the outcome.
     const reached = await Promise.race([
       Promise.all([decided.promise, held.promise]).then(() => true),
       responses.then(() => false),
-      deadline.promise,
     ]);
     assert.ok(reached, 'release responses completed before the delivery gate');
     assert.equal(decisions.filter(kind => kind === 'reserved').length, 1, 'one new reservation before delivery');
     assert.equal(decisions.filter(kind => kind === otherDecision).length, bodies.length - 1, 'other reservation decisions before delivery');
     assert.equal(sent, 0, 'a delivery passed the gate before release');
   } finally {
-    clearTimeout(timer);
     resume.resolve();
     recordDecision = undefined;
     holdDelivery = undefined;
@@ -119,7 +122,7 @@ test(`${N} competing /release calls hold delivery until all reservation decision
   const responses = await overlappingReleases(bodies, 'refused');
 
   const won = responses.flatMap((r, i) => (r.status === 200 ? [i] : []));
-  assert.equal(won.length, 1, 'one winning response');
+  assert.equal(won.length, 1, `one winning response: ${JSON.stringify(responses.map((r) => [r.status, r.status === 409 ? '' : r.text]))}`);
   const losers = responses.filter((r) => r.status !== 200);
   assert.ok(losers.every((r) => r.status === 409 && JSON.parse(r.text).code === 'ORDER_RESERVED'), 'unexpected refusal');
   assert.equal(new Set(losers.map((r) => r.text)).size, 1, 'refusals differ');

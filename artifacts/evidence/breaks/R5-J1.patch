@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/strict-json.ts b/apps/services/src/chain/strict-json.ts
+index ac4971c0..c857a054 100644
+--- a/apps/services/src/chain/strict-json.ts
++++ b/apps/services/src/chain/strict-json.ts
+@@ -56,7 +56,6 @@ export function checkStrictJson(text: string): void {
+       for (;;) {
+         space();
+         const name = JSON.parse(token(STRING)) as string;
+-        if (seen.has(name)) fail('duplicate member');
+         seen.add(name);
+         space();
+         if (text[i] !== ':') fail();
