@@ -63,7 +63,7 @@
   },
   {
    "id": "R6-M2a",
-   "label": "control: preparation raced against a deadline 2,000 ms later; the pre-sign check alone",
+   "label": "preparation raced against a deadline 2,000 ms later",
    "patch": "R6-M2a.patch",
    "commit": "cd22335e0912205dfd4b3bf0fdd08390e1ec9b42",
    "files": [
@@ -73,6 +73,7 @@
     "node",
     "--test",
     "--test-name-pattern=last preparation read answered 1,600 ms late",
+    "--test-name-pattern=wallet preparation reads 1,600 ms slow",
     "test/settle-rpc.test.ts"
    ]
   },
