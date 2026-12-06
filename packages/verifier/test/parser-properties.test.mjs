@@ -3,7 +3,7 @@ import fc from 'fast-check'
 import { stringify } from 'lossless-json'
 import { parseBundle, parseManifest } from '../dist/src/index.js'
 import { types } from '../dist/src/input.js'
-import { hashRecord, recordTypes } from '../dist/.build/shared/index.js'
+import { hashRecord, recordTypes, UINT_MAX } from '../dist/.build/shared/index.js'
 import { bundle, manifest } from './fixture.mjs'
 
 const schemas = [
@@ -17,6 +17,9 @@ function* objects(object, path = []) {
   }
 }
 const at = (input, path) => path.reduce((parent, key) => parent[key], input)
+// One more than the largest value a field of `type` may hold: the shared bounds table for a signed
+// record's field (a uint64 is a time, 0..2^63 - 1), the full width for any other unsigned field.
+const bound = (type, bits) => (type in UINT_MAX ? UINT_MAX[type] : (1n << BigInt(bits)) - 1n) + 1n
 function fieldType(path, value) {
   const key = path.at(-1)
   if (path.length === 4 && path[0] === 'records' && path[2] === 'message')
@@ -64,7 +67,7 @@ test('each unsigned field enforces its width and preserves its exact maximum', (
             const type = fieldType([...path, key], original)
             if (!type?.startsWith('uint')) continue
             const bits = Number(type.slice(4)),
-              limit = 1n << BigInt(bits)
+              limit = bound(type, bits)
             for (const invalid of [-BigInt(n), n + 0.25, limit, n + 'x']) {
               obj[key] = invalid
               expect(() => parse(input), [...path, key].join('.')).toThrow()
@@ -197,7 +200,7 @@ test('unsigned tokens reject signs, padding, radix prefixes and fractional wire 
         const type = fieldType([...path, key], value)
         if (!type?.startsWith('uint')) continue
         const bits = Number(type.slice(4)),
-          limit = 1n << BigInt(bits)
+          limit = bound(type, bits)
         obj[key] = 'UNSIGNED_TOKEN'
         const wire = stringify(item)
         for (const token of ['-1', '0.125', String(limit)]) {

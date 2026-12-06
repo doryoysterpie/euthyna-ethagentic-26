@@ -1,12 +1,12 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { hashRecord, recordTypes, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
+import { hashRecord, recordTypes, withinUint, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
 import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address, type Hex } from 'viem';
-import { MAX_SECONDS } from '../clock.ts';
 
 // JSON wire form of the shared record types, and synchronous signing and recovery over their
 // EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
 // travel as decimal strings, uint8 as a number, bool as a boolean, as in the shared fixture. Every
-// uint64 field is a time, so it is signed and parsed only in 0..MAX_SECONDS (src/clock.ts).
+// uint64 field is a time, so it is signed and parsed only in 0..MAX_SECONDS, the bound in the shared
+// table (packages/shared/src/bounds.ts) that the verifier's input parser reads as well.
 
 export interface Signed<N extends RecordName> {
   readonly message: RecordMessage<N>;
@@ -23,11 +23,13 @@ const fieldsOf = (name: RecordName): readonly Field[] => recordTypes[name] as un
 
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
-const MAX: Record<string, bigint> = { uint64: MAX_SECONDS, uint256: (1n << 256n) - 1n };
-
-/** True when `value` lies in the closed interval of `type`; for uint64, a time, that is 0..MAX_SECONDS. */
+/**
+ * True when `value` lies in the closed interval of `type` in the shared bounds table
+ * (packages/shared/src/bounds.ts), which the verifier's input parser also reads; for uint64, a time,
+ * that is 0..MAX_SECONDS.
+ */
 export function fitsUint(type: 'uint64' | 'uint256', value: bigint): boolean {
-  return value >= 0n && value <= (MAX[type] ?? -1n);
+  return withinUint(type, value);
 }
 
 /** Throws IntegerRangeError unless every integer field of `message` lies in its type's interval. */
@@ -39,7 +41,7 @@ export function checkIntegerFields<N extends RecordName>(name: N, message: Recor
       field.type === 'uint64' || field.type === 'uint256'
         ? typeof v === 'bigint' && fitsUint(field.type, v)
         : field.type === 'uint8'
-          ? typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255
+          ? typeof v === 'number' && Number.isSafeInteger(v) && withinUint('uint8', BigInt(v))
           : true;
     if (!ok) throw new IntegerRangeError(`${name}.${field.name} is outside ${field.type === 'uint64' ? '0..2^63 - 1' : field.type}: ${String(v)}`);
   }
@@ -58,11 +60,11 @@ function parseField(record: string, field: Field, value: unknown): unknown {
     case 'uint256': {
       if (typeof value !== 'string' || !DECIMAL.test(value)) throw new WireError(`${where}: not a decimal string`);
       const n = BigInt(value);
-      if (n > (MAX[field.type] ?? 0n)) throw new WireError(`${where}: out of range`);
+      if (!withinUint(field.type, n)) throw new WireError(`${where}: out of range`);
       return n;
     }
     case 'uint8':
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || !withinUint('uint8', BigInt(value))) {
         throw new WireError(`${where}: not a uint8`);
       }
       return value;

@@ -1,6 +1,8 @@
 // Every service reads time through this one interface, in Unix seconds as bigint (uint64 on chain).
 // A test offset can be set only through TEST_CLOCK_OFFSET_SECONDS. The demo compose file never sets it.
 
+import { MAX_SECONDS } from '@euthyna/shared';
+
 export interface Clock {
   nowSeconds(): bigint;
 }
@@ -9,10 +11,11 @@ export const TEST_CLOCK_VARIABLE = 'TEST_CLOCK_OFFSET_SECONDS';
 
 /**
  * The interval a time read must lie in: every time the services read is signed as a uint64 and
- * stored in a SQLite INTEGER (signed 64-bit), so it must fit both, 0 to 2^63 - 1.
+ * stored in a SQLite INTEGER (signed 64-bit), so it must fit both, 0 to 2^63 - 1. MAX_SECONDS is the
+ * shared bounds table's (packages/shared/src/bounds.ts), the bound the verifier also reads.
  */
 export const MIN_SECONDS = 0n;
-export const MAX_SECONDS = (1n << 63n) - 1n;
+export { MAX_SECONDS };
 
 /** True when `t` lies in MIN_SECONDS..MAX_SECONDS, the bound on every time the services sign or store. */
 export function withinSeconds(t: bigint): boolean {
