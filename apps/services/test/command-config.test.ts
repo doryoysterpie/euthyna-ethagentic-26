@@ -75,7 +75,7 @@ for (const [what, change, input, said] of [
 test('providerctl with an unknown command: exit 2 with the usage line, and no provider store created', () => {
   const r = run('provider-alpha', PROVIDERCTL, [MARKER], {});
   assert.equal(r.status, 2);
-  assert.equal(r.stderr, 'usage: providerctl set-policy < policy.json | show-policy | check-count\n');
+  assert.equal(r.stderr, 'usage: providerctl set-policy < policy.json | show-policy | check-count | deliveries <orderId>\n');
   assert.equal(r.storeCreated, false);
 });
 
