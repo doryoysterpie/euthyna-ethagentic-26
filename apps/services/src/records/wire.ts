@@ -159,10 +159,19 @@ export function signRecord<N extends RecordName>(
   return { message, signature: signDigest(privateKey, digestOf(domain, name, message)) };
 }
 
-/** True when `signed` was signed by `expected` (case-insensitive), false on any failure. */
+/**
+ * True when `signed` was signed by `expected`, false on any failure. It reads its own inputs: the
+ * record goes through parseSigned (every message address through the one strict reader), and the
+ * domain's verifying contract and `expected` through strictAddress, so a bad mixed-case checksum, zero
+ * or a value that is not an address is false, and any single case is accepted. The recovered signer
+ * and `expected` are compared in their checksummed forms.
+ */
 export function signedBy<N extends RecordName>(domain: RecordDomain, name: N, signed: Signed<N>, expected: string): boolean {
   try {
-    return recoverSigner(digestOf(domain, name, signed.message), signed.signature).toLowerCase() === expected.toLowerCase();
+    const record = parseSigned(name, signedToWire(name, signed));
+    const contract = strictAddress(domain.verifyingContract, 'domain.verifyingContract: not an address');
+    const signer = strictAddress(expected, 'the expected signer is not an address');
+    return recoverSigner(digestOf({ ...domain, verifyingContract: contract }, name, record.message), record.signature) === signer;
   } catch {
     return false;
   }
