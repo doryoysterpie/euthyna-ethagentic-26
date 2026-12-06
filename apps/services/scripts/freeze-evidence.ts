@@ -184,11 +184,25 @@ function writeIndex(frozen?: { directory: string; note?: string }): void {
   checkRunIndex((parseStrictJson(readFileSync(target, 'utf8')) as { files: EvidenceEntry[] }).files, files);
 }
 
+function checkStagedSnapshot(directory: string): void {
+  const report = parseStrictJson(readFileSync(join(directory, 'acceptance-summary.json'), 'utf8')) as typeof summary;
+  checkSummary(report.summary);
+  checkLog(readFileSync(join(directory, 'pnpm-test-acceptance.txt'), 'utf8'));
+}
+
+function publishSnapshot(): void {
+  if (!existsSync(to)) {
+    renameSync(staged, to);
+    return;
+  }
+  const exchanged = spawnSync('python3', [join(import.meta.dirname, 'exchange-directories.py'), staged, to]);
+  if (exchanged.status !== 0) throw new Error('could not atomically replace the evidence directory');
+}
+
 function publish(): void {
   mkdirSync(dirname(to), { recursive: true });
   const temp = mkdtempSync(join(dirname(to), '.freeze-'));
   staged = join(temp, 'next');
-  const previous = join(temp, 'previous');
   try {
     mkdirSync(staged);
     fill();
@@ -209,19 +223,13 @@ function publish(): void {
         checkReplayArchive(copy);
         checkArtifactPrivacy(copy);
       }
-      if (existsSync(to)) renameSync(to, previous);
-      try {
-        renameSync(staged, to);
-      } catch (error) {
-        if (existsSync(previous)) renameSync(previous, to);
-        throw error;
-      }
-      rmSync(previous, { recursive: true, force: true });
+      checkStagedSnapshot(staged);
+      publishSnapshot();
     } finally {
       rmSync(lock, { recursive: true });
     }
   } finally {
-    if (!existsSync(previous)) rmSync(temp, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
   }
   console.log(JSON.stringify({ to: rel(to), files: files.length, missing: optionalEvidence.map(m => m.file) }));
 }

@@ -4,7 +4,7 @@ import { checkArtifactPrivacy, checkEvidencePrivacy } from '../scripts/evidence-
 // exists and has the listed SHA-256, every file in the directory is listed once, every entry names
 // the index's network and chain, and no file listed as missing is present.
 
-import { checkLog, checkSummary, optionalEvidence, requiredEvidence } from '../scripts/evidence-policy.ts';
+import { optionalEvidence, requiredEvidence } from '../scripts/evidence-policy.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -67,12 +67,6 @@ test('every entry names the network and chain of the index', () => {
     assert.equal(entry.network, index.network, entry.file);
     assert.equal(entry.chainId, index.chainId, entry.file);
   }
-});
-
-test('the frozen cases and parts equal the current acceptance plan', () => {
-  const report = JSON.parse(readFileSync(join(DIR, 'acceptance-summary.json'), 'utf8'));
-  checkSummary(report.summary);
-  checkLog(readFileSync(join(DIR, 'pnpm-test-acceptance.txt'), 'utf8'));
 });
 
 test('the index contains all required files and only the allowed missing entries', () => {

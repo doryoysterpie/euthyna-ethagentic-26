@@ -307,3 +307,23 @@ test('a local freeze preserves the on-chain run, labels and file digests', t => 
   assert.ok(readFileSync(join(set, 'INDEX.json'), 'utf8') === original, 'frozen on-chain label changed');
   assert.ok(readFileSync(join(set, 'order1.json'), 'utf8') === 'settled fixture', 'frozen on-chain bytes changed');
 });
+
+test('a failing post-freeze check leaves the previous snapshot and no staging files', t => {
+  const s = setUp();
+  t.after(() => rmSync(s.dir, { recursive: true, force: true }));
+  const originalFiles = readdirSync(s.dir).sort();
+  const originalSnapshot = sha(join(s.to, 'kept.txt'));
+  const summary = join(s.from, 'acceptance-summary.json');
+  const report = JSON.parse(readFileSync(summary, 'utf8'));
+  report.summary.find((row: { case: string }) => row.case === 'T3').status = 'PASS';
+  const changed = join(s.bin, 'stale-summary.json');
+  writeFileSync(changed, JSON.stringify(report));
+  const forge = join(s.bin, 'forge');
+  writeFileSync(forge, readFileSync(forge, 'utf8').replace('#!/bin/sh', '#!/bin/sh\ncp "$CHANGED" "$SUMMARY" || exit 1'));
+  const result = freeze(s, { CHANGED: changed, SUMMARY: summary });
+  assert.equal(result.status, 1, 'post-freeze check accepted stale T3 coverage');
+  assert.ok(result.stderr.includes('acceptance case did not pass: T3'), 'missing staged-snapshot failure');
+  assert.deepEqual(readdirSync(s.dir).sort(), originalFiles, 'staging files survived the failed freeze');
+  untouched(s);
+  assert.ok(sha(join(s.to, 'kept.txt')) === originalSnapshot, 'the previous snapshot changed');
+});
