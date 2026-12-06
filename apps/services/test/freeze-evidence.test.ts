@@ -1,3 +1,4 @@
+import { evidenceSource } from '../scripts/evidence-policy.ts';
 import { CASES, requiredParts } from '../scripts/acceptance-plan.ts';
 // scripts/freeze-evidence.ts against a stub forge on PATH and a small acceptance output: a run with
 // a case not PASS, a forge failure, or a parity test not reported as passed is refused before the
@@ -453,3 +454,8 @@ for (const [fault, command, message] of [
     untouched(s);
   });
 }
+
+test('the repository parent is recorded as an external source', () => {
+  const root = resolve(import.meta.dirname, '../../..');
+  assert.equal(evidenceSource(root, resolve(root, '..')), '(outside the repository)', 'repository parent recorded as a source');
+});

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, Server, type ServerResponse } from 'node:http';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -236,4 +237,36 @@ test('serve reports an occupied endpoint through its command error handler', asy
   assert.ok(result.code === 2, 'a bind failure must exit through the command error handler');
   assert.ok(result.stdout === '', 'a refused listener must not print a startup record');
   assert.ok(result.stderr.includes('EADDRINUSE'), 'the command must report the bind failure');
+});
+
+test('each RPC listener and its control bind only the loopback address', async t => {
+  const listen = t.mock.method(Server.prototype, 'listen');
+  const sw = await startRpcSwitch('http://127.0.0.1:1', [0, 0, 0]);
+  t.after(() => sw.close());
+  const control = await startControl(sw, 0);
+  t.after(() => new Promise<void>(resolve => control.close(() => resolve())));
+  const addresses = listen.mock.calls.map(call => {
+    const address = (call.this as Server).address();
+    return typeof address === 'object' && address !== null ? address.address : undefined;
+  });
+  assert.deepEqual(addresses, Array(4).fill('127.0.0.1'), 'listener bound outside loopback');
+});
+
+test('closing the switch destroys every held response', { timeout: 15000 }, async t => {
+  const listen = t.mock.method(Server.prototype, 'listen');
+  const sw = await startRpcSwitch('http://127.0.0.1:1', [0, 0]);
+  t.after(() => sw.close());
+  sw.set('all', 'stall');
+  const requests = listen.mock.calls.map(call => once(call.this as Server, 'request'));
+  const clients = sw.urls.map(url => fetch(url, { method: 'POST', body: '{}' }).then(() => true, () => false));
+  const spies = await Promise.all(requests.map(async request => {
+    const [incoming, response] = await request;
+    if (!incoming.readableEnded) await once(incoming, 'end');
+    return t.mock.method(response as ServerResponse, 'destroy');
+  }));
+  await nextTurn();
+  assert.deepEqual(sw.view().map(endpoint => endpoint.received), [1, 1], 'each stalled request reached its listener');
+  await sw.close();
+  assert.deepEqual(spies.map(spy => spy.mock.callCount()), [1, 1], 'held response was not destroyed');
+  assert.deepEqual(await Promise.all(clients), [false, false]);
 });

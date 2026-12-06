@@ -1,6 +1,6 @@
 import { parseStrictJson } from '../src/chain/strict-json.ts';
 import { checkArtifactPrivacy, checkEvidencePrivacy, LocalIdentifierError, scrubOutput } from './evidence-privacy.ts';
-import { checkLog, checkSummary, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
+import { checkLog, checkSummary, evidenceSource, optionalEvidence, requiredEvidence, settledNames } from './evidence-policy.ts';
 // Freezes the evidence directory from a finished acceptance run on a local Anvil chain:
 //
 //   node apps/services/scripts/freeze-evidence.ts [--from DIR] [--to DIR] [--acceptance-log PATH]
@@ -16,7 +16,7 @@ import { checkReplayArchive } from './replay-archive.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, statSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { recordTypes, type RecordName } from '@euthyna/shared';
 import { digestOf, parseSigned } from '../src/records/wire.ts';
@@ -39,12 +39,6 @@ interface Entry { file: string; source: string; sha256: string; network: string;
 const files: Entry[] = [];
 let staged: string;
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-/** A path relative to the repository; a path outside it is never written into the index. */
-const rel = (p: string) => {
-  const r = relative(repoRoot, p);
-  return r === '..' || r.startsWith('..' + sep) || isAbsolute(r) ? '(outside the repository)' : r;
-};
-
 /** Writes one evidence file and indexes it only if what is on disk is exactly what was meant to be written. */
 function put(file: string, source: string, expectedSha: string, write: (dest: string) => void) {
   const dest = join(staged, file);
@@ -55,7 +49,7 @@ function put(file: string, source: string, expectedSha: string, write: (dest: st
 }
 const copy = (file: string, src: string) => {
   if (!existsSync(src) || !statSync(src).isFile() || statSync(src).size === 0) throw new Error(file + ': missing or empty input');
-  put(file, rel(src), sha(src), dest => copyFileSync(src, dest));
+  put(file, evidenceSource(repoRoot, src), sha(src), dest => copyFileSync(src, dest));
 };
 const text = (file: string, source: string, body: string) =>
   put(file, source, createHash('sha256').update(body).digest('hex'), (dest) => writeFileSync(dest, body));
@@ -145,8 +139,8 @@ function fill() {
   }
 
   // 6. Digest agreement on the shared order fixture, checked above.
-  text('digest-agreement.json', `${rel(fixturePath)}; forge test --match-test testFixtureDigestParity`,
-    `${JSON.stringify({ fixture: rel(fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: parityResult } }, null, 2)}\n`);
+  text('digest-agreement.json', `${evidenceSource(repoRoot, fixturePath)}; forge test --match-test testFixtureDigestParity`,
+    `${JSON.stringify({ fixture: evidenceSource(repoRoot, fixturePath), typescript: rows, foundry: { test: 'testFixtureDigestParity', result: parityResult } }, null, 2)}\n`);
 
   // 7. Test transcripts.
   text('forge-test-vv.txt', 'forge test -vv', scrubOutput(forgeAll.stdout + forgeAll.stderr, repoRoot));
@@ -159,7 +153,7 @@ function fill() {
     .replace(/^PASS  image: \/[^\r\n]+?(?= holds (?:PEM private-key header text|\d+ PEM key blocks installed by Debian package))/gm,
       'PASS  image: <IMAGE_FILE>');
   if (!isolationText.trim()) throw new Error('empty isolation transcript');
-  text('check-isolation.txt', rel(isolation), isolationText);
+  text('check-isolation.txt', evidenceSource(repoRoot, isolation), isolationText);
   if (files.length !== requiredEvidence.length || !requiredEvidence.every(name => files.some(f => f.file === name))) {
     throw new Error('incomplete frozen file set');
   }
@@ -204,7 +198,7 @@ function publish(): void {
   } finally {
     if (!existsSync(previous)) rmSync(temp, { recursive: true, force: true });
   }
-  console.log(JSON.stringify({ to: rel(to), files: files.length, missing: optionalEvidence.map(m => m.file) }));
+  console.log(JSON.stringify({ to: evidenceSource(repoRoot, to), files: files.length, missing: optionalEvidence.map(m => m.file) }));
 }
 
 try {
