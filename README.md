@@ -41,7 +41,7 @@ The exchange screening agent and the fintech reporting agent are designed and no
 3. Deliveries to providers travel over the local Docker network, which is trusted. Traffic between services is not encrypted.
 4. A refused release is an unsigned HTTP error response, 403 for a policy refusal. An order with no eligible quote ends in a local record and nothing on Sepolia. Neither is anchored, so an operator could delete either one.
 5. The purchasing agent is rule-based. It does not use a language model.
-6. Recovery after a lost receipt or a lost result, and refusal of a resend after the mandate expires, are built but not tested.
+6. Recovery after a lost receipt, and refusal of a resend after the mandate expires, are tested at the service level. Recovery after a lost result is built but not tested. End-to-end acceptance tests for all three are in [PR #31](https://github.com/doryoysterpie/euthyna-ethagentic-26/pull/31), which has not landed.
 7. Nothing in this entry is a regulatory, good-standing or sanctions finding. The vendor check compares against a synthetic table and reports only whether two values match.
 
 
