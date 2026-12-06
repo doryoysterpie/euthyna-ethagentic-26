@@ -23,6 +23,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomic } from '../src/files.ts';
+import { coverageGaps } from './coverage-gaps.ts';
 import { caseStatus, completed } from './acceptance-parts.ts';
 import { CASES, NOT_COVERED, outDir, requiredParts, runStages, stages, values } from './acceptance-stages.ts';
 
@@ -30,7 +31,8 @@ mkdirSync(outDir, { recursive: true });
 const { parts, serviceTotals } = await runStages();
 const summary = CASES.map((c) => {
   const mine = parts.filter((p) => p.case === c);
-  const status = caseStatus(requiredParts(c), mine, stages);
+  const observed = caseStatus(requiredParts(c), mine, stages);
+  const status = observed === 'PASS' && coverageGaps.has(c) ? 'PARTLY COVERED' : observed;
   return { case: c, status, parts: mine, ...(NOT_COVERED[c] ? { notCovered: NOT_COVERED[c] } : {}) };
 });
 for (const s of summary) {
@@ -42,7 +44,8 @@ const ran = summary.filter((s) => s.status !== 'NOT RUN');
 const failed = ran.filter((s) => s.status === 'FAIL');
 if (serviceTotals) console.log(`service tests: ${serviceTotals}`);
 const passed = summary.filter(s => s.status === 'PASS').length;
+const partlyCovered = summary.filter(s => s.status === 'PARTLY COVERED').length;
 if (values.partial) console.log(`partial stages: ${[...stages].join(', ')}, ${ran.length} cases run, ${failed.length} fail`);
-else console.log(`acceptance: ${ran.length} cases run, ${passed} pass, ${failed.length} fail, ${summary.length - ran.length} not run`);
+else console.log(`acceptance: ${ran.length} cases run, ${passed} pass, ${partlyCovered} partly covered, ${failed.length} fail, ${summary.length - ran.length} not run`);
 writeFileAtomic(join(outDir, 'acceptance-summary.json'), `${JSON.stringify({ stages: [...stages], summary }, null, 2)}\n`);
-process.exit(completed(summary.map(s => s.status)) ? 0 : 1);
+process.exit(completed(summary.filter(s => !(s.status === 'PARTLY COVERED' && coverageGaps.has(s.case))).map(s => s.status)) ? 0 : 1);

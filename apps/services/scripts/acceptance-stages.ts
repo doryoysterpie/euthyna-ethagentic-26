@@ -39,9 +39,11 @@ export const CASES = [
 ] as const;
 type Case = (typeof CASES)[number];
 
+import { coverageGaps } from './coverage-gaps.ts';
+
 /** Parts of a case the suite does not check, because the services produce no such record. */
 export const NOT_COVERED: Partial<Record<Case, string>> = {
-  T3: 'no signed ReleaseRefusal record: the refusal is a 403 response',
+  T3: coverageGaps.get('T3')!,
   T4: 'no buyer-signed NO_ELIGIBLE_PROVIDER record: the decision is the runner outcome and its rationale',
 };
 
@@ -282,8 +284,8 @@ async function containersStage() {
       o5.ok && o5.verdict === 2 && o5.bankStatus === 'HOLD_FOR_MANUAL_CALLBACK' && o5.fee === '4000000' && o5.winner === 'beta');
     record('T3', 'Order #2: first request 403 FIELD_NOT_PERMITTED with no outbound request, second request settles 4000000 to beta',
       o2.ok && check(o2, 'refusal') && check(o2, 'reservedForAllowedFields') && o2.winner === 'beta' && o2.fee === '4000000');
-    record('T4', 'Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction',
-      o3.ok && o3.outcome === 'NO_ELIGIBLE_PROVIDER' && o3.transaction === 'none' && ['halted', 'nothingSent', 'noReservation', 'noDelivery'].every((k) => check(o3, k)));
+    record('T4', 'Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery; transaction absence asserted by runner, not read from the chain',
+      o3.ok && o3.outcome === 'NO_ELIGIBLE_PROVIDER' && o3.transaction === 'absence asserted by runner; not read from the chain' && ['halted', 'nothingSent', 'noReservation', 'noDelivery'].every((k) => check(o3, k)));
     for (const s of [o1, o4]) {
       record('T8b', `${s.scenario}: buyer holds no value or value salt; winner one delivery of two fields; loser nothing`,
         ['buyerHoldsNoValue', 'winnerHoldsOneDeliveryOfTwoFields', 'loserHoldsNothing'].every((k) => check(s, k)));
@@ -421,7 +423,7 @@ const containerParts: Partial<Record<Case, string[]>> = {
     "verifyctl Order #2 Stage 3 PASS"
   ],
   "T4": [
-    "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery, no transaction"
+    "Order #3: NO_ELIGIBLE_PROVIDER, nothing sent, no reservation, no delivery; transaction absence asserted by runner, not read from the chain"
   ],
   "T7a-i": [
     "opened verdict edited Stage 1 PASS",

@@ -6,7 +6,7 @@
 //   providerctl deliveries <orderId>       prints this provider's stored deliveries and results for
 //                                          the order, as test tooling: the output carries the delivered
 //                                          values and salts, so pipe it into `bankctl scan`, never a log
-//   providerctl resign-tamper < bundle.json  test tooling: rewrites the verdict of an audit bundle won by
+//   providerctl resign-tamper < bundle.json  test tooling: rewrites the verdict of an audit bundle quoted on by
 //                                          this provider, with a fresh resultOutcomeSalt, and re-signs the
 //                                          VerificationResult with this provider's key; prints the bundle
 

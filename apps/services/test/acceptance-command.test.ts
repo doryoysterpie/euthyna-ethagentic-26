@@ -110,6 +110,26 @@ for (const [result, status, line] of [
   });
 }
 
+for (const mode of ['complete', 'wrong-code']) {
+  test('the command reports coverage and named failures for ' + mode, t => {
+    const out = mkdtempSync(join(tmpdir(), 'coverage-'));
+    t.after(() => rmSync(out, { recursive: true, force: true }));
+    const run = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--import',
+      join(import.meta.dirname, 'acceptance-stage-stub.mjs'), join(import.meta.dirname, '../scripts/acceptance.ts'), '--out', out],
+      { encoding: 'utf8', env: { ...process.env, STUB_RESULT: mode } });
+    if (mode === 'wrong-code') {
+      assert.equal(run.status, 1, 'wrong verifier code passed the command');
+      assert.ok(/^FAIL +T7c$/m.test(run.stdout), 'wrong verifier code passed the case');
+    } else {
+      assert.equal(run.status, 0, 'implemented parts did not complete');
+      assert.ok(/^PARTLY COVERED +T3\n +not covered: no signed ReleaseRefusal record: the refusal is a 403 response$/m.test(run.stdout),
+        'T3 coverage gap missing');
+      assert.ok(/^PASS +T4$/m.test(run.stdout), 'Order #3 did not pass');
+      assert.ok(/, 25 pass, 1 partly covered, 0 fail, 0 not run$/m.test(run.stdout), 'headline counts T3 incorrectly');
+    }
+  });
+}
+
 test('cleanup removes the exact image built before startup failed', () => {
   const out = mkdtempSync(join(tmpdir(), 'cleanup-'));
   const log = join(out, 'commands');
