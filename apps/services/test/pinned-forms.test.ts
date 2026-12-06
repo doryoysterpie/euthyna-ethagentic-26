@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { deliveryId as deliveryIdOf, invoiceFields } from '@euthyna/shared';
 import { getAddress, type Address, type Hex } from 'viem';
+import { eligible } from '../src/buyer/checks.ts';
 import { runOrder } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import type { Pinned } from '../src/config.ts';
@@ -105,4 +106,18 @@ test('the buyer checks every pinned address in checksummed form: an order with a
       assert.ok(!JSON.stringify(out).includes('payout address is not the pinned one'), `${slot}: a quote was set aside for its payout`);
     }
   }
+});
+
+// runOrder compares the payout again when eligible refuses a quote, so a whole order does not show
+// what eligible itself decides; scripts/smoke-release.ts relies on eligible alone.
+test('eligible compares the quote payout with the pinned one in checksummed form', async () => {
+  const o = await w.freshOrder();
+  const m = { wire: undefined, mandate: o.mandate, allowedFields: ALLOWED, digest: digestOf(w.domain, 'Mandate', o.mandate.message) };
+  const q = { name: 'beta' as const, quote: o.qb.quote, requiredFields: ALLOWED, quoteFieldsSalt: o.qb.opening.quoteFieldsSalt };
+  const [, edit] = provider('beta', 'payout');
+  const decide = (pinned: Pinned) => eligible(pinned, m, q, o.qb.quote.message.quotedAt);
+  assert.equal(decide(w.pinned), true, 'the pinned payout as it is');
+  for (const form of [upper, lower]) assert.equal(decide(edit(w.pinned, form)), true, `the pinned payout in ${form === upper ? 'upper' : 'lower'} case`);
+  assert.equal(decide(edit(w.pinned, flip)), false, 'the pinned payout with a bad checksum');
+  assert.equal(decide(edit(w.pinned, () => w.pinned.buyerAgent)), false, 'another address');
 });
