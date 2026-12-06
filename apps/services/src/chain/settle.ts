@@ -9,7 +9,6 @@ import {
   encodeFunctionData,
   hexToBytes,
   http,
-  isAddressEqual,
   keccak256,
   serializeTransaction,
   toHex,
@@ -278,7 +277,7 @@ export async function settle(args: {
   await requireLocalStages(manifest, bundle);
   const expected = domainOf(manifest);
   const domain = bundleDomain(bundle);
-  if (domain.chainId !== expected.chainId || !isAddressEqual(domain.verifyingContract, expected.verifyingContract)) {
+  if (domain.chainId !== expected.chainId || !sameAddress(domain.verifyingContract, expected.verifyingContract)) {
     throw new Error('the bundle was signed for another chain or vault than the manifest names');
   }
   const pub = createPublicClient({ transport: http(rpcUrl) });
@@ -374,12 +373,13 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
   const anchoredEvidence = (await pub.readContract({ ...vault, functionName: 'anchoredEvidence', args: [orderId], blockNumber })) as Hex;
   await canonical();
 
+  // Each log's emitter is read by the one strict reader: one it refuses is neither contract's log.
   const events = receipt.logs
-    .filter((l) => isAddressEqual(l.address, manifest.settlementVault))
+    .filter((l) => sameAddress(l.address, manifest.settlementVault))
     .map((l) => decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }))
     .filter((e) => e.eventName === 'OrderSettled');
   const transfers = receipt.logs
-    .filter((l) => isAddressEqual(l.address, manifest.mockUSDC))
+    .filter((l) => sameAddress(l.address, manifest.mockUSDC))
     .map((l) => decodeEventLog({ abi: PINNED_ABI.MockUSDC, data: l.data, topics: l.topics }))
     .filter((e) => e.eventName === 'Transfer');
   if (events.length !== 1 || transfers.length !== 1) {

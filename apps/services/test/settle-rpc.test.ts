@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { strictAddress } from '@euthyna/shared';
 import { encodeAbiParameters, encodeEventTopics, erc20Abi, keccak256, type Hex } from 'viem';
 import { generatePrivateKey } from 'viem/accounts';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
@@ -411,7 +412,10 @@ test('the read-back reads both getters at the receipt block, never at latest', a
 
 // readBack returns the event's payout recipient and the transfer's from and to only as the one strict
 // reader reads them: a log naming the zero address in any of the three is refused with a fixed message.
-test('the read-back refuses a zero payout recipient, transfer sender or transfer recipient, and returns valid ones', async () => {
+test('the read-back refuses a zero payout recipient, transfer sender or transfer recipient, or a malformed log address, and returns valid ones', async () => {
+  // The shared fixture's token has no letter digit, so no mixed case; this one has.
+  const token = strictAddress(`0x${'ab'.repeat(20)}`, 'token');
+  const m = { ...manifest, mockUSDC: token };
   const payout = manifest.providers.beta.payoutRecipient;
   const zero = `0x${'0'.repeat(40)}` as Hex;
   const orderId = parseSigned('Mandate', bundle.records.mandate).message.orderId;
@@ -420,7 +424,7 @@ test('the read-back refuses a zero payout recipient, transfer sender or transfer
     return [
       { ...base, logIndex: '0x0', address: manifest.settlementVault, topics: encodeEventTopics({ abi: vaultAbi, eventName: 'OrderSettled', args: { orderId } } as never),
         data: encodeAbiParameters([{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }], [hashOf('e') as Hex, a.payout, 4_000_000n]) },
-      { ...base, logIndex: '0x1', address: manifest.mockUSDC, topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: a.from, to: a.to } }),
+      { ...base, logIndex: '0x1', address: token, topics: encodeEventTopics({ abi: erc20Abi, eventName: 'Transfer', args: { from: a.from, to: a.to } }),
         data: encodeAbiParameters([{ type: 'uint256' }], [4_000_000n]) },
     ];
   };
@@ -428,7 +432,7 @@ test('the read-back refuses a zero payout recipient, transfer sender or transfer
   const run = async (logs: unknown[]) => {
     const n = await receiptNode([hashOf('a')], logs);
     try {
-      return await readBack({ rpcUrl: n.url, manifest, vaultAbi, bundle, txHash: hashOf('c') as Hex });
+      return await readBack({ rpcUrl: n.url, manifest: m, vaultAbi, bundle, txHash: hashOf('c') as Hex });
     } finally {
       n.server.close();
     }
@@ -436,6 +440,20 @@ test('the read-back refuses a zero payout recipient, transfer sender or transfer
   const r = await run(logsFor(good));
   assert.equal(r.event.payoutRecipient, payout);
   assert.deepEqual([r.transfer.from, r.transfer.to], [manifest.settlementVault, payout]);
+  // The address each log was emitted at is read the same way: any single case is the contract, and a
+  // mixed case that is not the checksum, or a value that is not an address, is another emitter.
+  const flipped = (a: string) => {
+    const i = [...a].findIndex((c, k) => k > 1 && /[a-fA-F]/.test(c));
+    const c = a[i]!;
+    return a.slice(0, i) + (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()) + a.slice(i + 1);
+  };
+  const emittedAt = (index: number, address: string) => logsFor(good).map((l, i) => (i === index ? { ...l, address } : l));
+  for (const [index, address, found] of [[0, manifest.settlementVault, '0 and 1'], [1, token, '1 and 0']] as const) {
+    for (const same of [address.toLowerCase(), `0x${address.slice(2).toUpperCase()}`]) assert.equal((await run(emittedAt(index, same))).settled, r.settled);
+    for (const bad of [flipped(address), '0x1']) {
+      await assert.rejects(run(emittedAt(index, bad)), (err: unknown) => err instanceof Error && err.message === `expected one OrderSettled and one Transfer, found ${found}`, `log ${index} at ${bad}`);
+    }
+  }
   for (const [what, bad] of [['payout recipient', { ...good, payout: zero }], ['transfer sender', { ...good, from: zero }], ['transfer recipient', { ...good, to: zero }]] as const) {
     await assert.rejects(run(logsFor(bad)), (err: unknown) => err instanceof Error && err.message === `the read-back ${what} is not an address`, what);
   }
