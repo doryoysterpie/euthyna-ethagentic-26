@@ -1,0 +1,30 @@
+{
+  "invoice": {
+    "customer_name": "Northwind Timber Co.",
+    "customer_account_no": "NW-4091",
+    "po_number": "PO-8821",
+    "invoice_amount": "420.00",
+    "line_items": [
+      {
+        "unit_price": "42.00",
+        "description": "Cedar plank",
+        "quantity": 10
+      }
+    ],
+    "internal_risk_note": "Secondary supplier check",
+    "vendor_name": "Kestrel Millworks",
+    "vendor_id": "VND-903411",
+    "payee_account_ref": "INST009-TR88120-ACCT339014"
+  },
+  "fieldValueSalts": {
+    "customer_name": "0x5de7090903fb74d4bcc145e42626b2d80fc8db2a02f6b33edb2ef2ea35fde11c",
+    "customer_account_no": "0x53a721ad63f50d94e79148f9bffb8d9761809f0cf0aec5cccd4579570cd020a2",
+    "po_number": "0xe3d02ac0ea8cc7db5ed173da977ceee3d026898d0aa6a854aecb24a3d30a955c",
+    "invoice_amount": "0x3cf9d5a09deaae5b0f9ab0816633104d2af5aee99f35fda0616c08b4f9cab00a",
+    "line_items": "0x66ce40f777e4b41d1312edd78e3de182b3370433e3581d84697333d3b3eef1ad",
+    "internal_risk_note": "0x5475636548488df21957327e15c584c8afda9e8c246ef82473cd51129bf863f8",
+    "vendor_name": "0xe05b43822215961335a4f04e85ae5fdcc663f38fd0c223bd96ca89c56ce3e81c",
+    "vendor_id": "0xef9151bc12ca6cdea34c07ac1570edf487c71f8e85349581644c44ee6951f974",
+    "payee_account_ref": "0x4621668d412b57ea59315c42cc40fb7fe883155858adcd08c490c9eba8d6c166"
+  }
+}

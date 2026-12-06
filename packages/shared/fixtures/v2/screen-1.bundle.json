@@ -1,0 +1,130 @@
+{
+  "family": "B",
+  "schema": "withdrawal",
+  "domain": {
+    "name": "EvidenceVault",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+  },
+  "accounts": {
+    "institutionAuthority": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "releaseAuthority": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "agent": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "officer": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
+  },
+  "openings": {
+    "roleName": "head_of_compliance",
+    "mandate": {
+      "allowedNames": [
+        "account_id",
+        "withdrawal_amount",
+        "destination_ref"
+      ],
+      "mandatePolicySalt": "0x706a2050b5692aa9138cffa818a2a9430efddd66e8db99d00962fbdfc59ad18e"
+    },
+    "releaseRequest": {
+      "requestedNames": [
+        "account_id",
+        "withdrawal_amount",
+        "destination_ref"
+      ],
+      "quoteFieldsSalt": "0x337072ebc140e33406b9ee0ceca9148bcfad3f2324baa2e90b3552b76f06e0b8"
+    },
+    "result": {
+      "verdictCode": 3,
+      "resultOutcomeSalt": "0x0cfbe9ddc2fc251f67e206e70f21d1ba912bdfcc942d4d73d63aa166e26eef17"
+    },
+    "registerEntry": {
+      "name": "Claire Beaumont",
+      "role": "compliance_officer",
+      "status": "active",
+      "asOfDate": 1800004000
+    }
+  },
+  "records": {
+    "mandate": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "family": 2,
+        "agent": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "humanRoleHash": "0x8bab4971aa79fb8d3eea7814f04c91f0359c2a14ad041d9cac69a06b78e10986",
+        "maxFee": 0,
+        "allowedFieldsCommit": "0x8c0cb038add660a9733833aa660e000213c12e35eeecd3855612fe6ca15ff732",
+        "maxItems": 1,
+        "maxItemsPerHour": 1,
+        "countersignRequired": true,
+        "recordCommitment": "0x26becd5a08b2416b93be8a4a7dd557431e9c5a6872aa9e62254c23075b5ed389",
+        "issuedAt": 1800005000,
+        "expiry": 1800008600
+      },
+      "signature": "0xdd24cb4cd27aca5f519283aa505be5fe8b49c45e0987bf8eed8aa0c132ccbdfb2a6b8bed24a07e49cf65d909894c1f5733361b2eb9638a78036ae7a3a2a7a5431b"
+    },
+    "releaseRequest": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "parentHash": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66",
+        "requestedFieldsCommit": "0x1a781a05d2a639ec8d35f22c3fe6fb144d9c65660fc9b32e8ec10639e93a0dff",
+        "itemCount": 1,
+        "requestedAt": 1800005010
+      },
+      "signature": "0x667dce8e206791c154c3121415502e8c03f994570ae0fdc4a40dffeb3cb448b16efd4ff493eb1bd8a23d50a24637c706a149af56dfa0b4a0b3b94ec26cf7aaf11c"
+    },
+    "deliveryAck": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "deliveryId": "0xca2e8286d2df92dc29e2d1aad15e5111c63488ea45bd4cde95bc2e7d32501720",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "releasedFieldsCommit": "0x1a781a05d2a639ec8d35f22c3fe6fb144d9c65660fc9b32e8ec10639e93a0dff",
+        "recordCommitment": "0x26becd5a08b2416b93be8a4a7dd557431e9c5a6872aa9e62254c23075b5ed389",
+        "ackedAt": 1800005030
+      },
+      "signature": "0x8e01c3322d3e18ef4598bd9576150b6d67c612242918f45290eb9c328274aede012e4a77c5f1144afabf5ec1b2ace47155da96e64929154c21e178e98f1461c31b"
+    },
+    "releaseReceipt": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "parentHash": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "deliveryId": "0xca2e8286d2df92dc29e2d1aad15e5111c63488ea45bd4cde95bc2e7d32501720",
+        "deliveryAckHash": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f",
+        "releasedFieldsCommit": "0x1a781a05d2a639ec8d35f22c3fe6fb144d9c65660fc9b32e8ec10639e93a0dff",
+        "approvalHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "authorizedAt": 1800005020,
+        "releasedAt": 1800005040
+      },
+      "signature": "0xea167b5e15e85934e73c85afed25a1647536567ba392d2fc73dc33fd3a6e8edd3d7d6bf1d9c4c8076ba8da9d11b1f4bbc714b8899571caa30fea4c82267da7f71c"
+    },
+    "actionRecord": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "releaseReceiptHash": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d",
+        "outcomeCommit": "0xb7461aabe3da3f65094dcc110aa7daa9a413c827d94ae0a9b9a5f217cacf91a4",
+        "artifactHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "checkCompleted": true,
+        "invoicedFee": 0,
+        "payoutRecipient": "0x0000000000000000000000000000000000000000",
+        "completedAt": 1800005050
+      },
+      "signature": "0x8e4181773dcf6e719f268da4f69165ec5585a58745ca1650c97be23dff738d225b0fe68da27c833ef098a8bb29968bd86cf613eee74968612735452d6ad04bef1b"
+    },
+    "countersign": {
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "actionRecordHash": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065",
+        "registerEntryHash": "0x2d0d227414797e562782f3e3233839113ad0b8b254b4768ca6ac714f4e4e2dfe",
+        "signedAt": 1800005060
+      },
+      "signature": "0xadbe851aa9434f55206a0dec19fca45946d94fdcb21bd24a8494e070d571fc405dba62ce61c721c34e2dff0f8bf0abdc1d9672bc81fb1803d428a39941a0ecc81c"
+    }
+  },
+  "expectedDigests": {
+    "mandate": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66",
+    "releaseRequest": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+    "deliveryAck": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f",
+    "releaseReceipt": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d",
+    "actionRecord": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065",
+    "countersign": "0xc1b970f02b47b9101a40e989820a55e73018940cd82217a6059fa8b1ba85ab1b",
+    "evidenceBundleHash": "0x3272afc7bde20bb93d885e3c3cf482c8b281f6e1636add29b35d1ec70d22b9e4"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "transaction": {
+    "txn_id": "TXN-2026-90412",
+    "txn_amount": "48500.00",
+    "payer_name": "Boreal Logistics Ltd.",
+    "counterparty_ref": "CP-77401-SG",
+    "flag_reason": "Structuring threshold near-miss",
+    "internal_risk_note": "Corridor escalation pending MLRO review"
+  },
+  "fieldValueSalts": {
+    "txn_id": "0x9d1784188f42d9b274f5d7081a8d7584bed3a5abb629568fe2cd29f7b0e7911d",
+    "txn_amount": "0x53b8746cfb1b7701230a7eb994de6ffdf6a00653b49974e1803e060d856cd489",
+    "payer_name": "0xaa8f3810e13fe1887cbea936d52af31e7a1a3f888374c7cf8dbd3bdc814c3cf6",
+    "counterparty_ref": "0x5acb1183853ee853e657e6c445e0291a92b5009ab074214e5bda7182a053fb6d",
+    "flag_reason": "0xc9033a67fe6afce3a2b2ad3480d6a6c74219948d284eab5314edd4892999779b",
+    "internal_risk_note": "0x461342ae70cedbc2034e504cb87a767b386f9239bed7d5609138127cff1205d6"
+  },
+  "draft": "STR Draft: TXN-2026-90412 for 48500.00 to CP-77401-SG flagged for structuring threshold near-miss."
+}

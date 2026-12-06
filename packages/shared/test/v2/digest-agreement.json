@@ -1,0 +1,132 @@
+{
+  "domain": {
+    "name": "EvidenceVault",
+    "version": "1",
+    "chainId": 31337,
+    "verifyingContract": "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+  },
+  "fixtures": {
+    "order-1": {
+      "mandate": {
+        "typescript": "0x095438a7231d592bcc034d5ec1e3d4dc8bf252ce8da32ac0b61270a50cfaeefe",
+        "foundry": "0x095438a7231d592bcc034d5ec1e3d4dc8bf252ce8da32ac0b61270a50cfaeefe"
+      },
+      "alpha": {
+        "typescript": "0x84427b1eeafbe66c4bcb5482e578ec238edf7cf335784941008d4b21ba950810",
+        "foundry": "0x84427b1eeafbe66c4bcb5482e578ec238edf7cf335784941008d4b21ba950810"
+      },
+      "beta": {
+        "typescript": "0x56b82a6f4744ffe32528ccaee6cc60b9abc70454184b00e5d0dcc9ef86ad4a0e",
+        "foundry": "0x56b82a6f4744ffe32528ccaee6cc60b9abc70454184b00e5d0dcc9ef86ad4a0e"
+      },
+      "acceptance": {
+        "typescript": "0x42567878bc15af683d7b29268a4806d06d5eff6f1e3e4e1fef1ef5213d429884",
+        "foundry": "0x42567878bc15af683d7b29268a4806d06d5eff6f1e3e4e1fef1ef5213d429884"
+      },
+      "releaseRequest": {
+        "typescript": "0x728fe4bdd58d87b3fa9c1c2d94513f4d015def7d6abdfa875423e89d8af2e318",
+        "foundry": "0x728fe4bdd58d87b3fa9c1c2d94513f4d015def7d6abdfa875423e89d8af2e318"
+      },
+      "deliveryAck": {
+        "typescript": "0x16ad5c12aa1636288ba5f5dc3d786d461b15d3d4387dc7b770dbf9dbd7541949",
+        "foundry": "0x16ad5c12aa1636288ba5f5dc3d786d461b15d3d4387dc7b770dbf9dbd7541949"
+      },
+      "releaseReceipt": {
+        "typescript": "0x27c08069ebd20091f8a478a943d03084c5673ee76bf96ca32d4ee5841b921e15",
+        "foundry": "0x27c08069ebd20091f8a478a943d03084c5673ee76bf96ca32d4ee5841b921e15"
+      },
+      "actionRecord": {
+        "typescript": "0x09803c0c6a6bdd00b33bed40adad9e909902fd434b2d3d7ece1d4dbcfa5c2d51",
+        "foundry": "0x09803c0c6a6bdd00b33bed40adad9e909902fd434b2d3d7ece1d4dbcfa5c2d51"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0xb80c1669d08697546cca22cf7bf628f6531d722e42152c6507a01b3c3daf025f",
+        "foundry": "0xb80c1669d08697546cca22cf7bf628f6531d722e42152c6507a01b3c3daf025f"
+      }
+    },
+    "screen-1": {
+      "mandate": {
+        "typescript": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66",
+        "foundry": "0xb19910a39108b61dc17d2e58cf0b85de29dc39a983e6977da4b6ca8bbcf5bb66"
+      },
+      "releaseRequest": {
+        "typescript": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "foundry": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc"
+      },
+      "deliveryAck": {
+        "typescript": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f",
+        "foundry": "0xc713e824e77e524fe4f803d1937f222da60a347abc27fe6677804f943859920f"
+      },
+      "releaseReceipt": {
+        "typescript": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d",
+        "foundry": "0x5f1d2d03259a40b5eba601f79ff93ae6fd30c3665467fee82f357daff1e7203d"
+      },
+      "actionRecord": {
+        "typescript": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065",
+        "foundry": "0xc3e0c2822ce7efddccba457a033d1690d31ffea698f0d052cbd6fb2218b50065"
+      },
+      "countersign": {
+        "typescript": "0xc1b970f02b47b9101a40e989820a55e73018940cd82217a6059fa8b1ba85ab1b",
+        "foundry": "0xc1b970f02b47b9101a40e989820a55e73018940cd82217a6059fa8b1ba85ab1b"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0x3272afc7bde20bb93d885e3c3cf482c8b281f6e1636add29b35d1ec70d22b9e4",
+        "foundry": "0x3272afc7bde20bb93d885e3c3cf482c8b281f6e1636add29b35d1ec70d22b9e4"
+      }
+    },
+    "report-1": {
+      "mandate": {
+        "typescript": "0xfee196a1347c0b9914d627186bc3b1919a09c1a3daa6667975777810dc7d00a1",
+        "foundry": "0xfee196a1347c0b9914d627186bc3b1919a09c1a3daa6667975777810dc7d00a1"
+      },
+      "releaseRequest": {
+        "typescript": "0x121c81a91e5fc8f3657f3cae2400c9bdd512c3404406f9b942a73512a11514d8",
+        "foundry": "0x121c81a91e5fc8f3657f3cae2400c9bdd512c3404406f9b942a73512a11514d8"
+      },
+      "deliveryAck": {
+        "typescript": "0x5cbae4c11c17be1cb97686a3ad65c5e661f8b19b4dc1b0cc559b952fa4344c2d",
+        "foundry": "0x5cbae4c11c17be1cb97686a3ad65c5e661f8b19b4dc1b0cc559b952fa4344c2d"
+      },
+      "releaseReceipt": {
+        "typescript": "0x39cc8a24893353e1ac5aaaa3bc6b8c7ae3a3fed3541aa3a6861a2e5cfd10081a",
+        "foundry": "0x39cc8a24893353e1ac5aaaa3bc6b8c7ae3a3fed3541aa3a6861a2e5cfd10081a"
+      },
+      "actionRecord": {
+        "typescript": "0x14d886ab14c94313385f927029a941032ff436f927590ba9f9606c254ab92f1e",
+        "foundry": "0x14d886ab14c94313385f927029a941032ff436f927590ba9f9606c254ab92f1e"
+      },
+      "countersign": {
+        "typescript": "0x8c531794eef8bc29707ba851a7525ca9e332c6ebd856a669f0a4b00c71a232bb",
+        "foundry": "0x8c531794eef8bc29707ba851a7525ca9e332c6ebd856a669f0a4b00c71a232bb"
+      },
+      "evidenceBundleHash": {
+        "typescript": "0x61fabe26204af4394425c7ce5360984b88fc4f095a6fb9a38b3b948139a01755",
+        "foundry": "0x61fabe26204af4394425c7ce5360984b88fc4f095a6fb9a38b3b948139a01755"
+      }
+    }
+  },
+  "auxiliaryVectors": {
+    "releaseApproval": {
+      "signer": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "approvedItems": 70000,
+        "approvedAt": 1800005015
+      },
+      "signature": "0x1a8a952605424c11006798e51d84ac696330826e416b5cbd1a539e6c9785702247d13e69a4a2b87dff940045f445f89ebdb3976cbc3dbd68c9a5e96b66623d8a1c",
+      "expectedDigest": "0xf2ef2a49990e0bc26ed9a464a32e385e3aa8ec1d9a937c112f110c4652d4affc"
+    },
+    "releaseRefusal": {
+      "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "message": {
+        "taskId": "0x9aeb68471758adc994e33e66912a75942445ce0da675234aaef4bc1cba642d64",
+        "releaseRequestHash": "0xb266eb61e2a3e9608618c9810b12ff18c8815e2239abb06a5ac72c4f0fe5f4bc",
+        "reasonCode": 7,
+        "refusedAt": 5000000000
+      },
+      "signature": "0xc37c371a155b8c4e36b077440308fbf1efbe96b18201f42ec73b0b68a49fc6986f7cec1c5779df5f5fbe3d73b86c85c09651dc83316d6c905e2911586bd6ec981c",
+      "expectedDigest": "0x0e17a2a6fefd648c66f43e858d0a79746124b4cf2d6c3c37e941ff18fcc29293"
+    }
+  }
+}

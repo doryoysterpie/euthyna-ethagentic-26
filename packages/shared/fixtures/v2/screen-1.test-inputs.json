@@ -1,0 +1,20 @@
+{
+  "withdrawal": {
+    "account_id": "EX-ACCT-551904",
+    "holder_name": "Nadia Lindqvist",
+    "holder_kyc_tier": "tier_2_verified",
+    "balance": "124500.00",
+    "withdrawal_amount": "18750.00",
+    "destination_ref": "WHITELIST-0x99A4-COLD",
+    "internal_risk_note": "First withdrawal to newly cooled wallet"
+  },
+  "fieldValueSalts": {
+    "account_id": "0x5f84a0ac3c0f6ba266f532d02914f530ddac32d14f4ec97167c9222587224a05",
+    "holder_name": "0xef5d3c5610b119775d548d42d8c49d0f8cc75d1469fced8e0bd9c5edc42390b2",
+    "holder_kyc_tier": "0xb0260019ff01c01497ab386372c517d7b7734f47c452d7d0577fe671ce1ac4f4",
+    "balance": "0x5455ab189e4f7cc278f74e08a678bd8ad0b71ff0fbb7d526069f48ab998e2678",
+    "withdrawal_amount": "0x0bb983593fe65d8d9597e88d6345c37acd05971e5326ff2ad1cffcf77b873e5c",
+    "destination_ref": "0xd335267189a60f87d58e401c0c8759099527aa535ce517ec09f429557a7635cc",
+    "internal_risk_note": "0xd766b085fdc0e16f408c42ed6a79f2fdbd7db53bc08f89b37e0148379c2412aa"
+  }
+}

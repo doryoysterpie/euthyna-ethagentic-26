@@ -14,6 +14,7 @@ remappings = [
 fs_permissions = [
   { access = "read", path = "./VERIFIED.md" },
   { access = "read", path = "../packages/shared/fixtures/order-fixture.json" },
+  { access = "read", path = "../packages/shared/fixtures/v2" },
   { access = "write", path = "./deployment-manifest.sepolia.json" },
   { access = "read-write", path = "./cache/deployment-manifest.test.json" }
 ]
