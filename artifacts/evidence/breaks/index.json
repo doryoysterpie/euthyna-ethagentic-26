@@ -3171,7 +3171,7 @@
    "cmd": [
     "node",
     "--test",
-    "--test-name-pattern=as a JSON number: settle and winningQuoteOf",
+    "--test-name-pattern=as a JSON number: settle refuses it in the verifier",
     "test/settle-rpc.test.ts"
    ]
   },
