@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import type { RecordDomain } from '@euthyna/shared';
 import type { Address } from 'viem';
-import { parseStrictJson } from './strict-json.ts';
-import { verifierManifest } from './verifier.ts';
+import { requireManifest, strictManifest } from './verifier.ts';
+
+export { InvalidManifest, requireManifest } from './verifier.ts';
 
 // The deployment manifest is an input: a local Anvil manifest and a Sepolia manifest have the same
 // shape, so moving chains changes the file and the RPC URL, never the code. It is parsed with
@@ -44,8 +45,7 @@ export function pinsOf(pinned: { providers: Readonly<Record<ProviderName, { sign
  * deploy-local's read-back) comes through here.
  */
 export function parseManifest(raw: unknown): Manifest {
-  if (typeof raw === 'string') parseStrictJson(raw);
-  return verifierManifest(raw);
+  return strictManifest(raw);
 }
 
 /** Reads the manifest file's JSON text with parseManifest. */
@@ -54,5 +54,6 @@ export function loadManifest(path: string): Manifest {
 }
 
 export function domainOf(manifest: Manifest): RecordDomain {
-  return { name: 'SettlementVault', version: '1', chainId: manifest.chainId, verifyingContract: manifest.settlementVault };
+  const m = requireManifest(manifest, 'domainOf');
+  return { name: 'SettlementVault', version: '1', chainId: m.chainId, verifyingContract: m.settlementVault };
 }

@@ -1,4 +1,4 @@
-import { invoiceFields } from '@euthyna/shared';
+import { invoiceFields, strictAddress } from '@euthyna/shared';
 import { parseSigned } from '../records/wire.ts';
 import { BANK_STATUS_FOR_VERDICT } from './checks.ts';
 import type { BuyerOutcome } from './flow.ts';
@@ -86,7 +86,12 @@ export function parseBuyerOutcome(value: unknown): BuyerOutcome {
   salt(r.resultOutcomeSalt, 'bundle.openings.result.resultOutcomeSalt');
   const d = exactly(bundle.domain, ['name', 'version', 'chainId', 'verifyingContract'], 'bundle.domain');
   if (d.name !== 'SettlementVault' || d.version !== '1' || typeof d.chainId !== 'number' || !Number.isSafeInteger(d.chainId) || d.chainId <= 0) fail('bundle.domain');
-  if (typeof d.verifyingContract !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(d.verifyingContract)) fail('bundle.domain.verifyingContract');
+  // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+  try {
+    strictAddress(d.verifyingContract, 'bundle.domain.verifyingContract');
+  } catch {
+    fail('bundle.domain.verifyingContract');
+  }
   if (typeof bundle.decisionRationale !== 'string') fail('bundle.decisionRationale');
   if (o.bankStatus !== BANK_STATUS_FOR_VERDICT[r.verdictCode as 1 | 2]) fail('bankStatus');
   return value as BuyerOutcome & { outcome: 'SETTLEABLE' };

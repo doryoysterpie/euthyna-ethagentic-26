@@ -1,5 +1,5 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { evidenceBundleHash, type RecordDomain } from '@euthyna/shared';
+import { evidenceBundleHash, strictAddress, type RecordDomain } from '@euthyna/shared';
 import {
   createPublicClient,
   createWalletClient,
@@ -7,7 +7,6 @@ import {
   decodeEventLog,
   decodeFunctionData,
   encodeFunctionData,
-  getAddress,
   hexToBytes,
   http,
   isAddressEqual,
@@ -26,7 +25,7 @@ import { InvalidArtifact } from './contracts.ts';
 import { domainOf, parseManifest, type Manifest } from './manifest.ts';
 import { PINNED_ABI } from '@euthyna/shared';
 import { pinnedAbi } from './pinned-abi.ts';
-import { localStages, passed, type LocalStages } from './verifier.ts';
+import { localStages, passed, requireManifest, type LocalStages } from './verifier.ts';
 
 // The relayer: builds the five-record settlement envelope from an audit bundle, calls
 // SettlementVault.settleOrder, and reads the settlement back from the chain. The RPC URL and the
@@ -51,7 +50,8 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {
     name: 'SettlementVault',
     version: '1',
     chainId: bundle.domain.chainId,
-    verifyingContract: getAddress(bundle.domain.verifyingContract),
+    // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+    verifyingContract: strictAddress(bundle.domain.verifyingContract, 'bundle.domain.verifyingContract: expected address'),
   };
 }
 
@@ -70,7 +70,7 @@ export class LocalChecksFailed extends Error {}
 
 /** Runs verifyctl's Stages 1 and 2 on the bundle and the manifest, and throws LocalChecksFailed unless both pass. */
 export async function requireLocalStages(manifest: Manifest, bundle: WireAuditBundle): Promise<LocalStages> {
-  const stages = await localStages(manifest, JSON.stringify(bundle));
+  const stages = await localStages(requireManifest(manifest, 'requireLocalStages'), JSON.stringify(bundle));
   if (!passed(stages)) {
     const [label, stage] = stages.stage1.status === 'PASS' ? ['Stage 2', stages.stage2] : ['Stage 1', stages.stage1];
     throw new LocalChecksFailed(`verifyctl ${label} fails: ${stage.failures.map((f) => `${f.code} ${f.subject}`).join(', ')}`);
@@ -354,7 +354,9 @@ export interface ReadBack {
 
 /** Reads the settlement back from the chain: the stored evidence, the event and the token transfer. */
 export async function readBack(args: { rpcUrl: string; manifest: Manifest; vaultAbi: Abi; bundle: WireAuditBundle; txHash: Hex }): Promise<ReadBack> {
-  const { rpcUrl, manifest, bundle, txHash } = args;
+  // The manifest and the ABI are checked before the first request; only the parsed manifest is used.
+  const manifest = requireManifest(args.manifest, 'readBack');
+  const { rpcUrl, bundle, txHash } = args;
   const vaultAbi = vaultInterface(args.vaultAbi);
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const orderId = envelopeOf(bundle).mandate.message.orderId;
@@ -406,13 +408,15 @@ export interface SettlementExpectation {
  * acceptance's agreed fee. It relies on the records only after requireLocalStages has passed.
  */
 export function expectationOf(manifest: Manifest, bundle: WireAuditBundle): SettlementExpectation {
+  const m = requireManifest(manifest, 'expectationOf');
   const env = envelopeOf(bundle);
   const { name } = winningQuoteOf(bundle);
-  return { orderId: env.mandate.message.orderId, payout: manifest.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
+  return { orderId: env.mandate.message.orderId, payout: m.providers[name].payoutRecipient, fee: env.acceptance.message.agreedFee };
 }
 
 /** Each read-back fact checked against the signed records, as packages/verifier/src/chain.ts checks the receipt. */
 export function settlementChecks(manifest: Manifest, facts: ReadBack, e: SettlementExpectation) {
+  const m = requireManifest(manifest, 'settlementChecks');
   return {
     settled: facts.settled,
     anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,
@@ -420,7 +424,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
     eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
     eventPayout: isAddressEqual(facts.event.payoutRecipient, e.payout),
     eventFee: facts.event.agreedFee === e.fee,
-    transferFromVault: isAddressEqual(facts.transfer.from, manifest.settlementVault),
+    transferFromVault: isAddressEqual(facts.transfer.from, m.settlementVault),
     transferToPayout: isAddressEqual(facts.transfer.to, e.payout),
     transferFee: facts.transfer.value === e.fee,
   };

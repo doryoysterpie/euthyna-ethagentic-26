@@ -7,7 +7,7 @@ import {
   decodeFunctionResult,
   encodeDeployData,
   encodeFunctionData,
-  getAddress,
+  isAddressEqual,
   getContractAddress,
   http,
   type Abi,
@@ -251,7 +251,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
   };
   const deployed = async (data: Hex, at: number, expected: Address): Promise<void> => {
     const receipt = await mined(await wallet.sendTransaction({ data, nonce: at }));
-    if (receipt.contractAddress === null || receipt.contractAddress === undefined || getAddress(receipt.contractAddress) !== expected) {
+    if (receipt.contractAddress === null || receipt.contractAddress === undefined || !isAddressEqual(receipt.contractAddress, expected)) {
       throw new Error('deployment failed');
     }
   };

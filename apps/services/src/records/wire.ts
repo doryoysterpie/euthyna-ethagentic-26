@@ -1,6 +1,6 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
-import { hashRecord, recordTypes, withinUint, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
-import { bytesToHex, getAddress, hexToBytes, isAddress, keccak256, type Address, type Hex } from 'viem';
+import { hashRecord, recordTypes, strictAddress, withinUint, type RecordDomain, type RecordMessage, type RecordName } from '@euthyna/shared';
+import { bytesToHex, hexToBytes, keccak256, type Address, type Hex } from 'viem';
 
 // JSON wire form of the shared record types, and synchronous signing and recovery over their
 // EIP-712 digests. Digests always come from the shared package's hashRecord. uint64 and uint256
@@ -51,8 +51,12 @@ function parseField(record: string, field: Field, value: unknown): unknown {
   const where = `${record}.${field.name}`;
   switch (field.type) {
     case 'address':
-      if (typeof value !== 'string' || !isAddress(value, { strict: false })) throw new WireError(`${where}: not an address`);
-      return getAddress(value);
+      // The one strict reader (packages/shared/src/address.ts): a bad mixed-case checksum and zero are refused.
+      try {
+        return strictAddress(value, `${where}: not an address`);
+      } catch {
+        throw new WireError(`${where}: not an address`);
+      }
     case 'bytes32':
       if (typeof value !== 'string' || !BYTES32.test(value)) throw new WireError(`${where}: not bytes32`);
       return value.toLowerCase();
@@ -142,7 +146,7 @@ export function recoverSigner(digest: Hex, signature: Hex): Address {
     .addRecoveryBit(recovery)
     .recoverPublicKey(hexToBytes(digest));
   const uncompressed = point.toRawBytes(false).subarray(1);
-  return getAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`);
+  return strictAddress(`0x${keccak256(bytesToHex(uncompressed)).slice(-40)}`, 'the recovered signer is not an address');
 }
 
 export function signRecord<N extends RecordName>(
