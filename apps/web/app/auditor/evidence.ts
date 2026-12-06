@@ -38,10 +38,15 @@ export async function inspect(evidence: Evidence, order: 1 | 4, sample: string, 
     tx = evidence.settlements[name]
   const bundle = await file(sample)
   signal?.throwIfAborted()
-  const live = await verify(evidence.manifest, bundle, evidence.urls.length
-    ? { mode: 'rpc', tx, urls: evidence.urls, signal }
-    : { mode: 'offline' })
+  const rpc = { mode: 'rpc' as const, tx, urls: evidence.urls, signal }
+  let live = await verify(evidence.manifest, bundle, evidence.urls.length ? rpc : { mode: 'offline' })
   signal?.throwIfAborted()
+  if (live.stage3.status === 'UNCONFIRMED' && evidence.urls.length) {
+    await new Promise(resolve => setTimeout(resolve, 750))
+    signal?.throwIfAborted()
+    live = await verify(evidence.manifest, bundle, rpc)
+    signal?.throwIfAborted()
+  }
   if (live.stage3.status !== 'UNCONFIRMED') return { report: live }
   const localLine = statusLines(live)[3]
   try {

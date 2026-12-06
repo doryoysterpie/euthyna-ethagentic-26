@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test'
 
 const projects = ['chromium', 'firefox', 'webkit'].map((browserName) => ({
   name: browserName,
-  testMatch: 'auditor.test.mjs',
+  testMatch: ['auditor.test.mjs', 'landing.test.mjs'],
   use: { browserName },
 }))
 
