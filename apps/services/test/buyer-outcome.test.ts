@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import type { Hex } from 'viem';
+import { getAddress, type Hex } from 'viem';
 import { runOrder, type BuyerOutcome } from '../src/buyer/flow.ts';
 import { OutcomeShapeError, parseBuyerOutcome } from '../src/buyer/outcome.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
@@ -37,6 +37,18 @@ test('a SETTLEABLE answer as the buyer writes it passes', () => {
   assert.deepEqual(parseBuyerOutcome(structuredClone(answer)), answer);
 });
 
+/** A checksummed address with the case of its first letter flipped: a mixed case that is not its checksum. */
+function badChecksum(value: string): string {
+  const c = getAddress(value);
+  const i = [...c].findIndex((ch, j) => j > 1 && /[a-fA-F]/.test(ch));
+  return c.slice(0, i) + (c[i] === c[i]!.toLowerCase() ? c[i]!.toUpperCase() : c[i]!.toLowerCase()) + c.slice(i + 1);
+}
+
+test('an answer whose verifying contract is written all upper case passes, as the strict reader accepts it', () => {
+  const upper = changed((a: any) => { a.bundle.domain.verifyingContract = `0x${a.bundle.domain.verifyingContract.slice(2).toUpperCase()}`; });
+  assert.equal(parseBuyerOutcome(upper).outcome, 'SETTLEABLE');
+});
+
 for (const [what, edit, part] of [
   ['a bank status outside the fixed set', (a: any) => { a.bankStatus = MARKER; }, 'bankStatus'],
   ['no bank status', (a: any) => { delete a.bankStatus; }, 'outcome'],
@@ -51,6 +63,11 @@ for (const [what, edit, part] of [
   ['a field name outside the invoice fields', (a: any) => { a.bundle.openings.mandate.allowedNames = [MARKER]; }, 'bundle.openings.mandate.allowedNames'],
   ['another signing domain name', (a: any) => { a.bundle.domain.name = MARKER; }, 'bundle.domain'],
   ['a rationale that is not text', (a: any) => { a.bundle.decisionRationale = 7; }, 'bundle.decisionRationale'],
+  ['a verifying contract with a bad mixed-case checksum', (a: any) => { a.bundle.domain.verifyingContract = badChecksum(a.bundle.domain.verifyingContract); }, 'bundle.domain.verifyingContract'],
+  ['a verifying contract of zero', (a: any) => { a.bundle.domain.verifyingContract = `0x${'0'.repeat(40)}`; }, 'bundle.domain.verifyingContract'],
+  ['a verifying contract that is a marker', (a: any) => { a.bundle.domain.verifyingContract = MARKER; }, 'bundle.domain.verifyingContract'],
+  ['an acceptance payout with a bad mixed-case checksum', (a: any) => { a.bundle.records.acceptance.message.payoutRecipient = badChecksum(a.bundle.records.acceptance.message.payoutRecipient); }, 'bundle.records.acceptance'],
+  ['a result payout of zero', (a: any) => { a.bundle.records.result.message.payoutRecipient = `0x${'0'.repeat(40)}`; }, 'bundle.records.result'],
 ] as const) {
   test(`an answer with ${what} is refused at ${part}, without the value`, () => {
     assert.throws(() => parseBuyerOutcome(changed(edit)), (err: unknown) => {

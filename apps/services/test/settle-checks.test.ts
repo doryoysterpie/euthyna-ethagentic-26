@@ -63,7 +63,17 @@ test('a chain that stays behind with a poll interval longer than the deadline: t
 const addr = () => privateKeyToAddress(generatePrivateKey());
 const hash = (c: string): Hex => `0x${c.repeat(64)}`;
 const vault = addr();
-const manifest = { chainId: 31337, settlementVault: vault, mockUSDC: addr() } as unknown as Manifest;
+// A full manifest: settlementChecks parses the manifest it is given, as every exported function that takes one does.
+const manifest: Manifest = {
+  chainId: 31337,
+  settlementVault: vault,
+  mockUSDC: addr(),
+  paymentTokenDecimals: 6,
+  bankAuthority: addr(),
+  releaseAuthority: addr(),
+  buyerAgent: addr(),
+  providers: { alpha: { signer: addr(), payoutRecipient: addr() }, beta: { signer: addr(), payoutRecipient: addr() } },
+};
 const e: SettlementExpectation = { orderId: hash('1'), payout: addr(), fee: 4_000_000n };
 const facts = (over: { event?: Partial<ReadBack['event']>; transfer?: Partial<ReadBack['transfer']> } = {}): ReadBack => ({
   settled: true,

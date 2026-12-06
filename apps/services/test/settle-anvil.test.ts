@@ -9,13 +9,14 @@ import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { invoiceFields } from '@euthyna/shared';
-import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, http, stringToHex, type Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, createPublicClient, createTestClient, erc20Abi, getAddress, http, stringToHex, type Hex } from 'viem';
 import { runOrder, type WireAuditBundle } from '../src/buyer/flow.ts';
 import { migrateBuyerStore } from '../src/buyer/release-store.ts';
 import { deployLocal, InvalidArtifact, loadArtifact, localDevAccount, localDevKey } from '../src/chain/contracts.ts';
 import { fieldNameNeedles, findLeaks, invoiceValueNeedles, saltNeedles, VERDICT_NEEDLES } from '../src/chain/leak.ts';
-import { pinsOf, type Manifest } from '../src/chain/manifest.ts';
-import { ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, InvalidSettleInput, LocalChecksFailed, readBack, settle, settlementChecks } from '../src/chain/settle.ts';
+import { domainOf, InvalidManifest, parseManifest, pinsOf, type Manifest } from '../src/chain/manifest.ts';
+import { bundleDomain, ChainBehindResult, decodeSettleCalldata, evidenceOf, expectationOf, InvalidSettleInput, LocalChecksFailed, readBack, requireLocalStages, settle, settlementChecks } from '../src/chain/settle.ts';
+import { chainStage3, localStages } from '../src/chain/verifier.ts';
 import { postSettleChecks, preSettleChecks } from '../src/chain/run-checks.ts';
 import { parseSigned } from '../src/records/wire.ts';
 import { setQuotePolicy } from '../src/provider/service.ts';
@@ -96,6 +97,25 @@ async function alignBlockTime(): Promise<void> {
 async function balanceOf(address: Hex): Promise<bigint> {
   const pub = createPublicClient({ transport: http(rpcUrl) });
   return pub.readContract({ address: manifest.mockUSDC, abi: erc20Abi, functionName: 'balanceOf', args: [address] });
+}
+
+/**
+ * A recording RPC endpoint: it records every request it receives and answers each with HTTP 500. A
+ * preflight test passes its URL as the RPC URL, closes it, and then asserts its record is empty.
+ */
+async function recordingEndpoint(): Promise<{ url: string; requests: string[]; close: () => Promise<void> }> {
+  const requests: string[] = [];
+  const server = createHttpServer((req, res) => {
+    requests.push(String(req.method));
+    req.resume();
+    res.writeHead(500).end();
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    requests,
+    close: () => new Promise<void>((ok) => { server.closeAllConnections(); server.close(() => ok()); }),
+  };
 }
 
 async function settleAndCheck(bundle: WireAuditBundle, payout: Hex, fee: bigint) {
@@ -180,7 +200,14 @@ test('an OrderSettled ABI whose orderId is not indexed: settle refuses with Inva
   const relayer = localDevAccount(31337).address;
   await alignBlockTime();
   const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
-  await assert.rejects(settle({ rpcUrl, manifest, vaultAbi: unindexed, relayerKey: localDevKey(31337), bundle }), refused);
+  // The RPC URL is a recording endpoint, closed before its record is read: no request of any kind.
+  const rec = await recordingEndpoint();
+  try {
+    await assert.rejects(settle({ rpcUrl: rec.url, manifest, vaultAbi: unindexed, relayerKey: localDevKey(31337), bundle }), refused);
+  } finally {
+    await rec.close();
+  }
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
   const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
   await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: unindexed, bundle, txHash: s.txHash }), refused);
@@ -201,7 +228,14 @@ test("an artifact with an error named like the settledOrders(bytes32) getter: se
   const relayer = localDevAccount(31337).address;
   await alignBlockTime();
   const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
-  await assert.rejects(settle({ rpcUrl, manifest, vaultAbi: shadowed, relayerKey: localDevKey(31337), bundle }), refused);
+  // The RPC URL is a recording endpoint, closed before its record is read: no request of any kind.
+  const rec = await recordingEndpoint();
+  try {
+    await assert.rejects(settle({ rpcUrl: rec.url, manifest, vaultAbi: shadowed, relayerKey: localDevKey(31337), bundle }), refused);
+  } finally {
+    await rec.close();
+  }
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
   const s = await settleAndCheck(bundle, w.pinned.providers.beta.payout, 4_000_000n);
   await assert.rejects(readBack({ rpcUrl, manifest, vaultAbi: shadowed, bundle, txHash: s.txHash }), refused);
@@ -273,24 +307,180 @@ test('settle with any manifest address slot malformed (0x1, short, long, bad che
   assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
 });
 
-// The callbacks are type-checked with the other inputs, before the first request.
-test('settle with onSigned, onDeadlineStart or signDigest that is not a function: InvalidSettleInput naming it, and the relayer nonce is unchanged', async () => {
+// The callbacks are type-checked with the other inputs, before the first request: the RPC URL is a
+// recording endpoint, and it records no request.
+test('settle with onSigned, onDeadlineStart or signDigest that is not a function: InvalidSettleInput naming it, no RPC request, and the relayer nonce is unchanged', async () => {
   setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
   setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
   const { bundle } = await buy();
   const pub = createPublicClient({ transport: http(rpcUrl) });
   const relayer = localDevAccount(31337).address;
   const before = await pub.getTransactionCount({ address: relayer, blockTag: 'pending' });
-  for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
-    for (const value of ['not a function', 1, {}]) {
+  // The RPC URL is a recording endpoint, closed before its record is read: no request of any kind.
+  const rec = await recordingEndpoint();
+  let cases = 0;
+  try {
+    for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
+      for (const value of ['not a function', 1, {}]) {
+        await assert.rejects(
+          settle({ rpcUrl: rec.url, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle, [name]: value } as never),
+          (err: unknown) => err instanceof InvalidSettleInput && err.message === `settle: ${name} is not a function`,
+          `${name} as ${typeof value}`,
+        );
+        cases += 1;
+      }
+    }
+  } finally {
+    await rec.close();
+  }
+  assert.equal(cases, 9);
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
+  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
+});
+
+/** The manifest with every address slot written all upper case: a form parseManifest accepts. */
+function upperCaseManifest(m: Manifest): Manifest {
+  const U = (a: string) => `0x${a.slice(2).toUpperCase()}` as Hex;
+  const p = (x: Manifest['providers']['alpha']) => ({ signer: U(x.signer), payoutRecipient: U(x.payoutRecipient) });
+  return {
+    ...m,
+    settlementVault: U(m.settlementVault),
+    mockUSDC: U(m.mockUSDC),
+    bankAuthority: U(m.bankAuthority),
+    releaseAuthority: U(m.releaseAuthority),
+    buyerAgent: U(m.buyerAgent),
+    providers: { alpha: p(m.providers.alpha), beta: p(m.providers.beta) },
+  };
+}
+
+const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? `${x}n` : x));
+
+// The audit's Major 1, the class: every exported function that takes a manifest parses it with
+// parseManifest first and uses only the parsed result. Each refuses exactly what parseManifest
+// refuses, in every address slot and every malformed form, with InvalidManifest and before any RPC
+// request (the RPC URL is a recording endpoint); and each accepts what parseManifest accepts (every
+// address written all upper case), with the same result as for the checksummed manifest.
+test('every exported function that takes a manifest refuses what parseManifest refuses before any RPC request, and accepts the all-uppercase manifest with the same result', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId, bundle } = await buy();
+  const s = await settleAndCheck(bundle, w.pinned.providers.alpha.payout, 3_000_000n);
+  const facts = await readBack({ rpcUrl, manifest, vaultAbi, bundle, txHash: s.txHash });
+  const e = expectationOf(manifest, bundle);
+  const text = JSON.stringify(bundle);
+  const invoice = parseInvoice(scenarioInvoice);
+  const entries: readonly (readonly [string, (m: Manifest, url: string) => Promise<unknown>])[] = [
+    ['requireLocalStages', (m) => requireLocalStages(m, bundle)],
+    ['localStages', (m) => localStages(m, text)],
+    ['chainStage3', (m, url) => chainStage3(m, text, url, s.txHash)],
+    ['readBack', (m, url) => readBack({ rpcUrl: url, manifest: m, vaultAbi, bundle, txHash: s.txHash })],
+    ['expectationOf', async (m) => expectationOf(m, bundle)],
+    ['settlementChecks', async (m) => settlementChecks(m, facts, e)],
+    ['domainOf', async (m) => domainOf(m)],
+    ['preSettleChecks', (m) => preSettleChecks({ manifest: m, bundle, createdOrderId: orderId, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [] })],
+    ['postSettleChecks', (m, url) => postSettleChecks({ rpcUrl: url, manifest: m, bundle, settlement: s, facts, expectation: e, calldata: s.calldata, createdOrderId: orderId })],
+  ];
+  const rec = await recordingEndpoint();
+  let refused = 0;
+  try {
+    for (const [slot, edit] of MANIFEST_SLOTS) {
+      for (const [form, value] of ADDRESS_FORMS) {
+        const m = structuredClone(manifest) as Record<string, any>;
+        edit(m, value);
+        assert.throws(() => parseManifest(m), `parseManifest accepts ${slot} as ${form}`);
+        for (const [name, call] of entries) {
+          await assert.rejects(
+            call(m as Manifest, rec.url),
+            (err: unknown) => err instanceof InvalidManifest && err.message === `${name}: the manifest is not a valid manifest` && !err.message.includes(ADDRESS_MARKER),
+            `${name} with ${slot} as ${form}`,
+          );
+          refused += 1;
+        }
+      }
+    }
+  } finally {
+    await rec.close();
+  }
+  assert.equal(refused, 9 * 9 * 6);
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
+
+  const upper = upperCaseManifest(manifest);
+  assert.notEqual(upper.settlementVault, manifest.settlementVault, 'starting state: the vault is written in another form');
+  assert.equal(upper.settlementVault, `0x${manifest.settlementVault.slice(2).toUpperCase()}`);
+  assert.deepEqual(parseManifest(upper), parseManifest(manifest));
+  for (const [name, call] of entries) {
+    assert.equal(json(await call(upper, rpcUrl)), json(await call(manifest, rpcUrl)), name);
+  }
+  const pre = await preSettleChecks({ manifest: upper, bundle, createdOrderId: orderId, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [] });
+  assert.ok(Object.values(pre.checks).every(Boolean), json(pre.checks));
+  const post = await postSettleChecks({ rpcUrl, manifest: upper, bundle, settlement: s, facts, expectation: e, calldata: s.calldata, createdOrderId: orderId });
+  assert.ok(Object.values(post).every(Boolean), json(post));
+  assert.equal((await chainStage3(upper, text, rpcUrl, s.txHash)).status, 'PASS');
+});
+
+/** A checksummed address with the case of its first letter flipped: a mixed case that is not its checksum. */
+function badChecksum(value: string): string {
+  const c = getAddress(value);
+  const i = [...c].findIndex((ch, j) => j > 1 && /[a-fA-F]/.test(ch));
+  return c.slice(0, i) + (c[i] === c[i]!.toLowerCase() ? c[i]!.toUpperCase() : c[i]!.toLowerCase()) + c.slice(i + 1);
+}
+
+// The audit's Major 2 at the relayer: a bundle whose domain.verifyingContract has a bad mixed-case
+// checksum passed verifyctl's Stages 1 and 2 and was broadcast, and a zero contract was accepted.
+// bundleDomain and settle now read it with the one strict reader: each malformed form is refused, by
+// settle before any RPC request, and the all-uppercase form reads as the checksummed one.
+test('a bundle whose verifying contract has a bad checksum, is zero or is malformed: bundleDomain and settle refuse it before any RPC request; the all-uppercase form is read as the checksummed one', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { bundle } = await buy();
+  const valid = bundle.domain.verifyingContract;
+  const forms: readonly (readonly [string, string])[] = [['a bad checksum', badChecksum(valid)], ...ADDRESS_FORMS.filter(([f]) => f !== 'a bad checksum')];
+  const rec = await recordingEndpoint();
+  let refused = 0;
+  try {
+    for (const [form, value] of forms) {
+      const b = structuredClone(bundle);
+      b.domain.verifyingContract = value as Hex;
+      assert.throws(() => bundleDomain(b), (err: unknown) => err instanceof Error && err.message === 'bundle.domain.verifyingContract: expected address', `bundleDomain with ${form}`);
+      await assert.rejects(settle({ rpcUrl: rec.url, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle: b }), `settle with ${form}`);
+      await assert.rejects(requireLocalStages(manifest, b), `Stages 1 and 2 with ${form}`);
+      refused += 1;
+    }
+  } finally {
+    await rec.close();
+  }
+  assert.equal(refused, 6);
+  assert.deepEqual(rec.requests, [], 'a request reached the RPC endpoint');
+  const upper = structuredClone(bundle);
+  upper.domain.verifyingContract = `0x${valid.slice(2).toUpperCase()}` as Hex;
+  assert.deepEqual(bundleDomain(upper), bundleDomain(bundle));
+  await requireLocalStages(manifest, upper);
+});
+
+// The audit's Minor 3: preSettleChecks passes the vault ABI through vaultInterface before Stages 1
+// and 2 and their early return, so an ABI with a null entry or without settleOrder is refused as
+// InvalidArtifact even when the stages fail and nothing would be encoded.
+test('preSettleChecks refuses a vault ABI with a null entry or without settleOrder as InvalidArtifact, before the Stage 1 and 2 early return', async () => {
+  setQuotePolicy(w.providerDb.alpha, policy('3000000', ALLOWED));
+  setQuotePolicy(w.providerDb.beta, policy('4000000', ALLOWED));
+  const { orderId, bundle } = await buy();
+  const invoice = parseInvoice(scenarioInvoice);
+  const otherBank = { ...manifest, bankAuthority: localDevAccount(31337).address };
+  const failingStages = await preSettleChecks({ manifest: otherBank, bundle, createdOrderId: orderId, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi, calldataNeedles: [] });
+  assert.equal(failingStages.checks.stage1 && failingStages.checks.stage2, false, 'starting state: Stages 1 and 2 do not both pass for another bank authority');
+  const abis: [string, unknown][] = [
+    ['a null entry', [...(JSON.parse(JSON.stringify(vaultAbi)) as unknown[]), null]],
+    ['no settleOrder', (JSON.parse(JSON.stringify(vaultAbi)) as { name?: string }[]).filter((x) => x.name !== 'settleOrder')],
+  ];
+  for (const [what, abi] of abis) {
+    for (const [stages, m] of [['passing', manifest], ['failing', otherBank]] as const) {
       await assert.rejects(
-        settle({ rpcUrl, manifest, vaultAbi, relayerKey: localDevKey(31337), bundle, [name]: value } as never),
-        (err: unknown) => err instanceof InvalidSettleInput && err.message === `settle: ${name} is not a function`,
-        `${name} as ${typeof value}`,
+        preSettleChecks({ manifest: m, bundle, createdOrderId: orderId, expect: { winner: 'alpha', fee: 3_000_000n }, invoice, vaultAbi: abi as typeof vaultAbi, calldataNeedles: [] }),
+        (err: unknown) => err instanceof InvalidArtifact && err.message === 'SettlementVault: the artifact ABI differs from the pinned ABI',
+        `${what} with Stages 1 and 2 ${stages}`,
       );
     }
   }
-  assert.equal(await pub.getTransactionCount({ address: relayer, blockTag: 'pending' }), before, 'a transaction was sent');
 });
 
 test('the post-settle checks run verifyctl Stage 3 on the settlement: all pass for the manifest deployed, and only stage3 fails for a manifest naming other token decimals, which no other host check reads', async () => {
