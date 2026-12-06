@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TESTED_SHA: f997983d13378d882cac385a02d61afadc936ed1
+  TESTED_SHA: e8393d6220da0ce603f8c63fbb89d995ea9bdd81
   SHARDS: "20"
   # apply-breaks.ts reads vitest's summary line, which vitest colours on a runner unless this is set.
   NO_COLOR: "1"
@@ -22,6 +22,52 @@ defaults:
     shell: bash
 
 jobs:
+  web:
+    name: web (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [unit and import-evidence, webkit, chromium, firefox]
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TESTED_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The checkout is the named commit
+        run: test "$(git rev-parse HEAD)" = "$TESTED_SHA" && git log -1 --format='%H %s'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: apps/web/package.json
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.7.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the browser
+        if: matrix.name != 'unit and import-evidence'
+        run: pnpm exec playwright install --with-deps ${{ matrix.name }}
+      - run: pnpm build
+      - name: Unit tests
+        if: matrix.name == 'unit and import-evidence'
+        run: pnpm test:unit
+      - name: Import-evidence tests
+        if: ${{ !cancelled() && matrix.name == 'unit and import-evidence' }}
+        run: node --test test/import-evidence.test.mjs
+      - name: Playwright
+        if: matrix.name != 'unit and import-evidence'
+        run: pnpm exec playwright test --project=${{ matrix.name }} --reporter=list
+
   suites:
     name: suite (${{ matrix.name }})
     runs-on: ubuntu-24.04
