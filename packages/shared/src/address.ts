@@ -23,3 +23,13 @@ export function sameAddress(a: unknown, b: unknown): boolean {
     return false
   }
 }
+
+/**
+ * Reads an address from a 32-byte ABI word: 0x and 64 hex digits whose first 24 are zero, the last 20
+ * bytes then read by strictAddress. An ABI decoder drops the upper 12 bytes, so a malformed word would
+ * pass it. Anything else throws an Error with `message`, which never quotes the word.
+ */
+export function strictAddressWord(word: unknown, message: string): Address {
+  if (typeof word !== 'string' || !/^0x0{24}[0-9a-fA-F]{40}$/.test(word)) throw new Error(message)
+  return strictAddress(`0x${word.slice(26)}`, message)
+}
