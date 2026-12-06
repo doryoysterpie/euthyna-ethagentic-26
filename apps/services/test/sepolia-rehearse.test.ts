@@ -35,7 +35,7 @@ test('fork mode without FORK_RPC_URL: exit 1, nothing run, the output directory 
   const out = outDir();
   const r = rehearse(['--out', out], {});
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /FORK_RPC_URL required in fork mode; nothing was run/);
+  assert.ok(r.stderr.includes('FORK_RPC_URL required in fork mode; nothing was run'), 'missing fork refusal');
   assert.deepEqual(readdirSync(out), ['kept.txt']);
 });
 
@@ -44,7 +44,7 @@ test('live mode with a malformed key: exit 1, the key not repeated, the output d
   const bad = `0x${'7'.repeat(63)}`;
   const r = rehearse(['--live', '--out', out], { SEPOLIA_RPC_URL: 'http://127.0.0.1:9', DEPLOYER_PRIVATE_KEY: bad, RELAYER_PRIVATE_KEY: generatePrivateKey() });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /DEPLOYER_PRIVATE_KEY must be 0x and 64 hexadecimal digits; nothing was run/);
+  assert.ok(r.stderr.includes('DEPLOYER_PRIVATE_KEY must be 0x and 64 hexadecimal digits; nothing was run'), 'missing malformed key refusal');
   assert.ok(!(r.stdout + r.stderr).includes(bad.slice(2)), 'the key was repeated');
   assert.deepEqual(readdirSync(out), ['kept.txt']);
 });

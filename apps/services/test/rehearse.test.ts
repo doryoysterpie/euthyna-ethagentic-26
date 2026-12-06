@@ -21,9 +21,9 @@ test('redact removes every configured URL and key, bare or 0x-prefixed and in an
     'second endpoint 0011223344556677',
   ].join('\n');
   const out = redact(text, secrets);
-  for (const s of [URL_, KEY.slice(2).toLowerCase(), 'other.example.invalid', '0011223344556677']) assert.ok(!out.toLowerCase().includes(s.toLowerCase()), `${s} survived`);
-  assert.match(out, /<url>/);
-  assert.match(out, /<redacted>/);
+  for (const s of [URL_, KEY.slice(2).toLowerCase(), 'other.example.invalid', '0011223344556677']) assert.ok(!out.toLowerCase().includes(s.toLowerCase()), 'secret survived redaction (length ' + s.length + ')');
+  assert.ok(out.includes('<url>'), 'URL replacement missing');
+  assert.ok(out.includes('<redacted>'), 'secret replacement missing');
 });
 
 test('redact leaves a transaction hash and plain text as they are', () => {
