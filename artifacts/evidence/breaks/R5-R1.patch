@@ -1,8 +1,8 @@
 diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
-index 5aecec9..826d205 100644
+index 57a7761..fd6d60c 100644
 --- a/apps/services/scripts/run-order.ts
 +++ b/apps/services/scripts/run-order.ts
-@@ -279,7 +279,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
+@@ -281,7 +281,7 @@ async function afterStaging(manifest: Manifest, vaultAbi: Abi, invoiceText: stri
  
    // The relayer settles and reads back; the read-back is bound to the signed records.
    const settlement = await at('settle', () =>

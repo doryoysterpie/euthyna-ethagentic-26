@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 8a4627f..0e034c6 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -137,7 +137,7 @@ export function abiFunction(abi: Abi, contract: string, signature: string, uintO
+   const matches = abi.filter((i): i is AbiFunction => {
+     if (i.type !== 'function') return false;
+     try {
+-      return toFunctionSignature(i) === signature;
++      return i.name === signature.slice(0, signature.indexOf('('));
+     } catch {
+       return false;
+     }

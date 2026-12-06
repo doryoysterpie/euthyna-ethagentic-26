@@ -1,8 +1,8 @@
 diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
-index f68fe70..afcd6f1 100644
+index 36a97eb..d19290a 100644
 --- a/docker/check-isolation.sh
 +++ b/docker/check-isolation.sh
-@@ -140,8 +140,7 @@ for (const [path, bodies, pkg] of out) {
+@@ -136,8 +136,7 @@ for (const [path, bodies, pkg] of out) {
  }'
  # The scan runs on the image the running vault-release container was created from, read from that
  # container, not on whatever image the service's tag names now.

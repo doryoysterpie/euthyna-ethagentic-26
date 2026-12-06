@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 559e3d1..24e6b7a 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -251,7 +251,7 @@ export async function settle(args: {
+   const { rpcUrl, manifest, relayerKey, bundle } = args;
+   // Every vault entry this run uses, the getters read after the broadcast included, is resolved
+   // before anything is signed.
+-  const vaultAbi = vaultInterface(args.vaultAbi);
++  const vaultAbi = args.vaultAbi;
+   const account = privateKeyToAccount(relayerKey);
+   const signDigest = args.signDigest ?? keySigner(relayerKey);
+   await requireLocalStages(manifest, bundle);

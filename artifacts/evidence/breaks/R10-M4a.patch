@@ -1,0 +1,12 @@
+diff --git a/apps/services/src/chain/manifest.ts b/apps/services/src/chain/manifest.ts
+index 6f95f81..4c5b266 100644
+--- a/apps/services/src/chain/manifest.ts
++++ b/apps/services/src/chain/manifest.ts
+@@ -44,7 +44,6 @@ export function pinsOf(pinned: { providers: Readonly<Record<ProviderName, { sign
+  * deploy-local's read-back) comes through here.
+  */
+ export function parseManifest(raw: unknown): Manifest {
+-  if (typeof raw === 'string') parseStrictJson(raw);
+   return verifierManifest(raw);
+ }
+ 

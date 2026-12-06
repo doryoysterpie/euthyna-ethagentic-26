@@ -1,16 +1,24 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a2adfdb..937865c 100644
+index 8a4627f..528e7dd 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -150,7 +150,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+@@ -164,7 +164,6 @@ function deploymentFunctions(a: DeployArtifacts) {
+   checkConstructor(a.usdc.abi, 'MockUSDC', []);
+   checkConstructor(a.vault.abi, 'SettlementVault', ['address', 'address', 'address']);
+   return {
+-    mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
+     balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
+     decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
+   };
+@@ -192,7 +191,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
      vaultDeploy: at('SettlementVault', 'its constructor', () =>
        encodeDeployData({ abi: a.vault.abi, bytecode: a.vault.bytecode, args: [roles.bankAuthority, roles.releaseAuthority, usdcAddress] }),
      ),
--    mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
-     balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
-     decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+-    mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
+     balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
+     decimals: encodeFunctionData({ abi: fns.decimals }),
    };
-@@ -205,7 +204,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -252,7 +250,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    await checkDeployedCode(pub, usdcAddress, 'MockUSDC', artifacts.usdc);
    await deployed(tx.vaultDeploy, nonce + 1, vaultAddress);
    await checkDeployedCode(pub, vaultAddress, 'SettlementVault', artifacts.vault);

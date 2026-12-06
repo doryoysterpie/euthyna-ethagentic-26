@@ -1,0 +1,13 @@
+diff --git a/apps/services/scripts/run-order.ts b/apps/services/scripts/run-order.ts
+index 57a7761..b269768 100644
+--- a/apps/services/scripts/run-order.ts
++++ b/apps/services/scripts/run-order.ts
+@@ -217,7 +217,7 @@ async function main(): Promise<number> {
+   const manifest: Manifest = await at('manifest', () => loadManifest(join(values.deployment!, 'manifest.json')));
+   // Every vault entry the run uses, the getters read back after the broadcast included, is resolved
+   // by its full signature here, before any container command or chain request (vaultInterface).
+-  const vaultAbi: Abi = await at('contracts', () => vaultInterface(loadArtifact(values['contracts-out'], 'SettlementVault').abi));
++  const vaultAbi: Abi = await at('contracts', () => loadArtifact(values['contracts-out'], 'SettlementVault').abi);
+   const { text: invoiceText, invoice } = await at('invoice', () => readInvoice(values.invoice));
+   const key = await at('relayer key', () => relayerKey(manifest.chainId));
+   let stage: Stage = await at('output directory', () => stageRun(resolve(values.out)));

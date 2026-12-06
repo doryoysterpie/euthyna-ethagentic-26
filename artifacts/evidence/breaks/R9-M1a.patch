@@ -1,25 +1,31 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a2adfdb..938879b 100644
+index 8a4627f..997ffeb 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -142,7 +142,7 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
-       throw new InvalidArtifact(`${name}: the ABI cannot encode ${entry}`);
-     }
-   };
--  for (const fn of ['balanceOf', 'decimals']) {
-+  for (const fn of ['balanceOf']) {
-     if (!singleUintOutput(a.usdc.abi, fn)) throw new InvalidArtifact(`MockUSDC: the ABI cannot encode ${fn}`);
-   }
+@@ -166,7 +166,6 @@ function deploymentFunctions(a: DeployArtifacts) {
    return {
-@@ -152,7 +152,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
-     ),
-     mint: at('MockUSDC', 'mint', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'mint', args: [vaultAddress, MINT] })),
-     balanceOf: at('MockUSDC', 'balanceOf', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'balanceOf', args: [vaultAddress] })),
--    decimals: at('MockUSDC', 'decimals', () => encodeFunctionData({ abi: a.usdc.abi, functionName: 'decimals' })),
+     mint: abiFunction(a.usdc.abi, 'MockUSDC', 'mint(address,uint256)'),
+     balanceOf: abiFunction(a.usdc.abi, 'MockUSDC', 'balanceOf(address)', true),
+-    decimals: abiFunction(a.usdc.abi, 'MockUSDC', 'decimals()', true),
    };
  }
  
-@@ -213,7 +212,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -194,7 +193,6 @@ function encodeDeployment(a: DeployArtifacts, roles: LocalDeployRoles, usdcAddre
+     ),
+     mint: encodeFunctionData({ abi: fns.mint, args: [vaultAddress, MINT] }),
+     balanceOf: encodeFunctionData({ abi: fns.balanceOf, args: [vaultAddress] }),
+-    decimals: encodeFunctionData({ abi: fns.decimals }),
+   };
+ }
+ 
+@@ -256,13 +254,13 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+   const read = async (data: Hex, functionName: 'balanceOf' | 'decimals'): Promise<bigint> => {
+     const { data: out } = await pub.call({ to: usdcAddress, data });
+     if (out === undefined) throw new Error(`${functionName} returned nothing`);
+-    const value: unknown = decodeFunctionResult({ abi: tx.fns[functionName], data: out });
++    const value: unknown = decodeFunctionResult({ abi: (tx.fns as Record<string, unknown>)[functionName] ?? artifacts.usdc.abi, functionName, data: out } as never);
+     if (typeof value !== 'bigint' && typeof value !== 'number') throw new Error(`${functionName} returned no integer`);
+     return BigInt(value);
    };
    const balance = await read(tx.balanceOf, 'balanceOf');
    if (balance !== MINT) throw new Error(`vault balance ${balance}, expected 1000000000`);

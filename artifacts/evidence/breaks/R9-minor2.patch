@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 736852d..972d72f 100644
+index 559e3d1..ba61c76 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -231,7 +231,7 @@ export async function settle(args: {
+@@ -274,7 +274,7 @@ export async function settle(args: {
    // check and eth_sendRawTransaction, the only call that sends, run as one synchronous step.
    const timeoutMs = args.chainTime?.timeoutMs ?? 60_000;
    const deadlineStart = monotonicMs();

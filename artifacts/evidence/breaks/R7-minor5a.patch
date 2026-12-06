@@ -1,8 +1,8 @@
 diff --git a/docker/check-isolation.sh b/docker/check-isolation.sh
-index f68fe70..b569b20 100644
+index 36a97eb..f33a1cc 100644
 --- a/docker/check-isolation.sh
 +++ b/docker/check-isolation.sh
-@@ -77,7 +77,7 @@ expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
+@@ -78,7 +78,7 @@ expect_keys provider-beta "PROVIDER_SIGNER_PRIVATE_KEY"
  # The container's own node reads its environment; the check passes only when that command exits 0
  # and prints UNSET. Its answer is never printed.
  for svc in vault-release buyer-agent provider-alpha provider-beta; do
