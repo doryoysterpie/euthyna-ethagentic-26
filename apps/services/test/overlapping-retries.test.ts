@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
+import { signedToWire } from '../src/records/wire.ts';
 import { checkCount } from '../src/provider/store.ts';
 import { readReservation } from '../src/vault/reservations.ts';
 import { seedRoutes } from '../src/vault/routes.ts';
@@ -100,7 +101,7 @@ async function firstAttempt(o: Awaited<ReturnType<typeof betaOrder>>, mode: 'dro
   assert.equal(snapshot().betaDeliveries - before.betaDeliveries, mode === 'drop' ? 1 : 0);
   const row = readReservation(w.vaultDb, o.orderId);
   assert.equal(row?.state, 'RESERVED');
-  assert.ok(row?.receiptJson === null, 'reservation has a receipt');
+  assert.ok(row?.receipt === null, 'reservation has a receipt');
 }
 
 const allSame = (rs: { status: number; text: string }[], status: number) => {
@@ -118,7 +119,9 @@ test('retry RESERVED, beta holds no record, mandate live: 20 overlapping retries
   assert.equal(after.deliver - before.deliver, 1, '/deliver sends');
   assert.equal(after.betaDeliveries - before.betaDeliveries, 1);
   assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'DELIVERED');
-  assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === JSON.stringify(JSON.parse(rs[0]!.text).receipt), 'receipt bytes differ');
+  const receipt = readReservation(w.vaultDb, o.orderId)?.receipt;
+  assert.ok(receipt, 'delivered row has no receipt');
+  assert.ok(JSON.stringify(signedToWire('ReleaseReceipt', receipt)) === JSON.stringify(JSON.parse(rs[0]!.text).receipt), 'receipt bytes differ');
 });
 
 test('retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping retries are refused MANDATE_EXPIRED and no value is sent', async () => {
@@ -135,7 +138,7 @@ test('retry RESERVED, beta holds no record, after mandate expiry: 20 overlapping
     assert.equal(after.deliver - before.deliver, 0, 'no /deliver after mandate expiry');
     assert.equal(after.betaDeliveries, before.betaDeliveries);
     assert.equal(readReservation(w.vaultDb, o.orderId)?.state, 'RESERVED');
-    assert.ok(readReservation(w.vaultDb, o.orderId)?.receiptJson === null, 'reservation has a receipt');
+    assert.ok(readReservation(w.vaultDb, o.orderId)?.receipt === null, 'reservation has a receipt');
   } finally {
     w.clock.advance(-advance);
   }
