@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
+index 7e4928b..ed0ab84 100644
+--- a/apps/services/src/vault/reservations.ts
++++ b/apps/services/src/vault/reservations.ts
+@@ -89,7 +89,7 @@ function toRow(raw: RawRow): ReservationRow {
+     orderId: raw.order_id as Hex,
+     acceptanceHash: raw.acceptance_hash as Hex,
+     releaseRequestHash: raw.release_request_hash as Hex,
+-    providerSigner: storedAddress(raw.provider_signer),
++    providerSigner: raw.provider_signer as Hex,
+     deliveryId: raw.delivery_id as Hex,
+     names: storedNames(raw.names_json),
+     agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
+index 3434125..36f791f 100644
+--- a/apps/services/src/chain/contracts.ts
++++ b/apps/services/src/chain/contracts.ts
+@@ -87,7 +87,7 @@ export async function checkDeployedCode(
+   name: string,
+   artifact: Artifact,
+ ): Promise<void> {
+-  const at = strictAddress(address, `${name}: the deployed address is not an address`);
++  const at = address;
+   const code = await pub.getCode({ address: at });
+   if (code === undefined || code === '0x') throw new DeployedCodeMismatch(`${name}: no runtime code at the deployed address`);
+   if (artifact.deployedBytecode === '0x' || masked(code, artifact.immutableRanges) !== masked(artifact.deployedBytecode, artifact.immutableRanges)) {

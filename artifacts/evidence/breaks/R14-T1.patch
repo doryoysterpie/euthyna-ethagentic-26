@@ -1,0 +1,20 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 129bfa2..ba2df89 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -275,7 +275,6 @@ export async function settle(args: {
+   const vaultAbi = vaultInterface(args.vaultAbi);
+   const account = privateKeyToAccount(relayerKey);
+   const signDigest = args.signDigest ?? keySigner(relayerKey);
+-  await requireLocalStages(manifest, bundle);
+   const expected = domainOf(manifest);
+   const domain = bundleDomain(bundle);
+   if (domain.chainId !== expected.chainId || !isAddressEqual(domain.verifyingContract, expected.verifyingContract)) {
+@@ -283,6 +282,7 @@ export async function settle(args: {
+   }
+   const pub = createPublicClient({ transport: http(rpcUrl) });
+   const chainId = await pub.getChainId();
++  await requireLocalStages(manifest, bundle);
+   if (chainId !== manifest.chainId) throw new Error(`RPC is on chain ${chainId}, the manifest names ${manifest.chainId}`);
+   const chain = chainFor(chainId, rpcUrl);
+   const env = envelopeOf(bundle);

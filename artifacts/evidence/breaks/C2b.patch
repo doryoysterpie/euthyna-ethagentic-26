@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index f9a0db3..7605eb2 100644
+index e3a9c01..158d00d 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
-@@ -115,7 +115,7 @@ function publish(
+@@ -118,7 +118,7 @@ function publish(
      try {
        (hooks.syncDir ?? syncDir)(s.staging);
      } catch {

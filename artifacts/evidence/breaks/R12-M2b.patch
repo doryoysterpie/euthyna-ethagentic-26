@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
-index 763dfeb..5800101 100644
+index 6a41700..0e45b29 100644
 --- a/packages/verifier/src/input.ts
 +++ b/packages/verifier/src/input.ts
 @@ -1,4 +1,4 @@
@@ -8,7 +8,7 @@ index 763dfeb..5800101 100644
  import { invoiceFields, recordTypes, strictAddress, withinUint, type AuditBundle, type BoundedUint, type FieldName, type RecordDomain, type RecordMessage } from '../.build/shared/index.js'
  import { parseIntegerJson } from './json.js'
  
-@@ -74,19 +74,23 @@ function names(value: unknown, path: string): FieldName[] {
+@@ -75,19 +75,23 @@ function names(value: unknown, path: string): FieldName[] {
    if (!Array.isArray(value) || !value.every(name => invoiceFields.includes(name))) throw Error(path + ': invalid field names')
    return value
  }

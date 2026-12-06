@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 0a4a85b..b561f1d 100644
+index 129bfa2..84091fc 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -70,7 +70,7 @@ export class LocalChecksFailed extends Error {}

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a903715..1c5e4e7 100644
+index 3434125..dc155d2 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -233,12 +233,12 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -236,12 +236,12 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    roles = valid.roles;
    // Both artifacts are loaded and compared with the pinned ABIs before the chain is read, so an ABI
    // difference makes no RPC request at all.

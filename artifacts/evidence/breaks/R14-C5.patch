@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/release-checks.ts b/apps/services/src/vault/release-checks.ts
+index 9535c8a..c2e86ef 100644
+--- a/apps/services/src/vault/release-checks.ts
++++ b/apps/services/src/vault/release-checks.ts
+@@ -83,7 +83,7 @@ export function parseReleaseBody(raw: unknown): ReleaseBody {
+ /** The signers in checksummed form, sorted and joined; undefined when the one strict reader refuses any. */
+ function signerSet(signers: readonly unknown[]): string | undefined {
+   try {
+-    return signers.map((s) => strictAddress(s, 'signer')).sort().join();
++    return signers.map((s) => String(s).toLowerCase()).sort().join();
+   } catch {
+     return undefined;
+   }

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index c988ed4..2afea15 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -289,7 +289,7 @@ export function checkResult(domain: RecordDomain, pinned: Pinned, c: ReleaseCont
+   check(m.checkCompleted, 'CHECK_INCOMPLETE', 'result.checkCompleted');
+   check(m.invoicedFee === c.acceptance.message.agreedFee, 'FEE_MISMATCH', 'result.invoicedFee');
+   check(m.invoicedFee <= c.mandate.message.maxFee, 'FEE_ABOVE_CAP', 'result.invoicedFee');
+-  check(sameAddress(m.payoutRecipient, pinned.providers[c.winner].payout), 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
++  check(m.payoutRecipient === pinned.providers[c.winner].payout, 'RECIPIENT_MISMATCH', 'result.payoutRecipient');
+   times({ releasedAt: released.receipt.message.releasedAt, completedAt: m.completedAt });
+   // SettlementVault settles only in a block with completedAt <= block.timestamp <= the mandate's
+   // expiry, so a result completed after the expiry can never be settled.

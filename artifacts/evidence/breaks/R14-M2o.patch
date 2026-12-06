@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/status.ts b/apps/services/src/vault/status.ts
+index 7633751..05079e0 100644
+--- a/apps/services/src/vault/status.ts
++++ b/apps/services/src/vault/status.ts
+@@ -50,7 +50,7 @@ export function handleResult(deps: Pick<ReleaseDeps, 'db' | 'clock' | 'domain'>,
+   // A reservation carried over from a store written before schema versions has no recorded fee.
+   if (row.agreedFee === null) return json(409, { code: 'AGREED_FEE_UNKNOWN' });
+   if (r.invoicedFee !== row.agreedFee) return json(403, { code: 'FEE_MISMATCH' });
+-  if (!sameAddress(lookupRoute(deps.db, row.providerSigner)?.payoutAddress, r.payoutRecipient)) {
++  if (lookupRoute(deps.db, row.providerSigner)?.payoutAddress !== r.payoutRecipient.toLowerCase()) {
+     return json(403, { code: 'RECIPIENT_MISMATCH' });
+   }
+   if (r.completedAt < receipt.message.releasedAt) return json(403, { code: 'TIMESTAMP_ORDER' });

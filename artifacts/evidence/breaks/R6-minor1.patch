@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index f9a0db3..19a7de1 100644
+index e3a9c01..61b6e48 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
-@@ -143,7 +143,7 @@ function publish(
+@@ -146,7 +146,7 @@ function publish(
    } catch (err) {
      for (const name of created) {
        try {

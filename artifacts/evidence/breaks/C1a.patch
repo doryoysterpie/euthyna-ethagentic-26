@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index f9a0db3..f6f9162 100644
+index e3a9c01..feb3d87 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
-@@ -51,9 +51,9 @@ function writeWhole(path: string, text: string, opened: () => void): void {
+@@ -54,9 +54,9 @@ function writeWhole(path: string, text: string, opened: () => void): void {
      const bytes = Buffer.from(text, 'utf8');
      let done = 0;
      while (done < bytes.length) {

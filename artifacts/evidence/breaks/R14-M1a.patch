@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
+index e3a9c01..0609775 100644
+--- a/apps/services/src/chain/outputs.ts
++++ b/apps/services/src/chain/outputs.ts
+@@ -164,7 +164,7 @@ function publish(
+  */
+ export function deploymentName(deployment: { chainId: unknown; settlementVault: unknown }): string {
+   const chainId = smallUint(deployment.chainId, 'chainId', 'deploymentName: chainId');
+-  const vault = strictAddress(deployment.settlementVault, 'deploymentName: the vault is not an address');
++  const vault = String(deployment.settlementVault);
+   return `${chainId}-${vault.toLowerCase()}`;
+ }
+ 

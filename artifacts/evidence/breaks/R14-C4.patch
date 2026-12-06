@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/release-checks.ts b/apps/services/src/vault/release-checks.ts
+index 9535c8a..a77de33 100644
+--- a/apps/services/src/vault/release-checks.ts
++++ b/apps/services/src/vault/release-checks.ts
+@@ -125,7 +125,7 @@ export function checkRelease(ctx: CheckContext, raw: unknown): CheckedRelease |
+   const quoteSigners = signerSet(body.quotes.map((q) => q.message.providerSigner));
+   const quoteHashes = body.quotes.map((q) => digestOf(domain, 'QuoteEnvelope', q.message));
+   if (
+-    !sameAddress(mandate.buyerAgent, ctx.pinned.buyerAgent) ||
++    mandate.buyerAgent.toLowerCase() !== ctx.pinned.buyerAgent.toLowerCase() ||
+     winning === undefined ||
+     quoteSigners === undefined ||
+     quoteSigners !== pinnedSigners ||

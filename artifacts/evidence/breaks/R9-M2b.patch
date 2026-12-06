@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/vault/reservations.ts b/apps/services/src/vault/reservations.ts
-index 88950a2..009a5ff 100644
+index 7e4928b..1c98355 100644
 --- a/apps/services/src/vault/reservations.ts
 +++ b/apps/services/src/vault/reservations.ts
-@@ -85,7 +85,7 @@ function toRow(raw: RawRow): ReservationRow {
+@@ -95,7 +95,7 @@ function toRow(raw: RawRow): ReservationRow {
      agreedFee: raw.agreed_fee === null ? null : BigInt(raw.agreed_fee),
      authorizedAt: raw.authorized_at,
      state: delivered ? 'DELIVERED' : 'RESERVED',

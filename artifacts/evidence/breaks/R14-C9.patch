@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index c988ed4..f47d98b 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -206,7 +206,7 @@ export function releaseContext(domain: RecordDomain, pinned: Pinned, winner: 'al
+   check(a.consideredQuotesRoot === consideredQuotesRoot(digests), 'LINK_MISMATCH', 'acceptance.consideredQuotesRoot');
+   check(a.agreedFee === q.fee, 'FEE_MISMATCH', 'acceptance.agreedFee');
+   check(a.agreedFee <= mandate.message.maxFee, 'FEE_ABOVE_CAP', 'acceptance.agreedFee');
+-  check(sameAddress(a.payoutRecipient, q.payoutRecipient) && sameAddress(a.payoutRecipient, pinned.providers[winner].payout), 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
++  check(sameAddress(a.payoutRecipient, q.payoutRecipient) && a.payoutRecipient === pinned.providers[winner].payout, 'RECIPIENT_MISMATCH', 'acceptance.payoutRecipient');
+   check(rq.acceptanceHash === digestOf(domain, 'OrderAcceptance', a), 'LINK_MISMATCH', 'releaseRequest.acceptanceHash');
+   check(rq.requestedFieldsCommit === q.requiredFieldsCommit, 'LINK_MISMATCH', 'releaseRequest.requestedFieldsCommit');
+   times({ issuedAt: mandate.message.issuedAt, quotedAt: q.quotedAt, acceptedAt: a.acceptedAt, requestedAt: rq.requestedAt, quoteExpiry: q.quoteExpiry, expiry: mandate.message.expiry });

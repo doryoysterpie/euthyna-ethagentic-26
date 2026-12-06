@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
+index 129bfa2..277566d 100644
+--- a/apps/services/src/chain/settle.ts
++++ b/apps/services/src/chain/settle.ts
+@@ -430,7 +430,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
+     anchoredEqualsRecomputed: facts.anchoredEvidence === facts.recomputedEvidence,
+     eventEqualsRecomputed: facts.event.evidenceBundleHash === facts.recomputedEvidence,
+     eventOrder: facts.event.orderId.toLowerCase() === e.orderId.toLowerCase(),
+-    eventPayout: sameAddress(facts.event.payoutRecipient, e.payout),
++    eventPayout: isAddressEqual(facts.event.payoutRecipient, e.payout),
+     eventFee: facts.event.agreedFee === e.fee,
+     transferFromVault: sameAddress(facts.transfer.from, m.settlementVault),
+     transferToPayout: sameAddress(facts.transfer.to, e.payout),

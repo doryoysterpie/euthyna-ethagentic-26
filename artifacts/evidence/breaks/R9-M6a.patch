@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
-index 763dfeb..9b1f268 100644
+index 6a41700..d74ce45 100644
 --- a/packages/verifier/src/input.ts
 +++ b/packages/verifier/src/input.ts
 @@ -60,7 +60,7 @@ function integer(value: unknown, path: string): bigint {
@@ -10,4 +10,4 @@ index 763dfeb..9b1f268 100644
 +  if (n < 0n || n >= 1n << (type === 'uint8' ? 8n : type === 'uint64' ? 64n : 256n)) throw Error(path + ': integer out of range')
    return n
  }
- function smallUint(value: unknown, type: 'uint8' | 'chainId', path: string): number {
+ /** A uint8, or a chain ID (0 to 2^53 - 1), as a number. The services' deploy outputs call this for the chain ID. */

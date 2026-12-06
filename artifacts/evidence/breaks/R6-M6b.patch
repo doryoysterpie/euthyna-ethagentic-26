@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index f9a0db3..fb410a5 100644
+index e3a9c01..9a5df73 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
-@@ -239,7 +239,6 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) =>
+@@ -265,7 +265,6 @@ export function checkDeploymentDir(dir: string, readManifest: (text: string) =>
    } catch {
      throw new Error('manifest.json in the deployment directory is not a valid manifest');
    }

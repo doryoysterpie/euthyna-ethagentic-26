@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
+index 5009a72..d911f02 100644
+--- a/apps/services/src/provider/service.ts
++++ b/apps/services/src/provider/service.ts
+@@ -153,7 +153,7 @@ export function handleDeliver(deps: ProviderServiceDeps, raw: unknown): HttpResu
+   }
+   const { domain } = deps;
+   const mandate = parsed.mandate.message;
+-  if (!sameAddress(mandate.buyerAgent, deps.pinned.buyerAgent)) return json(403, { code: 'BINDING_MISMATCH' });
++  if (mandate.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
+   const acceptance = parsed.acceptance.message;
+   const request = parsed.releaseRequest.message;
+ 

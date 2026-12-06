@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/local.ts b/packages/verifier/src/local.ts
+index b80b106..060e0a4 100644
+--- a/packages/verifier/src/local.ts
++++ b/packages/verifier/src/local.ts
+@@ -8,7 +8,7 @@ import { checked, type Code, type Failure } from './report.js'
+  * value; a value already parsed reads the same), and what follows from them.
+  */
+ export function orderContext(manifest: unknown, bundle: unknown) {
+-  const m = parseManifest(manifest), b = parseBundle(bundle)
++  const m = manifest as ReturnType<typeof parseManifest>, b = parseBundle(bundle)
+   const r = b.records
+   const digests = Object.fromEntries(recordKeys.map(k =>
+     [k, hashRecord(b.domain, types[k], r[k].message)])) as Record<RecordKey, Hex>

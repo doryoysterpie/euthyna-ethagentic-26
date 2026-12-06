@@ -1,5 +1,5 @@
 diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
-index 582662b..f8745b5 100644
+index 7529ab0..5659764 100644
 --- a/packages/shared/src/address.ts
 +++ b/packages/shared/src/address.ts
 @@ -9,7 +9,7 @@ import { getAddress, isAddress, type Address } from 'viem'

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/provider/service.ts b/apps/services/src/provider/service.ts
+index 5009a72..0ff46de 100644
+--- a/apps/services/src/provider/service.ts
++++ b/apps/services/src/provider/service.ts
+@@ -96,7 +96,7 @@ export function handleQuote(deps: ProviderServiceDeps, raw: unknown): HttpResult
+     return json(400, { code: 'MALFORMED_REQUEST' });
+   }
+   if (!signedBy(deps.domain, 'Mandate', mandate, deps.pinned.bankAuthority)) return json(401, { code: 'BAD_SIGNATURE' });
+-  if (!sameAddress(mandate.message.buyerAgent, deps.pinned.buyerAgent)) return json(403, { code: 'BINDING_MISMATCH' });
++  if (mandate.message.buyerAgent.toLowerCase() !== deps.pinned.buyerAgent.toLowerCase()) return json(403, { code: 'BINDING_MISMATCH' });
+   const stored = readQuotePolicy<unknown>(deps.db);
+   if (stored === undefined) return json(503, { code: 'NO_QUOTE_POLICY' });
+   let now: bigint;

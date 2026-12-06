@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
+index 5268f05..5d127b3 100644
+--- a/apps/services/src/vault/routes.ts
++++ b/apps/services/src/vault/routes.ts
+@@ -16,7 +16,7 @@ export interface Route {
+  * The table's key for an address: the address read by the one strict reader (a bad mixed-case checksum,
+  * zero and anything that is not an address are refused), written in lower case as the table holds it.
+  */
+-const key = (address: unknown, where: string): string => strictAddress(address, `${where}: not an address`).toLowerCase();
++const key = (address: unknown, where: string): string => String(address).toLowerCase();
+ /** The key, or undefined when the strict reader refuses the value. */
+ function keyOrNone(address: unknown, where: string): string | undefined {
+   try {

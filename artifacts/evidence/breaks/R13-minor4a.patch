@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 0a4a85b..c75332b 100644
+index 129bfa2..4c5c5f2 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -241,9 +241,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re

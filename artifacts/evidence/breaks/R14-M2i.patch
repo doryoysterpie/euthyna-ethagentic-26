@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
+index a0196dc..6e187f6 100644
+--- a/apps/services/src/records/wire.ts
++++ b/apps/services/src/records/wire.ts
+@@ -168,7 +168,7 @@ export function signRecord<N extends RecordName>(
+  */
+ export function signedBy<N extends RecordName>(domain: RecordDomain, name: N, signed: Signed<N>, expected: string): boolean {
+   try {
+-    const record = parseSigned(name, signedToWire(name, signed));
++    const record = signed;
+     const contract = strictAddress(domain.verifyingContract, 'domain.verifyingContract: not an address');
+     const signer = strictAddress(expected, 'the expected signer is not an address');
+     return recoverSigner(digestOf({ ...domain, verifyingContract: contract }, name, record.message), record.signature) === signer;

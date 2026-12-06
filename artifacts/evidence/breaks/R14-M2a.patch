@@ -1,0 +1,13 @@
+diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
+index 3affced..d646863 100644
+--- a/packages/verifier/src/chain.ts
++++ b/packages/verifier/src/chain.ts
+@@ -154,7 +154,7 @@ export async function chainStage(given: Order, input: ChainInput): Promise<Chain
+   if (input.mode === 'offline') return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'offline' } }
+   if (input.mode === 'cache') {
+     try {
+-      const cache = cacheAddresses(typeof input.cache === 'string' ? parseIntegerJson(input.cache) as ReceiptCache : input.cache)
++      const cache = (typeof input.cache === 'string' ? parseIntegerJson(input.cache) as ReceiptCache : input.cache)
+       return inspect(cache, order, input.tx, true)
+     }
+     catch { return { stage: { status: 'UNCONFIRMED', failures: [], reason: 'Invalid receipt cache' } } }

@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index c988ed4..6f27bae 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -126,7 +126,7 @@ export function checkQuote(domain: RecordDomain, pinned: Pinned, name: 'alpha' |
+   const quoteFieldsSalt = salt(opening.quoteFieldsSalt, `${name}.quoteFieldsSalt`);
+   const q = quote.message;
+   check(signedBy(domain, 'QuoteEnvelope', quote, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', name);
+-  check(sameAddress(q.providerSigner, pinned.providers[name].signer), 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
++  check(q.providerSigner === pinned.providers[name].signer, 'UNTRUSTED_AUTHORITY', `${name}.providerSigner`);
+   checkStorableTime(q.quotedAt, `${name}.quotedAt`);
+   checkStorableTime(q.quoteExpiry, `${name}.quoteExpiry`);
+   check(q.orderId === m.mandate.message.orderId, 'LINK_MISMATCH', `${name}.orderId`);

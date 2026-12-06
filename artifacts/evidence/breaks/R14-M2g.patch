@@ -1,0 +1,11 @@
+diff --git a/apps/services/src/vault/routes.ts b/apps/services/src/vault/routes.ts
+index 5268f05..6aea8f5 100644
+--- a/apps/services/src/vault/routes.ts
++++ b/apps/services/src/vault/routes.ts
+@@ -68,5 +68,5 @@ export function lookupRoute(db: DatabaseSync, providerSigner: string): Route | u
+ export function recipientMatches(db: DatabaseSync, providerSigner: string, ...payouts: readonly string[]): boolean {
+   const route = lookupRoute(db, providerSigner);
+   if (route === undefined || payouts.length === 0) return false;
+-  return payouts.every((p) => keyOrNone(p, 'payout address') === route.payoutAddress);
++  return payouts.every((p) => p.toLowerCase() === route.payoutAddress);
+ }

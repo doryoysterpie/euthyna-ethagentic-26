@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/vault/outbound.ts b/apps/services/src/vault/outbound.ts
+index af6a4ab..c1dc922 100644
+--- a/apps/services/src/vault/outbound.ts
++++ b/apps/services/src/vault/outbound.ts
+@@ -191,7 +191,7 @@ export function createOutboundClient(
+           ? db.prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'DISPATCHED'").get()
+           : db
+               .prepare("SELECT COUNT(*) AS n FROM outbound_requests WHERE state = 'DISPATCHED' AND provider_signer = ?")
+-              .get(readSigner(providerSigner).toLowerCase())
++              .get(providerSigner.toLowerCase())
+       ) as { n: number };
+       return Number(row.n);
+     },

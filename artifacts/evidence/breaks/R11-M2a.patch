@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a903715..f97e7eb 100644
+index 3434125..f3f7744 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -229,7 +229,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
+@@ -232,7 +232,7 @@ export async function deployLocal(rpcUrl: string, outDir: string, roles: LocalDe
    // vault would revert on a zero authority only after MockUSDC is deployed, and the manifest would
    // refuse a malformed role only after all three transactions were sent. Each message names the
    // input and never quotes it.

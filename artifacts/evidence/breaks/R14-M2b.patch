@@ -1,0 +1,12 @@
+diff --git a/packages/verifier/src/chain.ts b/packages/verifier/src/chain.ts
+index 3affced..c6d3031 100644
+--- a/packages/verifier/src/chain.ts
++++ b/packages/verifier/src/chain.ts
+@@ -41,7 +41,6 @@ function cacheAddresses(cache: ReceiptCache): ReceiptCache {
+       ...receipt,
+       // A receipt with no recipient (a contract creation) keeps its null: replay reports it as WRONG_VAULT.
+       to: receipt.to === null ? null : at(receipt.to, 'receipt.to'),
+-      from: at(receipt.from, 'receipt.from'),
+       logs: receipt.logs.map((log, i) => ({ ...log, address: at(log.address, `receipt.logs[${i}].address`) })),
+     },
+   }

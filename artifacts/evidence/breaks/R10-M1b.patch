@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a903715..a7f5107 100644
+index 3434125..2f8ca1b 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -142,7 +142,6 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+@@ -145,7 +145,6 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
      } catch {
        throw new InvalidDeployInput(message);
      }
@@ -11,7 +11,7 @@ index a903715..a7f5107 100644
    };
    return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index ad12994..aa86e53 100644
+index e6bffad..b7d765f 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
 @@ -43,7 +43,6 @@ export function loadPinned(path: string): Pinned {
@@ -23,13 +23,14 @@ index ad12994..aa86e53 100644
    };
    const provider = (p: { signer?: unknown; payout?: unknown } | undefined): ProviderIdentity => {
 diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
-index 582662b..8508556 100644
+index 7529ab0..76f8eef 100644
 --- a/packages/shared/src/address.ts
 +++ b/packages/shared/src/address.ts
-@@ -11,6 +11,5 @@ export function strictAddress(value: unknown, message: string): Address {
+@@ -11,7 +11,6 @@ export function strictAddress(value: unknown, message: string): Address {
    const digits = value.slice(2)
    const singleCase = digits === digits.toLowerCase() || digits === digits.toUpperCase()
    if (!singleCase && !isAddress(value, { strict: true })) throw new Error(message)
 -  if (/^0+$/.test(digits)) throw new Error(message)
    return getAddress(`0x${digits.toLowerCase()}`)
  }
+ 

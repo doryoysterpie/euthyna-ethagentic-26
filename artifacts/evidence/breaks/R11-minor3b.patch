@@ -1,9 +1,9 @@
 diff --git a/apps/services/test/deploy-anvil.test.ts b/apps/services/test/deploy-anvil.test.ts
-index b7cd9cd..9ac03d0 100644
+index b1b3b6b..b49e117 100644
 --- a/apps/services/test/deploy-anvil.test.ts
 +++ b/apps/services/test/deploy-anvil.test.ts
 @@ -95,7 +95,6 @@ function deployRun(outRoot: string, contractsOut = OUT, editPins: (pins: Record<
- async function countingRpc(): Promise<{ url: string; count: () => number; close: () => Promise<void> }> {
+ async function countingRpc(rewrite: (method: string, answer: { result?: unknown }) => void = () => undefined): Promise<{ url: string; count: () => number; close: () => Promise<void> }> {
    let n = 0;
    const server = createHttpServer((req, res) => {
 -    n += 1;

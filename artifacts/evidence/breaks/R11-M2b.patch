@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/contracts.ts b/apps/services/src/chain/contracts.ts
-index a903715..922e66c 100644
+index 3434125..02d48f3 100644
 --- a/apps/services/src/chain/contracts.ts
 +++ b/apps/services/src/chain/contracts.ts
-@@ -138,7 +138,7 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
+@@ -141,7 +141,7 @@ export function checkDeployInputs(rpcUrl: unknown, outDir: unknown, roles: unkno
      const message = `deployLocal: ${name} is not a nonzero 20-byte address`;
      let a: Address;
      try {

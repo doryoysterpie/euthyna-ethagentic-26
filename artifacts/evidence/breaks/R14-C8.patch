@@ -1,0 +1,13 @@
+diff --git a/apps/services/src/buyer/checks.ts b/apps/services/src/buyer/checks.ts
+index c988ed4..45bf45a 100644
+--- a/apps/services/src/buyer/checks.ts
++++ b/apps/services/src/buyer/checks.ts
+@@ -142,7 +142,7 @@ export function eligible(pinned: Pinned, m: MandateView, q: Quoted, now: bigint)
+   return (
+     q.quote.message.fee <= m.mandate.message.maxFee &&
+     q.requiredFields.every((n) => m.allowedFields.includes(n)) &&
+-    sameAddress(q.quote.message.payoutRecipient, pinned.providers[q.name].payout) &&
++    q.quote.message.payoutRecipient === pinned.providers[q.name].payout &&
+     now <= q.quote.message.quoteExpiry
+   );
+ }

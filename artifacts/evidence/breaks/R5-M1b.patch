@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index f9a0db3..a897392 100644
+index e3a9c01..1d6e620 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
-@@ -120,7 +120,7 @@ function publish(
+@@ -123,7 +123,7 @@ function publish(
      hooks.step?.('flushed');
      const names = Object.keys(files).sort();
      const held = readdirSync(s.staging).sort();

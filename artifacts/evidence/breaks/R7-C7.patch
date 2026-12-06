@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index ad12994..c0f06d8 100644
+index e6bffad..c17068a 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
 @@ -70,7 +70,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai

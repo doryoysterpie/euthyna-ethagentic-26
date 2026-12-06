@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 0a4a85b..8a1e179 100644
+index 129bfa2..c83f052 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -51,7 +51,7 @@ export function bundleDomain(bundle: WireAuditBundle): RecordDomain {

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/buyer/flow.ts b/apps/services/src/buyer/flow.ts
-index 3bb558d..717a8d9 100644
+index bcb4e11..3400f39 100644
 --- a/apps/services/src/buyer/flow.ts
 +++ b/apps/services/src/buyer/flow.ts
-@@ -197,7 +197,6 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
+@@ -198,7 +198,6 @@ export async function runOrder(deps: BuyerDeps, orderId: Hex): Promise<BuyerOutc
        acceptedAt: deps.clock.nowSeconds(),
      };
      // Nothing is signed with a time the vault can never read or store.
