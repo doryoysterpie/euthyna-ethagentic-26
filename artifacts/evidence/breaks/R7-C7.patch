@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index e6bffad3..c17068a1 100644
+index 9a040441..3d20e7f2 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
-@@ -70,7 +70,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
+@@ -67,7 +67,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
    const chainId = Number(text);
    const contract = env.RECORD_VERIFYING_CONTRACT;
    if (contract === undefined) throw new Error('RECORD_VERIFYING_CONTRACT must be set');

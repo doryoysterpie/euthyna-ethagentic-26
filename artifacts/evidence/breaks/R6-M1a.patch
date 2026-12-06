@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/records/wire.ts b/apps/services/src/records/wire.ts
-index a0196dc..422965c 100644
+index a0196dca..422965c1 100644
 --- a/apps/services/src/records/wire.ts
 +++ b/apps/services/src/records/wire.ts
 @@ -29,7 +29,7 @@ const DECIMAL = /^(0|[1-9][0-9]*)$/;

@@ -10,18 +10,6 @@ index 3434125a..2f8ca1b2 100644
      return a;
    };
    return { rpcUrl: url, outDir, roles: { bankAuthority: role('bankAuthority'), releaseAuthority: role('releaseAuthority'), buyerAgent: role('buyerAgent') } };
-diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index e6bffad3..b7d765f3 100644
---- a/apps/services/src/config.ts
-+++ b/apps/services/src/config.ts
-@@ -43,7 +43,6 @@ export function loadPinned(path: string): Pinned {
-   // so the zero address, which no key controls, is refused for each one.
-   const authority = (v: unknown): Address => {
-     const a = strictAddress(v, PINNED_INVALID);
--    if (BigInt(a) === 0n) throw new Error(PINNED_INVALID);
-     return a;
-   };
-   const provider = (p: { signer?: unknown; payout?: unknown } | undefined): ProviderIdentity => {
 diff --git a/packages/shared/src/address.ts b/packages/shared/src/address.ts
 index 7529ab01..76f8eef3 100644
 --- a/packages/shared/src/address.ts

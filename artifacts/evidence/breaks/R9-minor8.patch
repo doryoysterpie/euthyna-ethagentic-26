@@ -1,8 +1,8 @@
 diff --git a/apps/services/scripts/apply-breaks.ts b/apps/services/scripts/apply-breaks.ts
-index 51f6f5cb..7428dc0f 100644
+index c4cfcd50..65e2cebe 100644
 --- a/apps/services/scripts/apply-breaks.ts
 +++ b/apps/services/scripts/apply-breaks.ts
-@@ -31,7 +31,7 @@ const index = parseStrictJson(readFileSync(join(dir, 'index.json'), 'utf8')) as
+@@ -39,7 +39,7 @@ const index = parseStrictJson(readFileSync(join(dir, 'index.json'), 'utf8')) as
  const wanted = new Set(process.argv.slice(2));
  const known = new Set(index.breaks.map((b) => b.id));
  const selected = index.breaks.filter((b) => wanted.size === 0 || wanted.has(b.id));

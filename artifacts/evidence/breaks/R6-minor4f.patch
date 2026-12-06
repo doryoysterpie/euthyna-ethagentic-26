@@ -1,5 +1,5 @@
 diff --git a/apps/services/test/release-concurrency.test.ts b/apps/services/test/release-concurrency.test.ts
-index 7df696d..65264d3 100644
+index 7df696dc..65264d36 100644
 --- a/apps/services/test/release-concurrency.test.ts
 +++ b/apps/services/test/release-concurrency.test.ts
 @@ -18,7 +18,7 @@ before(async () => {

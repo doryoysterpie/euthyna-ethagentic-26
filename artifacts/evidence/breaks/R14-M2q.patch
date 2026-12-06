@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/config.ts b/apps/services/src/config.ts
-index e6bffad3..379d2e4d 100644
+index 9a040441..7ba9c3fa 100644
 --- a/apps/services/src/config.ts
 +++ b/apps/services/src/config.ts
-@@ -82,7 +82,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
+@@ -79,7 +79,7 @@ export function domainFromEnv(env: NodeJS.ProcessEnv = process.env): RecordDomai
  export function keyFromEnv(variable: string, expected: Address, env: NodeJS.ProcessEnv = process.env): Hex {
    const key = env[variable];
    if (key === undefined || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error(`${variable} is missing or malformed`);

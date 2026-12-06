@@ -1,5 +1,5 @@
 diff --git a/packages/verifier/src/json.ts b/packages/verifier/src/json.ts
-index ceb9816..346c6ae 100644
+index ceb98165..346c6ae7 100644
 --- a/packages/verifier/src/json.ts
 +++ b/packages/verifier/src/json.ts
 @@ -23,7 +23,7 @@ export function parseIntegerJson(source: string): unknown {

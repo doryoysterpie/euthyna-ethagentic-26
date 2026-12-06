@@ -1,5 +1,5 @@
 diff --git a/docker/up.sh b/docker/up.sh
-index 88ef4c2..9f055dd 100644
+index 88ef4c25..9f055ddf 100644
 --- a/docker/up.sh
 +++ b/docker/up.sh
 @@ -13,5 +13,4 @@ if [ -z "${EUTHYNA_DEPLOYMENT_DIR:-}" ]; then

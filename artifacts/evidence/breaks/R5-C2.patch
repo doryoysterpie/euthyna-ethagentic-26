@@ -1,5 +1,5 @@
 diff --git a/docker-compose.yml b/docker-compose.yml
-index 6f512d1..1fc6dbc 100644
+index 6f512d12..1fc6dbc1 100644
 --- a/docker-compose.yml
 +++ b/docker-compose.yml
 @@ -60,7 +60,7 @@ services:

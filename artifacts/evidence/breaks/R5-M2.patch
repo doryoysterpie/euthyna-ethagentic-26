@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/outputs.ts b/apps/services/src/chain/outputs.ts
-index e3a9c01..5086da0 100644
+index e3a9c010..5086da00 100644
 --- a/apps/services/src/chain/outputs.ts
 +++ b/apps/services/src/chain/outputs.ts
 @@ -126,7 +126,7 @@ function publish(
