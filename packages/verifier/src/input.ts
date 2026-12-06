@@ -63,7 +63,8 @@ function uint(value: unknown, type: BoundedUint, path: string): bigint {
   if (!withinUint(type, n)) throw Error(path + ': integer out of range')
   return n
 }
-function smallUint(value: unknown, type: 'uint8' | 'chainId', path: string): number {
+/** A uint8, or a chain ID (0 to 2^53 - 1), as a number. The services' deploy outputs call this for the chain ID. */
+export function smallUint(value: unknown, type: 'uint8' | 'chainId', path: string): number {
   if (Number.isSafeInteger(value)) value = BigInt(value as number)
   if (type === 'uint8') return Number(uint(value, 'uint8', path))
   const n = integer(value, path)
