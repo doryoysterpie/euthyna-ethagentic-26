@@ -218,6 +218,53 @@ class ScanTests(unittest.TestCase):
                 self.assertIn("added line contains local account name", result.stderr)
                 self.assertNotIn(label, result.stderr)
 
+    def test_origin_limits_the_public_owner_exception(self):
+        owner = "sample-" + self.first[:8]
+        project = "euthyna-ethagentic-26"
+        repo = "https://github.com/" + owner + "/" + project
+        pages = "https://" + owner + ".github.io/" + project
+        scripts = self.repo / "scripts"
+        scripts.mkdir()
+        for name in ["leak-scan", "privacy-rules.json"]:
+            shutil.copy(ROOT / "scripts" / name, scripts)
+        hook = ROOT / ".githooks/pre-push"
+        for label, origin, line, allowed in [
+            ("repository", repo + ".git", repo, True),
+            ("pages", repo + ".git", pages, True),
+            ("auditor", repo + ".git", "[read](" + pages + "/auditor/)", True),
+            ("pull request", repo + ".git", "[run](" + repo + "/pull/20)", True),
+            ("mixed case", repo.upper(), repo.upper() + "]", True),
+            ("quotes and spaces", repo, "'" + pages + "' " + repo + " ", True),
+            ("SSH", "git" + "@github.com:" + owner + "/" + project + ".git", pages, True),
+            ("plain name", repo, owner.upper(), False),
+            ("another repository", repo, repo.replace(project, "other"), False),
+            ("longer hostname", repo, pages.replace(".io/", ".io.example.com/"), False),
+            ("longer repository", repo, repo + "-copy", False),
+            ("missing origin", None, pages, False),
+            ("unrelated origin", repo + "-copy", pages, False),
+            ("embedded prefix", repo, "word" + pages, False),
+            ("repeated owner", repo, pages + "/" + owner, False),
+            ("unlisted delimiter", repo, repo + "?page=1", False),
+        ]:
+            with self.subTest(case=label):
+                tip = self.commit(label + " " + line)
+                if "origin" in self.git("remote").splitlines():
+                    self.git("remote", "remove", "origin")
+                if origin is not None:
+                    self.git("remote", "add", "origin", origin)
+                env = {**os.environ, "GIT_CONFIG_COUNT": "1",
+                       "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": owner}
+                parent = self.git("rev-parse", tip + "^")
+                update = f"refs/heads/example {tip} refs/heads/example {parent}\n"
+                result = subprocess.run([hook, "origin", "."], input=update, cwd=self.repo, env=env,
+                                        capture_output=True, text=True)
+                if allowed:
+                    self.assertEqual(result.returncode, 0, "approved public link refused")
+                else:
+                    self.assertNotEqual(result.returncode, 0, "unapproved name accepted")
+                    self.assertIn("added line contains local account name", result.stderr)
+                self.assertNotIn(owner, result.stdout + result.stderr)
+
     def test_three_more_home_spellings(self):
         for i, value in enumerate([MAC.lower(), "~" + "fixture", "/" + "root" + "/run"]):
             with self.subTest(form=i):

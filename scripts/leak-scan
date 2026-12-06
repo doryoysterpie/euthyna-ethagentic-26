@@ -31,11 +31,57 @@ def normalized(line):
 public_syntax = re.compile(rules["publicSyntax"].encode())
 
 
-def category(line, names=()):
+def public_owner_prefix():
+    remote = subprocess.run(["git", "remote", "get-url", "--all", "origin"], capture_output=True)
+    if remote.returncode != 0:
+        return None
+    project = "euthyna-ethagentic-26"
+    owner = r"([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)"
+    origin = remote.stdout.decode("utf-8", "replace").rstrip("\r\n")
+    match = re.fullmatch(r"(?:https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)"
+                         + owner + "/" + re.escape(project) + r"(?:[.]git)?/?", origin, re.I | re.ASCII)
+    if not match:
+        return None
+    urls = ["https://github.com/" + match[1] + "/" + project,
+            "https://" + match[1] + ".github.io/" + project]
+    start = r"""(?<![^\s(\[<"'])"""
+    end = r"""(?=[/\])"'\s]|$)"""
+    return re.compile(start + "(?:" + "|".join(map(re.escape, urls)) + ")" + end, re.I | re.ASCII)
+
+
+def local_name_check():
+    display = subprocess.run(["git", "config", "--get", "user.name"], capture_output=True)
+    if display.returncode not in (0, 1):
+        raise ValueError("could not read commit settings")
+    if os.name == "posix":
+        import pwd
+        account = pwd.getpwuid(os.getuid()).pw_name
+    else:
+        from getpass import getuser
+        account = getuser()
+    account_word = re.compile(r"(?<![\w-])" + re.escape(account) + r"(?![\w-])", re.I)
+    display_name = display.stdout.decode("utf-8", "replace").strip().casefold()
+    allowed = public_owner_prefix() if display_name else None
+
+    def refused(original, decoded):
+        if account and account_word.search(decoded.decode("utf-8", "replace")):
+            return True
+        if not display_name:
+            return False
+        if allowed is not None:
+            original = allowed.sub("\0", original.decode("utf-8", "replace")).encode()
+            decoded = normalized(original)
+        return display_name in decoded.decode("utf-8", "replace").casefold()
+
+    return refused
+
+
+def category(line, local_check=None):
+    original = line
     line = normalized(line)
     if home.search(line):
         return "home directory"
-    if any(re.search(rb"(?<![\w-])" + re.escape(name) + rb"(?![\w-])", line, re.I) for name in names if name):
+    if local_check and local_check(original, line):
         return "local account name"
     line = public_syntax.sub(b" ", line)
     for address in email.findall(line) if b"@" in line else ():
@@ -47,19 +93,10 @@ def category(line, names=()):
 
 
 def main(revisions):
-    names = ()
+    local_check = None
     if revisions[:1] == ["--local-names"]:
         revisions = revisions[1:]
-        display = subprocess.run(["git", "config", "--get", "user.name"], capture_output=True)
-        if display.returncode not in (0, 1):
-            raise ValueError("could not read commit settings")
-        if os.name == "posix":
-            import pwd
-            account = pwd.getpwuid(os.getuid()).pw_name
-        else:
-            from getpass import getuser
-            account = getuser()
-        names = (os.fsencode(account), display.stdout.strip())
+        local_check = local_name_check()
     identity_range = None
     if revisions[:1] == ["--identity-range"]:
         if len(revisions) < 3 or revisions[1].startswith("-"):
@@ -79,7 +116,7 @@ def main(revisions):
             if commit in identities and not noreply(address):
                 print("leak-scan: " + role + " email must use GitHub noreply", file=sys.stderr)
                 return 1
-        hit = category(message, names)
+        hit = category(message, local_check)
         if hit:
             print("leak-scan: commit message contains " + hit, file=sys.stderr)
             return 1
@@ -94,7 +131,7 @@ def main(revisions):
                 elif line.startswith(b"@@"):
                     in_hunk = True
                 elif in_hunk and line.startswith(b"+") and hit is None:
-                    hit = category(line[1:], names)
+                    hit = category(line[1:], local_check)
             if diff.wait():
                 raise ValueError("commit diff unavailable")
             if hit:
