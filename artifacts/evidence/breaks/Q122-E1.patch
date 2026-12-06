@@ -1,0 +1,12 @@
+diff --git a/packages/verifier/src/input.ts b/packages/verifier/src/input.ts
+index 94cceeb2..d8a578d7 100644
+--- a/packages/verifier/src/input.ts
++++ b/packages/verifier/src/input.ts
+@@ -104,7 +104,6 @@ function parseRecord<K extends RecordKey>(key: K, value: unknown) {
+     }
+     if (type === 'uint8') {
+       // The services' record reader takes a uint8 only as a JSON number, so text is refused here too.
+-      if (typeof v === 'string') throw Error(path + ': expected number, not text')
+       return [name, smallUint(v, 'uint8', path)]
+     }
+     return [name, uint(v, type === 'uint64' ? 'uint64' : 'uint256', path)]

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..9c9e6a8d 100644
+index 877d6d05..997e2a13 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -397,7 +397,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+@@ -400,7 +400,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
    // raw words by the one strict word reader, since viem drops a word's upper 12 bytes; the message is
    // fixed and never quotes the value. OrderSettled's data is evidenceBundleHash, payoutRecipient, agreedFee.
    const [, payoutWord] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }], events[0]!.log.data);

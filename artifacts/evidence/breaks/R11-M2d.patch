@@ -1,11 +1,11 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..b1c9800a 100644
+index 877d6d05..b8f08aed 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -275,7 +275,7 @@ export async function settle(args: {
-   // Every input is checked before the first request: the URL, the key, the manifest and the options
-   // (checkSettleInputs), every vault entry this run uses, the getters read after the broadcast
-   // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below).
+@@ -278,7 +278,7 @@ export async function settle(args: {
+   // included (vaultInterface), and the bundle against the manifest (requireLocalStages, below). Both
+   // quotes are read strictly, by the verifier's parser and then by the record reader (envelopeOf): the
+   // losing quote is refused like the winning one, though only the winning one is sent to the vault.
 -  const manifest = checkSettleInputs(args);
 +  const manifest = args.manifest;
    const vaultAbi = vaultInterface(args.vaultAbi);

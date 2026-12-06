@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..1757e200 100644
+index 877d6d05..14054d6b 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -381,7 +381,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+@@ -384,7 +384,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
  
    // Each log's emitter is read by the one strict reader: one it refuses is neither contract's log.
    const events = receipt.logs

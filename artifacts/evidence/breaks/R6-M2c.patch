@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..a2053a20 100644
+index 877d6d05..d7bf0067 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -337,7 +337,6 @@ export async function settle(args: {
+@@ -340,7 +340,6 @@ export async function settle(args: {
    // The hash is the signed transaction's own; the node's answer is compared with it and never used.
    const txHash = keccak256(serializedTransaction);
    args.onSigned?.(txHash);

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..7aa86cfb 100644
+index 877d6d05..79f9f0c4 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -335,12 +335,12 @@ export async function settle(args: {
+@@ -338,12 +338,12 @@ export async function settle(args: {
      stop.abort();
    }
    // The hash is the signed transaction's own; the node's answer is compared with it and never used.

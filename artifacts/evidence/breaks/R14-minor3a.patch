@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..b0cda234 100644
+index 877d6d05..2850cb6f 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -237,13 +237,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
+@@ -238,13 +238,6 @@ export function checkSettleInputs(args: { rpcUrl: unknown; manifest: unknown; re
    } catch {
      throw new InvalidSettleInput('settle: the manifest is not a valid manifest');
    }
@@ -16,7 +16,7 @@ index 469d20b7..b0cda234 100644
    // Each callback is a function when given, so a malformed one fails here, not after the broadcast.
    for (const name of ['onSigned', 'onDeadlineStart', 'signDigest'] as const) {
      if (args[name] !== undefined && typeof args[name] !== 'function') throw new InvalidSettleInput(`settle: ${name} is not a function`);
-@@ -289,6 +282,13 @@ export async function settle(args: {
+@@ -292,6 +285,13 @@ export async function settle(args: {
    const env = envelopeOf(bundle);
    const pub = createPublicClient({ transport: http(rpcUrl) });
    const chainId = await pub.getChainId();

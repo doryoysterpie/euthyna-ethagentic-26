@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..a19173e9 100644
+index 877d6d05..c3985ff7 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -327,7 +327,7 @@ export async function settle(args: {
+@@ -330,7 +330,7 @@ export async function settle(args: {
      const request = await beforeDeadline(deadline, notReady, wallet.prepareTransactionRequest({ account, chain, to: manifest.settlementVault, data }));
      const unsigned = serializeTransaction(request as TransactionSerializable);
      const digest = keccak256(unsigned);

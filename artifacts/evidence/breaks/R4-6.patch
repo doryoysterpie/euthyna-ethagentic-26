@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..e7dedf63 100644
+index 877d6d05..036e4309 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -320,7 +320,6 @@ export async function settle(args: {
+@@ -323,7 +323,6 @@ export async function settle(args: {
      const wallet = createWalletClient({ account, chain, transport: bounded });
      const now = await waitForChainTime(reader, env.result.message.completedAt, { ...args.chainTime, timeoutMs, deadline });
      // SettlementVault refuses a block past the mandate's expiry; nothing is simulated or sent for one.

@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..f11cfcb7 100644
+index 877d6d05..a81ce187 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -399,7 +399,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+@@ -402,7 +402,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
    const [, payoutWord] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }], events[0]!.log.data);
    const payoutRecipient = strictAddressWord(payoutWord, 'the read-back payout recipient is not an address');
    const [, fromWord, toWord] = transfers[0]!.log.topics;

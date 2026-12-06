@@ -1,5 +1,5 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..1707dadf 100644
+index 877d6d05..7eed58c3 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
 @@ -11,6 +11,7 @@ import {
@@ -10,7 +10,7 @@ index 469d20b7..1707dadf 100644
    keccak256,
    serializeTransaction,
    slice,
-@@ -443,7 +444,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
+@@ -446,7 +447,7 @@ export function settlementChecks(manifest: Manifest, facts: ReadBack, e: Settlem
      eventFee: facts.event.agreedFee === e.fee,
      transferToken: sameAddress(facts.transfer.token, m.mockUSDC),
      transferFromVault: sameAddress(facts.transfer.from, m.settlementVault),

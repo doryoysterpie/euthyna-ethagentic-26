@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..f06f4a89 100644
+index 877d6d05..5c27cb4a 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -74,7 +74,7 @@ export class LocalChecksFailed extends Error {}
+@@ -75,7 +75,7 @@ export class LocalChecksFailed extends Error {}
  
  /** Runs verifyctl's Stages 1 and 2 on the bundle and the manifest, and throws LocalChecksFailed unless both pass. */
  export async function requireLocalStages(manifest: Manifest, bundle: WireAuditBundle): Promise<LocalStages> {

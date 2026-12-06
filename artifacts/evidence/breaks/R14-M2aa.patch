@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..e278ae79 100644
+index 877d6d05..c075ea1b 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -385,7 +385,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
+@@ -388,7 +388,7 @@ export async function readBack(args: { rpcUrl: string; manifest: Manifest; vault
      .map((l) => ({ log: l, ...decodeEventLog({ abi: vaultAbi, data: l.data, topics: l.topics }) }))
      .filter((e) => e.eventName === 'OrderSettled');
    const transfers = receipt.logs

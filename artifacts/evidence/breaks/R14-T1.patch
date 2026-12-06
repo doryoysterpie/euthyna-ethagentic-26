@@ -1,8 +1,8 @@
 diff --git a/apps/services/src/chain/settle.ts b/apps/services/src/chain/settle.ts
-index 469d20b7..f5dbe7d6 100644
+index 877d6d05..1018f987 100644
 --- a/apps/services/src/chain/settle.ts
 +++ b/apps/services/src/chain/settle.ts
-@@ -279,7 +279,6 @@ export async function settle(args: {
+@@ -282,7 +282,6 @@ export async function settle(args: {
    const vaultAbi = vaultInterface(args.vaultAbi);
    const account = privateKeyToAccount(relayerKey);
    const signDigest = args.signDigest ?? keySigner(relayerKey);
@@ -10,7 +10,7 @@ index 469d20b7..f5dbe7d6 100644
    const expected = domainOf(manifest);
    const domain = bundleDomain(bundle);
    if (domain.chainId !== expected.chainId || !sameAddress(domain.verifyingContract, expected.verifyingContract)) {
-@@ -289,6 +288,7 @@ export async function settle(args: {
+@@ -292,6 +291,7 @@ export async function settle(args: {
    const env = envelopeOf(bundle);
    const pub = createPublicClient({ transport: http(rpcUrl) });
    const chainId = await pub.getChainId();
